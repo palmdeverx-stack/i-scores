@@ -8,6 +8,8 @@ export type SchoolDocumentTemplate = {
   sections: string[];
 };
 
+export const OUTGOING_LETTER_TEMPLATE = 'outgoing-letter';
+
 export const SCHOOL_DOCUMENT_TEMPLATES: SchoolDocumentTemplate[] = [
   {
     slug: 'memo',
@@ -25,6 +27,15 @@ export const SCHOOL_DOCUMENT_TEMPLATES: SchoolDocumentTemplate[] = [
       'ผู้ลงนาม',
       'ความเห็น / ข้อสั่งการ',
     ],
+  },
+  {
+    slug: OUTGOING_LETTER_TEMPLATE,
+    code: 'หนังสือส่งภายนอก',
+    name: 'หนังสือส่งภายนอก',
+    description: 'หนังสือราชการที่โรงเรียนจัดทำเพื่อส่งถึงหน่วยงานภายนอก',
+    paper: 'A4 แนวตั้ง',
+    source: 'ข้อมูลโรงเรียน เลขที่หนังสือ วันที่ ผู้รับ เนื้อหา และผู้ลงนาม',
+    sections: [],
   },
   {
     slug: 'pp1',
@@ -118,3 +129,8 @@ export const SCHOOL_DOCUMENT_TEMPLATES: SchoolDocumentTemplate[] = [
 export function getSchoolDocumentTemplate(slug: string) {
   return SCHOOL_DOCUMENT_TEMPLATES.find((template) => template.slug === slug) ?? null;
 }
+
+export const EXTERNAL_DOCUMENT_TYPES = {
+  incoming: 'หนังสือรับภายนอก',
+  outgoing: 'หนังสือส่งภายนอก',
+} as const;

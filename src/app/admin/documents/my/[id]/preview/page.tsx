@@ -1,0 +1,15 @@
+import { SavedDocumentPreviewView } from 'src/sections/documents/view/saved-document-preview-view';
+
+import { DepartmentPermissionGuard } from 'src/auth/guard';
+
+export const metadata = { title: 'พรีวิวเอกสาร' };
+
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+
+  return (
+    <DepartmentPermissionGuard permission="documents.access">
+      <SavedDocumentPreviewView id={id} />
+    </DepartmentPermissionGuard>
+  );
+}

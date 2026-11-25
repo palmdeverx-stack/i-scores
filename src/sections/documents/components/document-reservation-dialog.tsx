@@ -15,6 +15,8 @@ import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 
+import { toThaiDigits } from 'src/lib/document-numbering';
+
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
 
@@ -52,7 +54,8 @@ export function DocumentReservationDialog({ onClose, onSuccess }: Props) {
   });
   const requestedSequence = methods.watch('requestedSequence');
   const prefix = (school.data?.document_prefix ?? '').replace(/\/+$/, '');
-  const formatNumber = (sequence: string | number) => `${prefix ? `${prefix}/` : ''}${sequence}`;
+  const formatNumber = (sequence: string | number) =>
+    toThaiDigits(`${prefix ? `${prefix}/` : ''}${sequence}`);
   const mutation = useMutation({
     mutationFn: (values: DocumentReservationValues) => reserveDocumentNumber({ ...values, id }),
     onSuccess: async (saved) => {
@@ -60,7 +63,7 @@ export function DocumentReservationDialog({ onClose, onSuccess }: Props) {
         client.invalidateQueries({ queryKey: ['my-documents'] }),
         client.invalidateQueries({ queryKey: ['school', user?.school_id] }),
       ]);
-      toast.success(`จองเลข ${saved.document_number ?? ''} แล้ว`);
+      toast.success(`จองเลข ${toThaiDigits(saved.document_number ?? '')} แล้ว`);
       onSuccess();
       onClose();
     },
@@ -83,10 +86,6 @@ export function DocumentReservationDialog({ onClose, onSuccess }: Props) {
           })}
         >
           <Box sx={{ pt: 1, display: 'grid', gap: 2.5 }}>
-            <Alert severity="info">
-              ระบบออกเลขจริงจากลำดับปัจจุบันของโรงเรียนเมื่อกดจอง
-              เลขที่จองแล้วจะไม่ถูกนำไปใช้กับเอกสารฉบับอื่น แม้ยกเลิกการจอง
-            </Alert>
             {school.data && (
               <Box sx={{ p: 2, borderRadius: 1, bgcolor: 'background.neutral' }}>
                 <Typography variant="body2" color="text.secondary">

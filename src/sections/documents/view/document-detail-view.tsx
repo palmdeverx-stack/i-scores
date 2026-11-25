@@ -9,7 +9,6 @@ import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
 import Button from '@mui/material/Button';
-import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 
 import { paths } from 'src/routes/paths';
@@ -60,7 +59,7 @@ export function DocumentDetailView({
   }, [initialPreview]);
 
   return (
-    <Container maxWidth={false} sx={{ pb: 6 }}>
+    <>
       <Button
         component={RouterLink}
         href={backPath}
@@ -186,6 +185,6 @@ export function DocumentDetailView({
       {previewOpen && (
         <DocumentExamplePdfDialog open template={template} onClose={() => setPreviewOpen(false)} />
       )}
-    </Container>
+    </>
   );
 }

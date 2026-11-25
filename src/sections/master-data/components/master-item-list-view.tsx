@@ -1,20 +1,28 @@
 'use client';
 
+import type { DocumentSourceRule } from 'src/lib/document-types';
+import type { DocumentContactPerson } from 'src/lib/document-contact-groups';
+import type { ExternalOrganizationDetails } from 'src/lib/external-organizations';
+
 import * as z from 'zod';
-import { useForm } from 'react-hook-form';
 import { useMemo, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm, Controller } from 'react-hook-form';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
+import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Tooltip from '@mui/material/Tooltip';
+import Checkbox from '@mui/material/Checkbox';
 import TableRow from '@mui/material/TableRow';
+import FormGroup from '@mui/material/FormGroup';
+import FormLabel from '@mui/material/FormLabel';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
@@ -22,33 +30,77 @@ import TextField from '@mui/material/TextField';
 import Container from '@mui/material/Container';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
+import FormControl from '@mui/material/FormControl';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
+import FormHelperText from '@mui/material/FormHelperText';
 import TableContainer from '@mui/material/TableContainer';
 import TablePagination from '@mui/material/TablePagination';
+import FormControlLabel from '@mui/material/FormControlLabel';
+
+import {
+  ExternalOrganizationDetailsSchema,
+  EMPTY_EXTERNAL_ORGANIZATION_DETAILS,
+} from 'src/lib/external-organizations';
+import {
+  DocumentContactPeopleSchema,
+  DocumentContactGroupNameSchema,
+  DOCUMENT_CONTACT_GROUP_OPTIONS_QUERY_KEY,
+} from 'src/lib/document-contact-groups';
+import {
+  DOCUMENT_SOURCE_RULE_LABELS,
+  allowsExternalOrganizations,
+  allowsInternalOrganizations,
+  documentSourceRuleFromSelection,
+} from 'src/lib/document-types';
 
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+
+import { listSchoolTeachers } from 'src/sections/school/school-actions';
+import { ExternalOrganizationFields } from 'src/sections/document-master/view/external-organization-fields';
+
+import { useAuthContext } from 'src/auth/hooks';
 
 // ----------------------------------------------------------------------
 
 type MasterItem = {
   id: string;
-  code: string | null;
+  code?: string | null;
   name: string;
-  name_en: string | null;
-  sort_order: number;
+  name_en?: string | null;
+  description?: string | null;
+  details?: ExternalOrganizationDetails | null;
+  source_rule?: DocumentSourceRule;
+  sort_order?: number;
   is_active: boolean;
-  is_system: boolean;
+  is_system?: boolean;
+  people?: DocumentContactPerson[];
 };
 
 const ItemSchema = z.object({
+  code: z.string().optional(),
   nameTh: z.string().trim().min(1, { error: 'กรุณากรอกชื่อภาษาไทย' }),
   nameEn: z.string().trim(),
+  description: z.string().trim().max(1000, { error: 'รายละเอียดต้องไม่เกิน 1,000 ตัวอักษร' }),
+  details: ExternalOrganizationDetailsSchema.optional(),
+  personNames: z
+    .array(z.string())
+    .superRefine((names, context) => {
+      const result = DocumentContactPeopleSchema.safeParse(names.map((name) => ({ name })));
+      if (!result.success) {
+        context.addIssue({ code: 'custom', message: result.error.issues[0].message });
+      }
+    })
+    .optional(),
+  allowInternal: z.boolean(),
+  allowExternal: z.boolean(),
   sortOrder: z.string().regex(/^\d+$/, { error: 'ลำดับต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป' }),
   isActive: z.boolean(),
 });
+
+const ContactGroupFormSchema = ItemSchema.extend({ nameTh: DocumentContactGroupNameSchema });
 
 type ItemForm = z.infer<typeof ItemSchema>;
 
@@ -57,13 +109,38 @@ type Props<TItem extends MasterItem> = {
   description: string;
   itemLabel: string;
   showCode?: boolean;
+  editableCode?: boolean;
+  showEnglishName?: boolean;
+  showPeople?: boolean;
+  showDescription?: boolean;
+  showSourceRule?: boolean;
+  showExternalOrganizationDetails?: boolean;
+  showSortOrder?: boolean;
   readOnly?: boolean;
   queryKey: string[];
   listItems: () => Promise<TItem[]>;
-  createItem: (input: { nameTh: string; nameEn: string; sortOrder: number }) => Promise<TItem>;
+  createItem: (input: {
+    nameTh: string;
+    code?: string;
+    nameEn: string;
+    sortOrder: number;
+    description?: string;
+    sourceRule?: DocumentSourceRule;
+    details?: ExternalOrganizationDetails;
+    people?: DocumentContactPerson[];
+  }) => Promise<TItem>;
   updateItem: (
     id: string,
-    input: { nameTh: string; nameEn: string; sortOrder: number; isActive: boolean }
+    input: {
+      nameTh: string;
+      nameEn: string;
+      sortOrder: number;
+      isActive: boolean;
+      description?: string;
+      sourceRule?: DocumentSourceRule;
+      details?: ExternalOrganizationDetails;
+      people?: DocumentContactPerson[];
+    }
   ) => Promise<TItem>;
   deleteItem: (id: string) => Promise<void>;
 };
@@ -73,6 +150,13 @@ export function MasterItemListView<TItem extends MasterItem>({
   description,
   itemLabel,
   showCode = false,
+  editableCode = false,
+  showEnglishName = true,
+  showPeople = false,
+  showDescription = false,
+  showSourceRule = false,
+  showExternalOrganizationDetails = false,
+  showSortOrder = true,
   readOnly = false,
   queryKey,
   listItems,
@@ -89,26 +173,93 @@ export function MasterItemListView<TItem extends MasterItem>({
   const [deletingItem, setDeletingItem] = useState<TItem | null>(null);
 
   const itemsQuery = useQuery({ queryKey, queryFn: listItems });
+  const { user } = useAuthContext();
+  const schoolId = user?.school_id ?? '';
+  const staffQuery = useQuery({
+    queryKey: ['school-teachers', schoolId],
+    queryFn: () => listSchoolTeachers(schoolId),
+    enabled: showPeople && dialogOpen && Boolean(schoolId),
+  });
+  const staffOptions = useMemo(() => {
+    const options = new Map<string, { name: string; historical: boolean }>();
+    for (const person of staffQuery.data ?? []) {
+      const name = [person.first_name?.trim(), person.last_name?.trim()].filter(Boolean).join(' ');
+      if (name) options.set(name, { name, historical: false });
+    }
+    for (const { name } of editingItem?.people ?? []) {
+      if (!options.has(name)) options.set(name, { name, historical: true });
+    }
+    return [...options.values()];
+  }, [editingItem?.people, staffQuery.data]);
   const methods = useForm<ItemForm>({
-    resolver: zodResolver(ItemSchema),
-    defaultValues: { nameTh: '', nameEn: '', sortOrder: '0', isActive: true },
+    resolver: zodResolver(showPeople ? ContactGroupFormSchema : ItemSchema),
+    defaultValues: {
+      code: '',
+      nameTh: '',
+      nameEn: '',
+      personNames: showPeople ? [] : undefined,
+      description: '',
+      details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
+      allowInternal: false,
+      allowExternal: false,
+      sortOrder: '0',
+      isActive: true,
+    },
   });
   const { reset, handleSubmit } = methods;
 
   const saveMutation = useMutation({
-    mutationFn: (values: ItemForm) =>
-      editingItem
-        ? updateItem(editingItem.id, { ...values, sortOrder: Number(values.sortOrder) })
-        : createItem({ ...values, sortOrder: Number(values.sortOrder) }),
-    onSuccess: async () => {
+    mutationFn: ({
+      description: itemDescription,
+      details,
+      personNames,
+      allowInternal,
+      allowExternal,
+      sortOrder,
+      code,
+      ...values
+    }: ItemForm) => {
+      const input = {
+        ...values,
+        ...(editableCode && !editingItem && { code }),
+        sortOrder: Number(sortOrder),
+        ...(showDescription && { description: itemDescription }),
+        ...(showPeople && { people: (personNames ?? []).map((name) => ({ name })) }),
+        ...(showSourceRule && {
+          sourceRule: documentSourceRuleFromSelection(allowInternal, allowExternal),
+        }),
+        ...(showExternalOrganizationDetails && { details }),
+      };
+      return editingItem ? updateItem(editingItem.id, input) : createItem(input);
+    },
+    onSuccess: async (savedItem) => {
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData<TItem[]>(queryKey, (items) =>
+        items?.map((item) => (item.id === savedItem.id ? savedItem : item))
+      );
       await queryClient.invalidateQueries({ queryKey });
+      if (showPeople)
+        await queryClient.invalidateQueries({ queryKey: DOCUMENT_CONTACT_GROUP_OPTIONS_QUERY_KEY });
+      if (showSourceRule)
+        await queryClient.invalidateQueries({ queryKey: ['document-type-options'] });
+      if (showExternalOrganizationDetails)
+        await queryClient.invalidateQueries({ queryKey: ['external-organization-options'] });
       closeDialog();
     },
   });
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteItem(id),
     onSuccess: async () => {
+      if (visibleItems.length === 1) {
+        setPage((currentPage) => Math.max(0, currentPage - 1));
+      }
       await queryClient.invalidateQueries({ queryKey });
+      if (showPeople)
+        await queryClient.invalidateQueries({ queryKey: DOCUMENT_CONTACT_GROUP_OPTIONS_QUERY_KEY });
+      if (showSourceRule)
+        await queryClient.invalidateQueries({ queryKey: ['document-type-options'] });
+      if (showExternalOrganizationDetails)
+        await queryClient.invalidateQueries({ queryKey: ['external-organization-options'] });
       setDeletingItem(null);
     },
   });
@@ -120,23 +271,45 @@ export function MasterItemListView<TItem extends MasterItem>({
         !normalizedQuery ||
         item.name.toLocaleLowerCase('th').includes(normalizedQuery) ||
         item.name_en?.toLocaleLowerCase().includes(normalizedQuery) ||
-        item.code?.toLocaleLowerCase().includes(normalizedQuery)
+        item.code?.toLocaleLowerCase().includes(normalizedQuery) ||
+        (showPeople &&
+          item.people?.some(({ name }) =>
+            name.toLocaleLowerCase('th').includes(normalizedQuery)
+          )) ||
+        (showDescription && item.description?.toLocaleLowerCase('th').includes(normalizedQuery))
     );
-  }, [itemsQuery.data, query]);
+  }, [itemsQuery.data, query, showDescription, showPeople]);
   const visibleItems = filteredItems.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
   function closeDialog() {
     setDialogOpen(false);
     setEditingItem(null);
-    reset({ nameTh: '', nameEn: '', sortOrder: '0', isActive: true });
+    reset({
+      code: '',
+      nameTh: '',
+      nameEn: '',
+      personNames: showPeople ? [] : undefined,
+      description: '',
+      details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
+      allowInternal: false,
+      allowExternal: false,
+      sortOrder: '0',
+      isActive: true,
+    });
     saveMutation.reset();
   }
 
   function openCreate() {
     setEditingItem(null);
     reset({
+      code: '',
       nameTh: '',
       nameEn: '',
+      personNames: showPeople ? [] : undefined,
+      description: '',
+      details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
+      allowInternal: false,
+      allowExternal: false,
       sortOrder: String(filteredItems.length * 10 + 10),
       isActive: true,
     });
@@ -147,16 +320,30 @@ export function MasterItemListView<TItem extends MasterItem>({
   function openEdit(item: TItem) {
     setEditingItem(item);
     reset({
+      code: item.code ?? '',
       nameTh: item.name,
       nameEn: item.name_en ?? '',
-      sortOrder: String(item.sort_order),
+      personNames: showPeople ? (item.people ?? []).map(({ name }) => name) : undefined,
+      description: item.description ?? '',
+      details: showExternalOrganizationDetails
+        ? (item.details ?? EMPTY_EXTERNAL_ORGANIZATION_DETAILS)
+        : undefined,
+      allowInternal: allowsInternalOrganizations(item.source_rule),
+      allowExternal: allowsExternalOrganizations(item.source_rule),
+      sortOrder: String(item.sort_order ?? 0),
       isActive: item.is_active,
     });
     saveMutation.reset();
     setDialogOpen(true);
   }
 
-  const columnCount = showCode ? 5 : 4;
+  const showSecondaryName = showPeople || showEnglishName;
+  const columnCount =
+    3 +
+    Number(showSecondaryName) +
+    Number(showCode) +
+    Number(showSortOrder) +
+    Number(showSourceRule);
 
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
@@ -215,10 +402,13 @@ export function MasterItemListView<TItem extends MasterItem>({
           <Table>
             <TableHead>
               <TableRow>
-                <TableCell>ชื่อภาษาไทย</TableCell>
-                <TableCell>ชื่อภาษาอังกฤษ</TableCell>
+                <TableCell>{showPeople ? 'ชื่อกลุ่ม' : 'ชื่อภาษาไทย'}</TableCell>
+                {showSecondaryName && (
+                  <TableCell>{showPeople ? 'รายชื่อบุคคล' : 'ชื่อภาษาอังกฤษ'}</TableCell>
+                )}
                 {showCode && <TableCell>รหัสระบบ</TableCell>}
-                <TableCell align="center">ลำดับ</TableCell>
+                {showSortOrder && <TableCell align="center">ลำดับ</TableCell>}
+                {showSourceRule && <TableCell>เลือกหน่วยงานภายนอก</TableCell>}
                 <TableCell align="center">สถานะ</TableCell>
                 <TableCell align="right">จัดการ</TableCell>
               </TableRow>
@@ -228,15 +418,54 @@ export function MasterItemListView<TItem extends MasterItem>({
                 <TableRow key={item.id} hover>
                   <TableCell>
                     <Typography variant="subtitle2">{item.name}</Typography>
+                    {showDescription && item.description && (
+                      <Typography
+                        variant="body2"
+                        color="text.secondary"
+                        sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: 440 }}
+                      >
+                        {item.description}
+                      </Typography>
+                    )}
                     {item.is_system && <Chip size="small" label="รายการระบบ" sx={{ mt: 0.5 }} />}
                   </TableCell>
-                  <TableCell>{item.name_en || '-'}</TableCell>
+                  {showSecondaryName && (
+                    <TableCell>
+                      {showPeople ? (
+                        item.people?.length ? (
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                            {item.people.map(({ name }) => (
+                              <Chip key={name} label={name} size="small" variant="soft" />
+                            ))}
+                          </Box>
+                        ) : (
+                          '—'
+                        )
+                      ) : (
+                        item.name_en || '-'
+                      )}
+                    </TableCell>
+                  )}
                   {showCode && (
                     <TableCell>
                       <Typography variant="body2">{item.code ?? '-'}</Typography>
                     </TableCell>
                   )}
-                  <TableCell align="center">{item.sort_order}</TableCell>
+                  {showSortOrder && <TableCell align="center">{item.sort_order}</TableCell>}
+                  {showSourceRule && (
+                    <TableCell>
+                      <Chip
+                        size="small"
+                        variant="soft"
+                        color={
+                          allowsExternalOrganizations(item.source_rule) ? 'success' : 'default'
+                        }
+                        label={
+                          allowsExternalOrganizations(item.source_rule) ? 'เลือกได้' : 'เลือกไม่ได้'
+                        }
+                      />
+                    </TableCell>
+                  )}
                   <TableCell align="center">
                     <Chip
                       size="small"
@@ -292,27 +521,137 @@ export function MasterItemListView<TItem extends MasterItem>({
         />
       </Card>
 
-      <Dialog open={dialogOpen} onClose={closeDialog} fullWidth maxWidth="sm">
+      <Dialog
+        open={dialogOpen}
+        onClose={saveMutation.isPending ? undefined : closeDialog}
+        fullWidth
+        maxWidth="sm"
+      >
         <Form methods={methods} onSubmit={handleSubmit((values) => saveMutation.mutate(values))}>
           <DialogTitle>{editingItem ? `แก้ไข${itemLabel}` : `เพิ่ม${itemLabel}`}</DialogTitle>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
-            <Field.Text name="nameTh" label="ชื่อภาษาไทย *" />
-            <Field.Text name="nameEn" label="ชื่อภาษาอังกฤษ" />
-            <Field.Text name="sortOrder" label="ลำดับการแสดง" type="number" />
-            {editingItem && (
+            {showExternalOrganizationDetails ? (
+              <ExternalOrganizationFields />
+            ) : showPeople ? (
+              <Stack spacing={2} pt={2}>
+                <Field.Text name="nameTh" label="ชื่อกลุ่ม" required />
+                <Typography variant="subtitle2">รายชื่อบุคคล</Typography>
+                {staffQuery.isError && (
+                  <Alert
+                    severity="error"
+                    action={
+                      <Button color="inherit" size="small" onClick={() => staffQuery.refetch()}>
+                        ลองใหม่
+                      </Button>
+                    }
+                  >
+                    โหลดรายชื่อครูและบุคลากรไม่สำเร็จ
+                  </Alert>
+                )}
+                <Field.Autocomplete
+                  name="personNames"
+                  label="ชื่อบุคคล"
+                  multiple
+                  options={staffOptions}
+                  keyOption={{ label: 'name', value: 'name' }}
+                  getOptionDisabled={(option) => option.historical}
+                  loading={staffQuery.isPending}
+                  loadingText="กำลังโหลดรายชื่อ…"
+                  noOptionsText="ไม่พบรายชื่อครูหรือบุคลากร"
+                  disabled={saveMutation.isPending}
+                />
+              </Stack>
+            ) : (
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} pt={2}>
+                {editableCode && (
+                  <Field.Text
+                    name="code"
+                    label="รหัส"
+                    disabled={Boolean(editingItem)}
+                    required={!editingItem}
+                    slotProps={{
+                      htmlInput: { maxLength: 40, pattern: '[A-Za-z][A-Za-z0-9_]{0,39}' },
+                    }}
+                  />
+                )}
+                <Field.Text name="nameTh" label="ชื่อภาษาไทย *" />
+                {showEnglishName && <Field.Text name="nameEn" label="ชื่อภาษาอังกฤษ" />}
+              </Stack>
+            )}
+            {showDescription && (
+              <Field.Text name="description" label="รายละเอียด" multiline minRows={3} />
+            )}
+            {showSourceRule && (
+              <FormControl component="fieldset" variant="standard">
+                <FormLabel
+                  component="legend"
+                  sx={{ typography: 'subtitle2', color: 'text.primary' }}
+                >
+                  หน่วยงานที่อนุญาต
+                </FormLabel>
+                <FormGroup row sx={{ columnGap: 2, rowGap: 0.5, mt: 0.5 }}>
+                  {(
+                    [
+                      ['allowInternal', 'internal'],
+                      ['allowExternal', 'external'],
+                    ] as const
+                  ).map(([name, rule]) => (
+                    <Controller
+                      key={name}
+                      name={name}
+                      control={methods.control}
+                      render={({ field }) => (
+                        <FormControlLabel
+                          label={DOCUMENT_SOURCE_RULE_LABELS[rule]}
+                          sx={{ m: 0, ml: -1 }}
+                          control={
+                            <Checkbox
+                              name={field.name}
+                              size="small"
+                              checked={field.value}
+                              disabled={saveMutation.isPending}
+                              onBlur={field.onBlur}
+                              onChange={(event) => field.onChange(event.target.checked)}
+                            />
+                          }
+                        />
+                      )}
+                    />
+                  ))}
+                </FormGroup>
+                <FormHelperText sx={{ mx: 0 }}>
+                  ติ๊กหน่วยงานภายนอกเพื่อแสดงตัวเลือกจากข้อมูลหลักในฟอร์มเอกสาร
+                </FormHelperText>
+              </FormControl>
+            )}
+            {showSortOrder && <Field.Text name="sortOrder" label="ลำดับการแสดง" type="number" />}
+            {(editingItem || showExternalOrganizationDetails) && (
               <Field.Switch
                 name="isActive"
                 label="เปิดใช้งาน"
                 helperText="รายการที่ปิดใช้งานจะไม่แสดงเป็นตัวเลือกสำหรับข้อมูลใหม่"
+                slotProps={
+                  showSourceRule
+                    ? {
+                        wrapper: { sx: { pt: 1.5, borderTop: 1, borderColor: 'divider' } },
+                        switch: { size: 'small', sx: { mr: 0.5 } },
+                        helperText: { sx: { mx: 0 } },
+                      }
+                    : undefined
+                }
               />
             )}
-            {saveMutation.error && <Alert severity="error">{saveMutation.error.message}</Alert>}
           </DialogContent>
           <DialogActions>
-            <Button color="inherit" onClick={closeDialog}>
+            <Button color="inherit" onClick={closeDialog} disabled={saveMutation.isPending}>
               ยกเลิก
             </Button>
-            <Button type="submit" variant="contained" loading={saveMutation.isPending}>
+            <Button
+              type="submit"
+              variant="contained"
+              color="primary"
+              loading={saveMutation.isPending}
+            >
               บันทึก
             </Button>
           </DialogActions>
@@ -323,10 +662,10 @@ export function MasterItemListView<TItem extends MasterItem>({
         <DialogTitle>ยืนยันการลบ</DialogTitle>
         <DialogContent>
           <Typography>ต้องการลบ “{deletingItem?.name}” หรือไม่?</Typography>
-          {deleteMutation.error && (
-            <Alert severity="error" sx={{ mt: 2 }}>
-              {deleteMutation.error.message}
-            </Alert>
+          {showPeople && (
+            <Typography color="text.secondary" sx={{ mt: 1 }}>
+              รายชื่อในกลุ่มนี้จะหายจากตัวเลือกในเอกสาร
+            </Typography>
           )}
         </DialogContent>
         <DialogActions>

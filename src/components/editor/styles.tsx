@@ -62,9 +62,10 @@ export const EditorRoot = styled('div')(({ theme }) => ({
     borderBottomLeftRadius: 'inherit',
     borderBottomRightRadius: 'inherit',
     backgroundColor: varAlpha(theme.vars.palette.grey['500Channel'], 0.08),
+    '& > .tiptap.ProseMirror': { flex: '1 1 auto', padding: theme.spacing(0, 2) },
     '& .tiptap': {
       '> * + *': { marginTop: 0, marginBottom: MARGIN },
-      '&.ProseMirror': { flex: '1 1 auto', outline: 'none', padding: theme.spacing(0, 2) },
+      '&.ProseMirror': { outline: 'none' },
       /**
        * Heading & paragraph
        */
@@ -114,6 +115,7 @@ export const EditorRoot = styled('div')(({ theme }) => ({
       },
       [`& .${editorClasses.content.orderedList}`]: {
         paddingLeft: 16,
+        '&[data-numbering]': { paddingInlineStart: 0 },
       },
       [`& .${editorClasses.content.listItem}`]: {
         lineHeight: 2,

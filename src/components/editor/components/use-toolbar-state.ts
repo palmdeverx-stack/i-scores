@@ -9,6 +9,7 @@ import { useEditorState } from '@tiptap/react';
 export type TextAlignValue = 'left' | 'center' | 'right' | 'justify';
 
 export type UseToolbarStateReturn = {
+  isTable: boolean;
   isBold: boolean;
   isCode: boolean;
   isLink: boolean;
@@ -30,9 +31,10 @@ export function useToolbarState(editor: Editor): UseToolbarStateReturn {
   const toolbarState = useEditorState({
     editor,
     selector: (ctx) => {
-      const canRun = ctx.editor.can().chain().focus();
+      const canRun = ctx.editor.isDestroyed ? null : ctx.editor.can();
 
       return {
+        isTable: ctx.editor.isActive('table'),
         isBold: ctx.editor.isActive('bold'),
         isCode: ctx.editor.isActive('code'),
         isLink: ctx.editor.isActive('link'),
@@ -50,8 +52,8 @@ export function useToolbarState(editor: Editor): UseToolbarStateReturn {
           value
             ? ctx.editor.isActive('heading', { level: value })
             : ctx.editor.isActive('paragraph'),
-        canUndo: canRun.undo().run(),
-        canRedo: canRun.redo().run(),
+        canUndo: canRun?.undo() ?? false,
+        canRedo: canRun?.redo() ?? false,
       };
     },
   });

@@ -23,6 +23,8 @@ import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 import TableContainer from '@mui/material/TableContainer';
 
+import { formatDocumentListNumber } from 'src/lib/document-numbering';
+
 import { UploadAvatar } from 'src/components/upload';
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
@@ -37,10 +39,13 @@ export const SchoolProfileSchema = z.object({
   name: z.string().trim().min(1, { error: 'กรุณากรอกชื่อโรงเรียนภาษาไทย!' }),
   nameEn: z.string().trim(),
   documentSequenceCurrent: z
-    .number({ error: 'กรุณากรอกเลขล่าสุดเป็นตัวเลข' })
-    .int('กรุณากรอกจำนวนเต็ม')
-    .min(0)
-    .max(999999999999),
+    .string()
+    .trim()
+    .regex(/^[0-9๐-๙]+$/, 'กรุณากรอกเลขล่าสุดเป็นจำนวนเต็ม')
+    .transform((value) =>
+      Number(value.replace(/[๐-๙]/g, (digit) => String(digit.charCodeAt(0) - 0x0e50)))
+    )
+    .pipe(z.number().max(999999999999, 'กรอกได้ไม่เกิน ๙๙๙๙๙๙๙๙๙๙๙๙')),
   documentPrefix: z.string().trim().max(100, 'กรอกได้ไม่เกิน 100 ตัวอักษร'),
 });
 
@@ -81,15 +86,18 @@ export function SchoolProfileView({ readOnly = false }: Props) {
     enabled: !!schoolId,
   });
 
-  const methods = useForm<SchoolProfileSchemaType>({
+  const methods = useForm<z.input<typeof SchoolProfileSchema>, unknown, SchoolProfileSchemaType>({
     resolver: zodResolver(SchoolProfileSchema),
-    defaultValues: { name: '', nameEn: '', documentPrefix: '', documentSequenceCurrent: 0 },
+    defaultValues: { name: '', nameEn: '', documentPrefix: '', documentSequenceCurrent: '๐' },
     values: school
       ? {
           name: school.name,
           nameEn: school.name_en ?? '',
           documentPrefix: school.document_prefix ?? '',
-          documentSequenceCurrent: Number(school.document_sequence_current ?? 0),
+          documentSequenceCurrent: formatDocumentListNumber(
+            Number(school.document_sequence_current ?? 0),
+            'thai'
+          ),
         }
       : undefined,
   });
@@ -417,10 +425,9 @@ export function SchoolProfileView({ readOnly = false }: Props) {
                   <Field.Text
                     name="documentSequenceCurrent"
                     label="เลขที่เอกสารล่าสุด / เลขตั้งต้น"
-                    type="number"
                     required
-                    helperText="กรอกเลขที่ใช้ถึงปัจจุบัน เช่น 100 เอกสารถัดไปจะเป็น /101 ห้ามลดต่ำกว่าค่าปัจจุบัน"
-                    slotProps={{ htmlInput: { min: 0, max: 999999999999, step: 1 } }}
+                    helperText="กรอกเลขที่ใช้ถึงปัจจุบัน เช่น ๑๐๐ ห้ามลดต่ำกว่าค่าปัจจุบัน"
+                    slotProps={{ htmlInput: { inputMode: 'numeric' } }}
                   />
                   <Field.Text
                     name="documentPrefix"

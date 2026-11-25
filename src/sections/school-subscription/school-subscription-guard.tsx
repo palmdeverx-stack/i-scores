@@ -13,6 +13,7 @@ import { usePathname } from 'src/routes/hooks';
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { SchoolSubscriptionAccessError } from './school-subscription-actions';
 import { useSchoolSubscription, requiredFeatureForPath } from './use-school-subscription';
 
 // ----------------------------------------------------------------------
@@ -33,7 +34,12 @@ export function SchoolSubscriptionGuard({ children }: { children: ReactNode }) {
     );
   }
 
-  if (subscriptionQuery.isError || !subscriptionQuery.data) {
+  const { data, error } = subscriptionQuery;
+  const accessDenied =
+    error instanceof SchoolSubscriptionAccessError && [401, 403, 404].includes(error.status);
+
+  // Keep the current page mounted when a background refresh fails temporarily.
+  if (!data || accessDenied) {
     return (
       <Container maxWidth={false} sx={{ py: 5 }}>
         <Alert
@@ -50,7 +56,7 @@ export function SchoolSubscriptionGuard({ children }: { children: ReactNode }) {
     );
   }
 
-  const { subscription } = subscriptionQuery.data;
+  const { subscription } = data;
   const today = new Date().toISOString().slice(0, 10);
   const usable =
     ['trialing', 'active'].includes(subscription.status) &&

@@ -8,7 +8,7 @@ import { supabaseAdmin } from 'src/lib/supabase-admin';
 type RouteParams = { params: Promise<{ id: string }> };
 
 const ITEM_SELECT =
-  'id, category, code, name, name_en, sort_order, is_active, is_system, created_at, updated_at';
+  'id, category, code, name, name_en, sort_order, is_active, is_system, can_issue_document_number, created_at, updated_at';
 
 export async function PATCH(request: Request, { params }: RouteParams) {
   const caller = requireRole(request, ['school_admin']);
@@ -18,10 +18,31 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
   const { id } = await params;
   const body = await request.json().catch(() => null);
+  if (body && Object.keys(body).length === 1 && typeof body.canIssueDocumentNumber === 'boolean') {
+    const { data, error } = await supabaseAdmin
+      .from('staff_master_items')
+      .update({ can_issue_document_number: body.canIssueDocumentNumber })
+      .eq('id', id)
+      .eq('school_id', caller.schoolId)
+      .eq('category', 'position')
+      .select(ITEM_SELECT)
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json({ message: 'บันทึกสิทธิ์ออกเลขไม่สำเร็จ' }, { status: 500 });
+    }
+    if (!data) {
+      return NextResponse.json({ message: 'ไม่พบตำแหน่ง' }, { status: 404 });
+    }
+
+    return NextResponse.json({ item: data });
+  }
+
   const name = typeof body?.nameTh === 'string' ? body.nameTh.trim() : '';
   const nameEn = typeof body?.nameEn === 'string' ? body.nameEn.trim() : '';
   const isActive = body?.isActive;
   const sortOrder = body?.sortOrder;
+  const canIssueDocumentNumber = body?.canIssueDocumentNumber;
 
   if (!name || typeof isActive !== 'boolean' || !Number.isInteger(sortOrder)) {
     return NextResponse.json({ message: 'ข้อมูลรายการไม่ถูกต้อง' }, { status: 400 });
@@ -37,9 +58,27 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return NextResponse.json({ message: 'ไม่พบรายการ' }, { status: 404 });
   }
 
+  if (
+    canIssueDocumentNumber !== undefined &&
+    (currentItem.category !== 'position' || typeof canIssueDocumentNumber !== 'boolean')
+  ) {
+    return NextResponse.json(
+      { message: 'สิทธิ์ออกเลขใช้ได้กับรายการตำแหน่งเท่านั้น' },
+      { status: 400 }
+    );
+  }
+
   const { data, error } = await supabaseAdmin
     .from('staff_master_items')
-    .update({ name, name_en: nameEn || null, is_active: isActive, sort_order: sortOrder })
+    .update({
+      name,
+      name_en: nameEn || null,
+      is_active: isActive,
+      sort_order: sortOrder,
+      ...(canIssueDocumentNumber !== undefined && {
+        can_issue_document_number: canIssueDocumentNumber,
+      }),
+    })
     .eq('id', id)
     .eq('school_id', caller.schoolId)
     .select(ITEM_SELECT)

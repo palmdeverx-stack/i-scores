@@ -75,7 +75,7 @@ export function RHFRadioGroup({
                     slotProps={{
                       ...slotProps?.radio?.slotProps,
                       input: {
-                        id: `${option.label}-radio`,
+                        id: `${name}-${option.value}-radio`,
                         ...(!option.label && { 'aria-label': `${option.label} radio` }),
                         ...slotProps?.radio?.slotProps?.input,
                       },

@@ -15,9 +15,10 @@ import { useToolbarState } from './use-toolbar-state';
 
 type BubbleToolbarProps = React.ComponentProps<typeof ToolbarRoot> & {
   editor: Editor;
+  allowMedia?: boolean;
 };
 
-export function BubbleToolbar({ editor, sx, ...other }: BubbleToolbarProps) {
+export function BubbleToolbar({ editor, sx, allowMedia = true, ...other }: BubbleToolbarProps) {
   const toolbarState = useToolbarState(editor);
 
   const chainCommands = () => editor.chain().focus();
@@ -53,12 +54,14 @@ export function BubbleToolbar({ editor, sx, ...other }: BubbleToolbarProps) {
           onClick={() => chainCommands().toggleStrike().run()}
           icon={toolbarIcons.strike}
         />
-        <LinkBlock
-          editor={editor}
-          active={toolbarState.isLink}
-          linkIcon={toolbarIcons.link}
-          unlinkIcon={toolbarIcons.unlink}
-        />
+        {allowMedia && (
+          <LinkBlock
+            editor={editor}
+            active={toolbarState.isLink}
+            linkIcon={toolbarIcons.link}
+            unlinkIcon={toolbarIcons.unlink}
+          />
+        )}
         <ToolbarItem
           aria-label="Uppercase"
           active={toolbarState.isTextTransform('uppercase')}

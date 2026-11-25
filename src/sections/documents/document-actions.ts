@@ -1,6 +1,9 @@
 'use client';
 
 import type { DocumentContent } from './document-content';
+import type { DocumentTypeItem } from 'src/lib/document-types';
+import type { OutgoingRegistration } from './outgoing-registration-schema';
+import type { IncomingRegistration } from './incoming-registration-schema';
 import type { DocumentReservationValues } from './document-reservation-schema';
 
 export type UserDocumentStatus = 'reserved' | 'draft' | 'submitted' | 'ready' | 'cancelled';
@@ -9,6 +12,8 @@ export type UserDocument = {
   planned_date: string | null;
   reserved_at: string | null;
   content: DocumentContent | null;
+  incoming_registration?: IncomingRegistration | null;
+  outgoing_registration?: OutgoingRegistration | null;
   document_number: string | null;
   document_sequence: number | null;
   id: string;
@@ -24,8 +29,47 @@ export type UserDocument = {
   updated_at: string;
 };
 
+export type DocumentSigner = { id: string; name: string; position: string };
+
+export async function listDocumentSigners(
+  signal?: AbortSignal,
+  options?: { forWork: boolean }
+): Promise<DocumentSigner[]> {
+  const url = options?.forWork ? '/api/documents/signers?for=work' : '/api/documents/signers';
+  const response = await fetch(url, { cache: 'no-store', signal });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body) {
+    throw new Error(body?.message ?? 'ไม่สามารถโหลดรายชื่อบุคลากรได้');
+  }
+  return body.items;
+}
+
+export async function listDocumentTypeOptions(): Promise<
+  Pick<DocumentTypeItem, 'id' | 'name' | 'description' | 'source_rule'>[]
+> {
+  const response = await fetch('/api/documents/type-options', { cache: 'no-store' });
+  if (!response.ok) throw new Error('โหลดประเภทเอกสารไม่สำเร็จ');
+  const { items } = await response.json();
+  return items;
+}
+
+export async function listExternalOrganizationOptions(): Promise<{ id: string; name: string }[]> {
+  const response = await fetch('/api/documents/external-organizations', { cache: 'no-store' });
+  if (!response.ok) throw new Error('โหลดหน่วยงานภายนอกไม่สำเร็จ');
+  const { items } = await response.json();
+  return items;
+}
+
 export async function listMyDocuments(): Promise<UserDocument[]> {
-  const response = await fetch('/api/documents');
+  return listUserDocuments('/api/documents');
+}
+
+export async function listMyExternalCorrespondence(): Promise<UserDocument[]> {
+  return listUserDocuments('/api/documents/incoming-registration');
+}
+
+async function listUserDocuments(endpoint: string): Promise<UserDocument[]> {
+  const response = await fetch(endpoint);
   const json = await response.json();
 
   if (!response.ok) {
@@ -35,16 +79,29 @@ export async function listMyDocuments(): Promise<UserDocument[]> {
   return json.documents;
 }
 
-export async function createMyDocument(params: {
-  templateSlug: string;
-  title: string;
-  purpose?: string;
-  content?: DocumentContent;
-}): Promise<UserDocument> {
+export async function createMyDocument(
+  params: {
+    templateSlug: string;
+    issueNumber?: boolean;
+    title: string;
+    purpose?: string;
+    content?: DocumentContent;
+  },
+  files: File[] = []
+): Promise<UserDocument> {
+  const payload = JSON.stringify(params);
+  let body: string | FormData = payload;
+  if (files.length) {
+    const form = new FormData();
+    form.set('document', payload);
+    files.forEach((file) => form.append('attachments', file));
+    body = form;
+  }
+
   const response = await fetch('/api/documents', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
+    headers: typeof body === 'string' ? { 'Content-Type': 'application/json' } : undefined,
+    body,
   });
   const json = await response.json();
 
@@ -75,7 +132,13 @@ export async function updateMyDocumentStatus(
 
 export async function updateMyDocument(
   id: string,
-  params: { templateSlug: string; title: string; purpose?: string; content?: DocumentContent }
+  params: {
+    templateSlug: string;
+    title: string;
+    purpose?: string;
+    content?: DocumentContent;
+    issueNumber?: boolean;
+  }
 ): Promise<UserDocument> {
   const response = await fetch(`/api/documents/${id}`, {
     method: 'PATCH',
@@ -118,4 +181,15 @@ export async function reserveDocumentNumber(
   const data = await response.json();
   if (!response.ok) throw new Error(data.message ?? 'จองเลขเอกสารไม่สำเร็จ');
   return data.document;
+}
+
+export async function listDocumentDirectiveTypes(signal?: AbortSignal): Promise<
+  { id: string; code: string; name: string }[]
+> {
+  const response = await fetch('/api/documents/directive-types', { cache: 'no-store', signal });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body) {
+    throw new Error(body?.message ?? 'โหลดประเภทการเกษียนไม่สำเร็จ');
+  }
+  return body.items;
 }

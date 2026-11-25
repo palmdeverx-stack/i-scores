@@ -27,6 +27,7 @@ export type RHFAutocompleteProps = AutocompleteBaseProps & {
   keyOption?: Partial<{ label: string; value: string }>;
   required?: boolean;
   disabled?: boolean;
+  freeSoloText?: boolean;
   tagsProps?: Partial<{
     limitTags: number;
     tagsType: 'CHIP' | 'TEXT';
@@ -49,6 +50,7 @@ export function RHFAutocomplete({
   placeholder,
   required,
   disabled,
+  freeSoloText,
   keyOption: externalKeyOption,
   tagsProps: externalTagsProps,
   optionProps: externalOptionProps,
@@ -108,9 +110,9 @@ export function RHFAutocomplete({
     if (other.multiple) {
       const values = value as Array<any>;
 
-      const isAllSelected = values.some(
-        (option) => option[keyOption.value] === optionProps.allValue
-      );
+      const isAllSelected =
+        optionProps.showAllOption &&
+        values.some((option) => option[keyOption.value] === optionProps.allValue);
 
       if (isAllSelected && isSelectedAll) {
         updateValue([]);
@@ -150,16 +152,19 @@ export function RHFAutocomplete({
       case 'CHIP':
         return (
           <>
-            {selected.map((option, index) => (
-              <Chip
-                {...getTagProps({ index })}
-                key={option[keyOption.value]}
-                label={option[keyOption.label]}
-                size="small"
-                color="default"
-                variant="soft"
-              />
-            ))}
+            {selected.map((option, index) => {
+              const { key, ...tagProps } = getTagProps({ index });
+              return (
+                <Chip
+                  {...tagProps}
+                  key={option[keyOption.value] ?? key}
+                  label={option[keyOption.label]}
+                  size="small"
+                  color="default"
+                  variant="soft"
+                />
+              );
+            })}
           </>
         );
       case 'TEXT': {
@@ -176,11 +181,11 @@ export function RHFAutocomplete({
     }
   };
 
-  const renderOption: AutocompleteBaseProps['renderOption'] = (props, option, { selected }) => {
+  const renderOption: AutocompleteBaseProps['renderOption'] = ({ key, ...props }, option) => {
     const value = option[keyOption.value];
 
     return (
-      <ListItem {...props} key={value}>
+      <ListItem {...props} key={value ?? key}>
         <Stack direction="row" alignItems="center" spacing={2}>
           {/* {other.multiple && (
             <Checkbox checked={selected || isSelectedAll} style={{ marginRight: 8 }} />
@@ -206,7 +211,7 @@ export function RHFAutocomplete({
               );
 
         return (
-          <Autocomplete
+          <Autocomplete<any, boolean, boolean, boolean>
             {...field}
             disabled={disabled}
             disableCloseOnSelect={other.multiple}
@@ -214,10 +219,27 @@ export function RHFAutocomplete({
             id={`rhf-autocomplete-${name}`}
             options={modifiedOptions}
             onChange={handleChange}
+            {...(freeSoloText &&
+              ({
+                freeSolo: true,
+                value: field.value || null,
+                inputValue: field.value ?? '',
+                onInputChange: (_, value, reason) => {
+                  if (reason === 'input' || reason === 'clear') field.onChange(value);
+                },
+                onChange: (_, option) =>
+                  field.onChange(
+                    typeof option === 'string' ? option : (option?.[keyOption.label] ?? '')
+                  ),
+              } satisfies Pick<
+                AutocompleteBaseProps,
+                'freeSolo' | 'value' | 'inputValue' | 'onInputChange' | 'onChange'
+              >))}
             renderInput={(params) => (
               <TextField
                 {...params}
                 {...textfield}
+                inputRef={freeSoloText ? field.ref : textfield?.inputRef}
                 placeholder={placeholder}
                 label={
                   <Stack direction="row" spacing={0.75}>

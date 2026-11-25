@@ -75,3 +75,53 @@ input[type='number']::-webkit-inner-spin-button {
   margin: 0;
   -webkit-appearance: none;
 }
+
+@counter-style document-thai-digits {
+  system: numeric;
+  symbols: '๐' '๑' '๒' '๓' '๔' '๕' '๖' '๗' '๘' '๙';
+  suffix: '. ';
+}
+
+@counter-style document-thai-letters {
+  system: alphabetic;
+  symbols: 'ก' 'ข' 'ค' 'ฆ' 'ง' 'จ' 'ฉ' 'ช' 'ซ' 'ฌ' 'ญ' 'ฎ' 'ฏ' 'ฐ' 'ฑ' 'ฒ' 'ณ' 'ด' 'ต' 'ถ' 'ท' 'ธ' 'น' 'บ' 'ป' 'ผ' 'ฝ' 'พ' 'ฟ' 'ภ' 'ม' 'ย' 'ร' 'ล' 'ว' 'ศ' 'ษ' 'ส' 'ห' 'ฬ' 'อ' 'ฮ';
+  suffix: '. ';
+}
+
+.tiptap ol[data-numbering] {
+  --document-marker-style: decimal;
+  list-style: none;
+}
+
+.tiptap ol[data-numbering] > li {
+  position: relative;
+  padding-inline-start: calc(2em + var(--document-list-gap, 0cm));
+}
+
+.tiptap ol[data-numbering]:not([data-list-gap]) {
+  --document-list-gap: 0cm;
+}
+
+.tiptap ol[data-numbering] > li::before {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  line-height: 1.15;
+  content: counter(list-item, var(--document-marker-style)) '.';
+}
+
+.tiptap ol[data-numbering='thai'] {
+  --document-marker-style: document-thai-digits;
+}
+
+.tiptap ol[data-numbering='thai-alpha'] {
+  --document-marker-style: document-thai-letters;
+}
+
+.tiptap ol[data-numbering='upper-alpha'] {
+  --document-marker-style: upper-alpha;
+}
+
+.tiptap ol[data-numbering='lower-alpha'] {
+  --document-marker-style: lower-alpha;
+}

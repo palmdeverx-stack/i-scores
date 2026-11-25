@@ -35,7 +35,7 @@ export async function GET(request: Request) {
   const { data, error } = await supabaseAdmin
     .from('staff_master_items')
     .select(
-      'id, category, code, name, name_en, sort_order, is_active, is_system, created_at, updated_at'
+      'id, category, code, name, name_en, sort_order, is_active, is_system, can_issue_document_number, created_at, updated_at'
     )
     .eq('school_id', caller.schoolId)
     .order('category')
@@ -61,7 +61,13 @@ export async function POST(request: Request) {
   const nameEn = typeof body?.nameEn === 'string' ? body.nameEn.trim() : '';
   const sortOrder = Number.isInteger(body?.sortOrder) ? body.sortOrder : 0;
 
-  if (!isCategory(category) || !name) {
+  const canIssueDocumentNumber = body?.canIssueDocumentNumber;
+  if (
+    !isCategory(category) ||
+    !name ||
+    (canIssueDocumentNumber !== undefined &&
+      (category !== 'position' || typeof canIssueDocumentNumber !== 'boolean'))
+  ) {
     return NextResponse.json({ message: 'กรุณาระบุหมวดและชื่อรายการ' }, { status: 400 });
   }
 
@@ -79,9 +85,10 @@ export async function POST(request: Request) {
       sort_order: sortOrder,
       is_active: true,
       is_system: false,
+      can_issue_document_number: canIssueDocumentNumber === true,
     })
     .select(
-      'id, category, code, name, name_en, sort_order, is_active, is_system, created_at, updated_at'
+      'id, category, code, name, name_en, sort_order, is_active, is_system, can_issue_document_number, created_at, updated_at'
     )
     .single();
 

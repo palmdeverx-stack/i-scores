@@ -24,8 +24,7 @@ import {
   RiCalendarScheduleLine,
 } from 'src/components/remix-icon';
 
-import { SCHOOL_DOCUMENT_TEMPLATES } from 'src/sections/documents/document-catalog';
-
+import { createDocumentNav } from './nav-config-documents';
 import { createInventoryNav } from './nav-config-inventory';
 import { organizeSchoolNavigation } from './organize-school-navigation';
 
@@ -303,33 +302,7 @@ const rawNavData: NavSectionProps['data'] = [
         ],
       },
       ...createInventoryNav(paths.teacher.inventory),
-      {
-        title: 'เอกสาร',
-        path: paths.teacher.documents.root,
-        icon: ICONS.documents,
-        featureKey: 'academic.documents',
-        requiresDepartmentPermission: 'documents.access',
-        children: [
-          {
-            title: 'เอกสารของฉัน',
-            path: paths.teacher.documents.my,
-            icon: ICONS.documents,
-          },
-          {
-            title: 'จองเลขเอกสาร',
-            path: paths.teacher.documents.reserve,
-            icon: ICONS.documents,
-          },
-          {
-            title: 'ตัวอย่างเอกสาร',
-            path: paths.teacher.documents.templates,
-            activePaths: SCHOOL_DOCUMENT_TEMPLATES.map((template) =>
-              paths.teacher.documents.detail(template.slug)
-            ),
-            icon: ICONS.gradeReviews,
-          },
-        ],
-      },
+      ...createDocumentNav(paths.teacher.documents),
     ],
   },
 ];

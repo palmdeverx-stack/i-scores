@@ -2,6 +2,12 @@ import type { BoxProps } from '@mui/material/Box';
 import type { Theme, SxProps } from '@mui/material/styles';
 import type { Editor, UseEditorOptions } from '@tiptap/react';
 import type { ButtonBaseProps } from '@mui/material/ButtonBase';
+import type {
+  DocumentMargin,
+  DocumentPageHeader,
+  DocumentVerticalMargins,
+  DocumentHorizontalMargins,
+} from 'src/lib/document-paper';
 
 // ----------------------------------------------------------------------
 
@@ -10,6 +16,20 @@ export type EditorProps = UseEditorOptions & {
   changeDelay?: number;
   error?: boolean;
   fullItem?: boolean;
+  allowMedia?: boolean;
+  documentFormat?: boolean;
+  documentPage?: {
+    landscape: boolean;
+    margin: DocumentMargin;
+    verticalMargins?: DocumentVerticalMargins;
+    onVerticalMarginsChange?: (margins: DocumentVerticalMargins) => void;
+    horizontalMargins?: DocumentHorizontalMargins;
+    header?: DocumentPageHeader;
+    onMarginChange: (margin: DocumentMargin) => void;
+    onHorizontalMarginsChange: (margins: DocumentHorizontalMargins) => void;
+    onHeaderChange?: (header: DocumentPageHeader) => void;
+    onPreview: () => void;
+  };
   className?: string;
   sx?: SxProps<Theme>;
   resetValue?: boolean;
@@ -27,6 +47,7 @@ export type EditorToolbarProps = {
   fullscreen: boolean;
   onToggleFullscreen: () => void;
   fullItem?: EditorProps['fullItem'];
+  allowMedia?: EditorProps['allowMedia'];
 };
 
 export type EditorToolbarItemProps = ButtonBaseProps & {

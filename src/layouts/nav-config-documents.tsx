@@ -1,0 +1,56 @@
+import type { paths } from 'src/routes/paths';
+import type { NavItemDataProps } from 'src/components/nav-section';
+
+import {
+  RiMailLine,
+  RiTaskLine,
+  RiBookOpenLine,
+  RiFileList3Line,
+  RiFileSearchLine,
+  RiCalendarScheduleLine,
+} from 'src/components/remix-icon';
+
+import { SCHOOL_DOCUMENT_TEMPLATES } from 'src/sections/documents/document-catalog';
+
+export function createDocumentNav(documents: typeof paths.admin.documents): NavItemDataProps[] {
+  const access = {
+    featureKey: 'academic.documents',
+    requiresDepartmentPermission: 'documents.access',
+  };
+
+  return [
+    { ...access, title: 'งานของฉัน', path: documents.work, icon: <RiTaskLine /> },
+    {
+      ...access,
+      title: 'เอกสารของฉัน',
+      path: documents.my,
+      activePaths: [`${documents.root}/new`],
+      icon: <RiFileList3Line />,
+    },
+    {
+      ...access,
+      title: 'หนังสือรับ–ส่งภายนอก',
+      path: documents.externalCorrespondence,
+      icon: <RiMailLine />,
+    },
+    {
+      ...access,
+      title: 'จองเลขเอกสาร',
+      path: documents.reserve,
+      icon: <RiCalendarScheduleLine />,
+    },
+    {
+      ...access,
+      title: 'แม่แบบและตัวอย่างเอกสาร',
+      path: documents.templates,
+      activePaths: SCHOOL_DOCUMENT_TEMPLATES.map((template) => documents.detail(template.slug)),
+      icon: <RiFileSearchLine />,
+    },
+    {
+      ...access,
+      title: 'คู่มือขั้นตอนงานเอกสาร',
+      path: documents.workflowGuide,
+      icon: <RiBookOpenLine />,
+    },
+  ];
+}

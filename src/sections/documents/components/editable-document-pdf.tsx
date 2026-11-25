@@ -1,18 +1,377 @@
-import type { PropsWithChildren } from 'react';
 import type { TextProps } from '@react-pdf/renderer';
+import type { DefaultTreeAdapterTypes } from 'parse5';
+import type { ReactNode, PropsWithChildren } from 'react';
 import type { DocumentContent } from '../document-content';
 import type { SchoolDocumentTemplate } from '../document-catalog';
+import type { DocumentTableCellFormat } from 'src/lib/document-table';
 
 import { Children } from 'react';
+import { parseFragment, defaultTreeAdapter as tree } from 'parse5';
 import { Page, Font, View, Document, StyleSheet, Text as PdfText } from '@react-pdf/renderer';
+
+import {
+  readDocumentListGap,
+  readDocumentNumbering,
+  readDocumentListIndent,
+  formatDocumentListNumber,
+  DOCUMENT_LIST_GAP_ATTRIBUTE,
+  DOCUMENT_NUMBERING_ATTRIBUTE,
+  DOCUMENT_LIST_INDENT_ATTRIBUTE,
+} from 'src/lib/document-numbering';
+import {
+  readTableEdge,
+  readTableSpan,
+  readTableRowHeight,
+  readTableCellFormat,
+  readTableColumnWidths,
+  DOCUMENT_TABLE_EDGE_ATTRIBUTES,
+  DOCUMENT_TABLE_CELL_ATTRIBUTES,
+  DOCUMENT_TABLE_ROW_HEIGHT_ATTRIBUTE,
+} from 'src/lib/document-table';
+import {
+  CSS_PX_TO_POINTS,
+  DOCUMENT_TAB_WIDTH_CM,
+  readDocumentTextStyles,
+  DOCUMENT_TAB_ATTRIBUTE,
+  DOCUMENT_PARAGRAPH_FLAGS,
+  DEFAULT_DOCUMENT_FONT_SIZE,
+  DEFAULT_DOCUMENT_LINE_HEIGHT,
+  DEFAULT_DOCUMENT_PARAGRAPH_AFTER,
+} from 'src/lib/document-text-format';
+import {
+  CM_TO_POINTS,
+  hasDocumentHeader,
+  DOCUMENT_MARGINS_CM,
+  A4_PORTRAIT_WIDTH_CM,
+  A4_PORTRAIT_HEIGHT_CM,
+  getDocumentHeaderHtml,
+  getDocumentPageNumber,
+  getLegacyHeaderPageNumber,
+  DOCUMENT_HEADER_BOTTOM_PX,
+  DOCUMENT_HEADER_MAX_LINES,
+  DOCUMENT_HEADER_LINE_HEIGHT,
+  DOCUMENT_PAGE_DEFAULT_TOP_CM,
+  getDocumentHeaderDisplayText,
+  DOCUMENT_HEADER_MIN_HEIGHT_CM,
+  DOCUMENT_HEADER_DEFAULT_TOP_CM,
+  DOCUMENT_FOOTER_NUMBER_SPACE_PX,
+  resolveDocumentHeaderPageNumbers,
+  DOCUMENT_FOOTER_NUMBER_BOTTOM_PX,
+  resolveDocumentHorizontalMargins,
+} from 'src/lib/document-paper';
 
 Font.register({
   family: 'EditableDocumentThai',
   fonts: [
     { src: '/fonts/Sarabun-Regular.ttf', fontWeight: 400 },
     { src: '/fonts/Sarabun-Bold.ttf', fontWeight: 700 },
+    { src: '/fonts/Sarabun-Italic.ttf', fontWeight: 400, fontStyle: 'italic' },
+    { src: '/fonts/Sarabun-BoldItalic.ttf', fontWeight: 700, fontStyle: 'italic' },
   ],
 });
+Font.register({
+  family: 'EditableDocumentLineSeed',
+  fonts: [
+    { src: '/fonts/LINESeedSansTH-Regular.ttf', fontWeight: 400 },
+    { src: '/fonts/LINESeedSansTH-Bold.ttf', fontWeight: 700 },
+    { src: '/fonts/Sarabun-Italic.ttf', fontWeight: 400, fontStyle: 'italic' },
+    { src: '/fonts/Sarabun-BoldItalic.ttf', fontWeight: 700, fontStyle: 'italic' },
+  ],
+});
+
+type RichNode = DefaultTreeAdapterTypes.ChildNode;
+
+function documentNodeText(node: RichNode): string {
+  if (tree.isTextNode(node)) return node.value;
+  if (!tree.isElementNode(node)) return '';
+  if (node.tagName === 'br') return '\n';
+  return node.childNodes.map(documentNodeText).join('');
+}
+
+function renderInline(node: RichNode, key: number): ReactNode {
+  if (tree.isTextNode(node)) return tree.getTextNodeContent(node);
+  if (!tree.isElementNode(node)) return null;
+
+  const tag = tree.getTagName(node);
+  if (tag === 'br') return '\n';
+  if (
+    tag === 'span' &&
+    tree
+      .getAttrList(node)
+      .some(({ name, value }) => name === DOCUMENT_TAB_ATTRIBUTE && value === 'true')
+  ) {
+    const fontSize = DEFAULT_DOCUMENT_FONT_SIZE * CSS_PX_TO_POINTS;
+    return (
+      <Text
+        key={key}
+        style={{
+          fontFamily: 'EditableDocumentLineSeed',
+          fontSize,
+          fontWeight: 400,
+          fontStyle: 'normal',
+          letterSpacing: (DOCUMENT_TAB_WIDTH_CM * CM_TO_POINTS - fontSize) / 2,
+        }}
+      >
+        {'\u2002\u2002'}
+      </Text>
+    );
+  }
+
+  const children = tree.getChildNodes(node).map(renderInline);
+  const { fontSize, color, backgroundColor, fontFamily } = readDocumentTextStyles(
+    tree.getAttrList(node).find((attr) => attr.name === 'style')?.value
+  );
+  const style: TextProps['style'] = {
+    ...(fontFamily && {
+      fontFamily: fontFamily === 'Sarabun' ? 'EditableDocumentThai' : 'EditableDocumentLineSeed',
+    }),
+    ...(fontSize && { fontSize: fontSize * CSS_PX_TO_POINTS }),
+    ...(color && { color }),
+    ...(backgroundColor && { backgroundColor }),
+    ...((tag === 'b' || tag === 'strong') && { fontWeight: 700 }),
+    ...((tag === 'i' || tag === 'em') && { fontStyle: 'italic' as const }),
+    ...(tag === 'u' && { textDecoration: 'underline' as const }),
+    ...(tag === 's' && { textDecoration: 'line-through' as const }),
+  };
+  return (
+    <Text key={key} style={style}>
+      {children}
+    </Text>
+  );
+}
+
+function renderBlock(
+  node: RichNode,
+  key: number,
+  availableWidth: number,
+  pagePadding = { left: 0, right: 0 },
+  defaultAlignment: NonNullable<DocumentContent['pageHeader']>['alignment'] = 'left'
+): ReactNode {
+  if (tree.isTextNode(node)) {
+    const content = tree.getTextNodeContent(node);
+    return content.trim() ? (
+      <Text key={key} style={styles.richBody}>
+        {content}
+      </Text>
+    ) : null;
+  }
+  if (!tree.isElementNode(node)) return null;
+
+  const tag = tree.getTagName(node);
+  const children = tree.getChildNodes(node);
+  const attrs = tree.getAttrList(node);
+  if (tag === 'table') {
+    const rows = children
+      .filter(tree.isElementNode)
+      .flatMap((section) =>
+        tree.getTagName(section) === 'tr'
+          ? [section]
+          : tree.getChildNodes(section).filter(tree.isElementNode)
+      )
+      .filter((row) => tree.getTagName(row) === 'tr');
+
+    type Cell = {
+      element: DefaultTreeAdapterTypes.Element;
+      row: number;
+      column: number;
+      colspan: number;
+      rowspan: number;
+    };
+    const grid: Cell[][] = rows.map(() => []);
+    const columnWidths: number[] = [];
+    rows.forEach((row, rowIndex) => {
+      let columnIndex = 0;
+      for (const element of tree.getChildNodes(row).filter(tree.isElementNode)) {
+        const attribute = (name: string) =>
+          tree.getAttrList(element).find((item) => item.name === name)?.value;
+        while (grid[rowIndex][columnIndex]) columnIndex += 1;
+        if (columnIndex >= 50) break;
+        const colspan = Math.min(readTableSpan(attribute('colspan')), 50 - columnIndex);
+        const rowspan = Math.min(readTableSpan(attribute('rowspan')), rows.length - rowIndex);
+        const widths = readTableColumnWidths(attribute('colwidth'));
+        const cell = { element, row: rowIndex, column: columnIndex, colspan, rowspan };
+        for (let x = 0; x < colspan; x += 1) {
+          if (widths[x]) columnWidths[columnIndex + x] = widths[x] * CSS_PX_TO_POINTS;
+          for (let y = 0; y < rowspan; y += 1) {
+            grid[rowIndex + y][columnIndex + x] = cell;
+          }
+        }
+        columnIndex += colspan;
+      }
+    });
+
+    const edge = (side: keyof typeof DOCUMENT_TABLE_EDGE_ATTRIBUTES) =>
+      readTableEdge(
+        attrs.find((attr) => attr.name === DOCUMENT_TABLE_EDGE_ATTRIBUTES[side])?.value
+      ) * CSS_PX_TO_POINTS;
+    const minimumWidth = Math.max(1, Math.min(72, availableWidth));
+    const left = Math.max(
+      -pagePadding.left,
+      Math.min(edge('left'), availableWidth + pagePadding.right - minimumWidth)
+    );
+    const right = Math.max(
+      -pagePadding.right,
+      Math.min(edge('right'), availableWidth - left - minimumWidth)
+    );
+    const tableWidth = Math.max(minimumWidth, availableWidth - left - right);
+    const count = Math.max(1, ...grid.map((row) => row.length));
+    const widths = Array.from({ length: count }, (_, index) => columnWidths[index] ?? 0);
+    const specified = widths.reduce((sum, width) => sum + width, 0);
+    const flexible = widths.filter((width) => !width).length;
+    const flexibleWidth =
+      flexible && tableWidth > specified + flexible * 18 ? (tableWidth - specified) / flexible : 18;
+    const total = specified + flexible * flexibleWidth;
+
+    return (
+      <View key={key} style={{ marginBottom: 8, marginLeft: left, width: tableWidth }}>
+        {grid.map((row, rowIndex) => (
+          <View
+            key={rowIndex}
+            wrap={false}
+            style={{
+              flexDirection: 'row',
+              minHeight:
+                (readTableRowHeight(
+                  tree
+                    .getAttrList(rows[rowIndex])
+                    .find((attr) => attr.name === DOCUMENT_TABLE_ROW_HEIGHT_ATTRIBUTE)?.value
+                ) ?? 32) * CSS_PX_TO_POINTS,
+            }}
+          >
+            {row
+              .filter((cell, column) => cell && cell.column === column)
+              .map((cell) => {
+                const first = rowIndex === cell.row;
+                const last = rowIndex === cell.row + cell.rowspan - 1;
+                const weight = widths
+                  .slice(cell.column, cell.column + cell.colspan)
+                  .reduce((sum, width) => sum + (width || flexibleWidth), 0);
+                const cellWidth = (weight / total) * tableWidth;
+                const cellAttrs = tree.getAttrList(cell.element);
+                const format = (name: DocumentTableCellFormat) =>
+                  readTableCellFormat(
+                    name,
+                    cellAttrs.find((attr) => attr.name === DOCUMENT_TABLE_CELL_ATTRIBUTES[name])
+                      ?.value
+                  );
+                const width = format('cellBorderWidth');
+                const stroke = typeof width === 'number' ? width * CSS_PX_TO_POINTS : 0.5;
+                const borderStyle = format('cellBorderStyle');
+                const fill = format('cellFill');
+                return (
+                  <View
+                    key={cell.column}
+                    style={{
+                      width: cellWidth,
+                      flexShrink: 0,
+                      borderLeftWidth: stroke,
+                      borderRightWidth: stroke,
+                      borderTopWidth: first ? stroke : 0,
+                      borderBottomWidth: last ? stroke : 0,
+                      borderColor: String(format('cellBorderColor') ?? '#B8BEC5'),
+                      borderStyle:
+                        borderStyle === 'dotted' || borderStyle === 'dashed'
+                          ? borderStyle
+                          : 'solid',
+                      padding: first ? 4 : 0,
+                      ...(fill && { backgroundColor: String(fill) }),
+                      ...(!fill &&
+                        tree.getTagName(cell.element) === 'th' && { backgroundColor: '#F3F4F6' }),
+                    }}
+                  >
+                    {first &&
+                      tree
+                        .getChildNodes(cell.element)
+                        .map((child, index) =>
+                          renderBlock(child, index, Math.max(0, cellWidth - 8))
+                        )}
+                  </View>
+                );
+              })}
+          </View>
+        ))}
+      </View>
+    );
+  }
+  if (tag === 'ol' || tag === 'ul') {
+    const start = Number(attrs.find((attr) => attr.name === 'start')?.value ?? 1);
+    const numbering = readDocumentNumbering(
+      attrs.find((attr) => attr.name === DOCUMENT_NUMBERING_ATTRIBUTE)?.value
+    );
+    const listIndent =
+      tag === 'ol'
+        ? readDocumentListIndent(
+            attrs.find((attr) => attr.name === DOCUMENT_LIST_INDENT_ATTRIBUTE)?.value
+          )
+        : undefined;
+    const listGap =
+      tag === 'ol'
+        ? readDocumentListGap(
+            attrs.find((attr) => attr.name === DOCUMENT_LIST_GAP_ATTRIBUTE)?.value
+          )
+        : undefined;
+    return (
+      <View
+        key={key}
+        style={{ marginLeft: 15 + (listIndent ?? 0) * CM_TO_POINTS, marginBottom: 6 }}
+      >
+        {children.filter(tree.isElementNode).map((item, index) => (
+          <View
+            key={index}
+            style={{ flexDirection: 'row', gap: 6 + (listGap ?? 0) * CM_TO_POINTS }}
+          >
+            <Text>
+              {tag === 'ol' ? `${formatDocumentListNumber(start + index, numbering)}.` : '•'}
+            </Text>
+            <View style={{ flex: 1 }}>
+              {tree
+                .getChildNodes(item)
+                .map((child, childIndex) => renderBlock(child, childIndex, availableWidth - 28))}
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
+  if (tag === 'blockquote') {
+    return (
+      <View key={key} style={{ borderLeft: '1 solid #B8BEC5', paddingLeft: 10 }}>
+        {children.map((child, index) => renderBlock(child, index, availableWidth - 10))}
+      </View>
+    );
+  }
+  if (tag === 'hr') {
+    return <View key={key} style={{ borderBottom: '1 solid #B8BEC5', marginVertical: 8 }} />;
+  }
+
+  const { textAlign, lineHeight, marginBefore, marginAfter } = readDocumentTextStyles(
+    attrs.find((attr) => attr.name === 'style')?.value
+  );
+  const hasFlag = (flag: keyof typeof DOCUMENT_PARAGRAPH_FLAGS) =>
+    attrs.some((attr) => attr.name === DOCUMENT_PARAGRAPH_FLAGS[flag] && attr.value === 'true');
+  const minimumLines = hasFlag('allowOrphans') ? 1 : 2;
+  const heading = /^h[1-6]$/.test(tag);
+  return (
+    <Text
+      key={key}
+      break={hasFlag('pageBreakBefore')}
+      wrap={!hasFlag('keepTogether')}
+      minPresenceAhead={hasFlag('keepNext') ? 24 : undefined}
+      orphans={minimumLines}
+      widows={minimumLines}
+      style={{
+        textAlign: textAlign ?? defaultAlignment,
+        lineHeight: lineHeight ?? DEFAULT_DOCUMENT_LINE_HEIGHT,
+        marginTop: (marginBefore ?? 0) * CSS_PX_TO_POINTS,
+        marginBottom: (marginAfter ?? DEFAULT_DOCUMENT_PARAGRAPH_AFTER) * CSS_PX_TO_POINTS,
+        ...styles.richBody,
+        ...(heading && { fontWeight: 700, fontSize: Math.max(15, 24 - Number(tag[1]) * 2) }),
+      }}
+    >
+      {/^(p|pre|h[1-6])$/.test(tag) ? children.map(renderInline) : renderInline(node, 0)}
+    </Text>
+  );
+}
 function Text({ children, ...props }: PropsWithChildren<TextProps>) {
   return (
     <PdfText
@@ -37,16 +396,11 @@ const styles = StyleSheet.create({
     lineHeight: 1.5,
     backgroundColor: '#FFFFFF',
     color: '#111111',
-    paddingTop: 40,
-    paddingLeft: 60,
-    paddingRight: 45,
+    paddingTop: DOCUMENT_PAGE_DEFAULT_TOP_CM * CM_TO_POINTS,
     paddingBottom: 45,
   },
-  title: { fontSize: 25, fontWeight: 700, textAlign: 'center', marginBottom: 20 },
-  label: { fontWeight: 700 },
   paragraph: { textIndent: 35, marginBottom: 10 },
-  signature: { marginLeft: '40%', marginTop: 20, textAlign: 'center' },
-  section: { marginTop: 15, marginBottom: 6, fontWeight: 700 },
+  richBody: { fontSize: DEFAULT_DOCUMENT_FONT_SIZE * CSS_PX_TO_POINTS },
 });
 export function EditableDocumentPdf({
   content,
@@ -54,94 +408,187 @@ export function EditableDocumentPdf({
   title,
 }: {
   content: DocumentContent;
-  template: SchoolDocumentTemplate;
+  template?: SchoolDocumentTemplate;
   title: string;
 }) {
-  const memo = template.slug === 'memo';
-  const date = content.documentDate
-    ? new Intl.DateTimeFormat('th-TH', { dateStyle: 'long', timeZone: 'Asia/Bangkok' }).format(
-        new Date(content.documentDate)
-      )
-    : '................................';
+  const bodyNodes =
+    content.bodyHtml === undefined ? undefined : parseFragment(content.bodyHtml).childNodes;
+  const documentNumber = content.documentNumber.trim();
+  const documentLines = bodyNodes?.map(documentNodeText).join('\n') ?? content.body;
+  const hasNumberLine = documentLines.split('\n').some((line) => {
+    const value = line.trim().replace(/^(?:เลขที่(?:เอกสาร)?|ที่)\s*/, '');
+    return value === documentNumber && /^(?:เลขที่|ที่)/.test(line.trim());
+  });
+
+  const margin = content.pageMargin ?? 'template';
+  const padding = margin === 'template' ? undefined : DOCUMENT_MARGINS_CM[margin] * CM_TO_POINTS;
+  const vertical = content.pageVerticalMargins;
+  const topPadding = vertical ? vertical.top * CM_TO_POINTS : (padding ?? styles.page.paddingTop);
+  const bottomPadding = vertical
+    ? vertical.bottom * CM_TO_POINTS
+    : (padding ?? styles.page.paddingBottom);
+  const horizontal = resolveDocumentHorizontalMargins(
+    margin,
+    content.pageHorizontalMargins ?? undefined
+  );
+  const landscape = template?.paper === 'A4 แนวนอน';
+  const paperWidth = landscape ? A4_PORTRAIT_HEIGHT_CM : A4_PORTRAIT_WIDTH_CM;
+  const availableWidth = (paperWidth - horizontal.left - horizontal.right) * CM_TO_POINTS;
+  const header = content.pageHeader;
+  const headerMargins = resolveDocumentHorizontalMargins('template', header?.horizontalMargins);
+  const headerTopPadding = (header?.topMarginCm ?? DOCUMENT_HEADER_DEFAULT_TOP_CM) * CM_TO_POINTS;
+  const showHeader = header && hasDocumentHeader(header);
+  const showFooterNumber = header && getDocumentPageNumber(header, 2, 'footer') !== null;
   return (
     <Document title={title} author={content.schoolName} language="th">
       <Page
         size="A4"
-        orientation={template.paper === 'A4 แนวนอน' ? 'landscape' : 'portrait'}
-        style={styles.page}
+        orientation={landscape ? 'landscape' : 'portrait'}
+        style={[
+          styles.page,
+          {
+            paddingTop: showHeader ? 0 : topPadding,
+            paddingBottom: showFooterNumber
+              ? Math.max(bottomPadding, DOCUMENT_FOOTER_NUMBER_SPACE_PX * CSS_PX_TO_POINTS)
+              : bottomPadding,
+            paddingLeft: horizontal.left * CM_TO_POINTS,
+            paddingRight: horizontal.right * CM_TO_POINTS,
+          },
+        ]}
       >
-        <Text style={styles.title}>{template.name}</Text>
-        {memo ? (
-          <>
-            <Text>
-              <Text style={styles.label}>ส่วนราชการ </Text>
-              {content.department}
-            </Text>
-            <View style={{ flexDirection: 'row', marginBottom: 5 }}>
-              <Text style={{ width: '50%' }}>
-                <Text style={styles.label}>ที่ </Text>
-                {content.documentNumber}
-              </Text>
-              <Text>
-                <Text style={styles.label}>วันที่ </Text>
-                {date}
-              </Text>
-            </View>
-            <Text style={{ borderBottom: '0.5 solid #B8BEC5', paddingBottom: 8, marginBottom: 12 }}>
-              <Text style={styles.label}>เรื่อง </Text>
-              {content.subject}
-            </Text>
-            <Text style={{ marginBottom: 14 }}>เรียน {content.recipient}</Text>
-          </>
-        ) : (
-          <>
-            <Text style={{ textAlign: 'center', marginBottom: 18 }}>{content.schoolName}</Text>
-            <Text>
-              เลขที่ {content.documentNumber || '................................'} · วันที่ {date}
-            </Text>
-            <Text style={styles.section}>{content.subject}</Text>
-            {content.recipient && <Text>เรียน {content.recipient}</Text>}
-          </>
+        {showHeader && (
+          <View
+            fixed
+            style={{
+              marginLeft: (headerMargins.left - horizontal.left) * CM_TO_POINTS,
+              width: (paperWidth - headerMargins.left - headerMargins.right) * CM_TO_POINTS,
+              minHeight: topPadding,
+              flexShrink: 0,
+            }}
+            render={({ pageNumber }) => {
+              const html = getDocumentHeaderHtml(header, pageNumber);
+              const number = getLegacyHeaderPageNumber(header, pageNumber);
+              if (html) {
+                const width =
+                  (paperWidth - headerMargins.left - headerMargins.right) * CM_TO_POINTS;
+                return (
+                  <View
+                    style={{
+                      marginTop: headerTopPadding,
+                      maxHeight:
+                        DOCUMENT_HEADER_MAX_LINES *
+                        DEFAULT_DOCUMENT_FONT_SIZE *
+                        DOCUMENT_HEADER_LINE_HEIGHT *
+                        CSS_PX_TO_POINTS,
+                      overflow: 'hidden',
+                      marginBottom: DOCUMENT_HEADER_BOTTOM_PX * CSS_PX_TO_POINTS,
+                      minHeight: Math.max(
+                        0,
+                        DOCUMENT_HEADER_MIN_HEIGHT_CM * CM_TO_POINTS -
+                          headerTopPadding -
+                          DOCUMENT_HEADER_BOTTOM_PX * CSS_PX_TO_POINTS
+                      ),
+                    }}
+                  >
+                    {parseFragment(
+                      resolveDocumentHeaderPageNumbers(html, header, pageNumber)
+                    ).childNodes.map((node, index) =>
+                      renderBlock(
+                        node,
+                        index,
+                        width,
+                        {
+                          left: headerMargins.left * CM_TO_POINTS,
+                          right: headerMargins.right * CM_TO_POINTS,
+                        },
+                        header.alignment
+                      )
+                    )}
+                    {number !== null && (
+                      <Text
+                        style={{
+                          textAlign: header.alignment ?? 'left',
+                          fontSize: DEFAULT_DOCUMENT_FONT_SIZE * CSS_PX_TO_POINTS,
+                          lineHeight: DOCUMENT_HEADER_LINE_HEIGHT,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {number}
+                      </Text>
+                    )}
+                  </View>
+                );
+              }
+              const text = getDocumentHeaderDisplayText(header, pageNumber);
+              return text.trim() ? (
+                <Text
+                  style={{
+                    minHeight: Math.max(
+                      0,
+                      DOCUMENT_HEADER_MIN_HEIGHT_CM * CM_TO_POINTS -
+                        headerTopPadding -
+                        DOCUMENT_HEADER_BOTTOM_PX * CSS_PX_TO_POINTS
+                    ),
+                    marginTop: headerTopPadding,
+                    marginBottom: DOCUMENT_HEADER_BOTTOM_PX * CSS_PX_TO_POINTS,
+                    fontSize: DEFAULT_DOCUMENT_FONT_SIZE * CSS_PX_TO_POINTS,
+                    lineHeight: DOCUMENT_HEADER_LINE_HEIGHT,
+                    maxLines: DOCUMENT_HEADER_MAX_LINES,
+                    textAlign: header.alignment ?? 'left',
+                  }}
+                >
+                  {text}
+                </Text>
+              ) : null;
+            }}
+          />
         )}
-        {content.body
-          .split(/\n\s*\n/)
-          .filter(Boolean)
-          .map((paragraph, index) => (
-            <Text key={index} style={styles.paragraph}>
-              {paragraph}
-            </Text>
-          ))}
-        {!memo &&
-          content.sections.map((section, index) => (
-            <View key={index}>
-              <Text style={styles.section}>
-                {index + 1}. {section.title}
-              </Text>
-              <Text>{section.text}</Text>
-            </View>
-          ))}
-        <View style={styles.signature} wrap={false}>
-          <Text>ลงชื่อ ................................................</Text>
-          <Text>({content.authorName || '................................................'})</Text>
-          <Text>{content.authorPosition}</Text>
-        </View>
-        {memo && (
-          <View style={{ marginTop: 24, borderTop: '0.5 solid #D5DADE', paddingTop: 10 }}>
-            <Text style={styles.label}>ความเห็น / ข้อสั่งการ</Text>
-            <Text>
-              {content.reviewText ||
-                '........................................................................................................\n........................................................................................................'}
-            </Text>
-            <View style={styles.signature} wrap={false}>
-              <Text>ลงชื่อ ................................................</Text>
-              <Text>
-                ({content.approverName || '................................................'})
-              </Text>
-              <Text>{content.approverPosition}</Text>
-              <Text>วันที่ .......... / .......... / ..........</Text>
-            </View>
-          </View>
+        {showFooterNumber && (
+          <View
+            fixed
+            style={{
+              position: 'absolute',
+              bottom: DOCUMENT_FOOTER_NUMBER_BOTTOM_PX * CSS_PX_TO_POINTS,
+              left: headerMargins.left * CM_TO_POINTS,
+              right: headerMargins.right * CM_TO_POINTS,
+            }}
+            render={({ pageNumber }) => {
+              const number = getDocumentPageNumber(header, pageNumber, 'footer');
+              return number === null ? null : (
+                <Text
+                  style={{
+                    textAlign: 'right',
+                    fontSize: DEFAULT_DOCUMENT_FONT_SIZE * CSS_PX_TO_POINTS,
+                    lineHeight: DOCUMENT_HEADER_LINE_HEIGHT,
+                    flexShrink: 0,
+                  }}
+                >
+                  {number}
+                </Text>
+              );
+            }}
+          />
         )}
+        {documentNumber && !hasNumberLine && (
+          <Text style={{ marginBottom: DEFAULT_DOCUMENT_PARAGRAPH_AFTER * CSS_PX_TO_POINTS }}>
+            เลขที่ {documentNumber}
+          </Text>
+        )}
+        {bodyNodes
+          ? bodyNodes.map((node, index) =>
+              renderBlock(node, index, availableWidth, {
+                left: horizontal.left * CM_TO_POINTS,
+                right: horizontal.right * CM_TO_POINTS,
+              })
+            )
+          : content.body
+              .split(/\n\s*\n/)
+              .filter(Boolean)
+              .map((paragraph, index) => (
+                <Text key={index} style={styles.paragraph}>
+                  {paragraph}
+                </Text>
+              ))}
       </Page>
     </Document>
   );

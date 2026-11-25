@@ -63,6 +63,7 @@
     "@tiptap/extension-bubble-menu": "^3.13.0",
     "@tiptap/extension-code-block-lowlight": "^3.13.0",
     "@tiptap/extension-image": "^3.13.0",
+    "@tiptap/extension-table": "3.13.0",
     "@tiptap/extension-text-align": "^3.13.0",
     "@tiptap/extensions": "^3.13.0",
     "@tiptap/pm": "^3.13.0",

@@ -3,6 +3,7 @@ import type { EditorToolbarProps } from '../types';
 
 import { varAlpha } from 'minimal-shared/utils';
 
+import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Divider from '@mui/material/Divider';
 import { styled } from '@mui/material/styles';
@@ -14,6 +15,8 @@ import { ToolbarItem } from './toolbar-item';
 import { HeadingBlock } from './heading-block';
 import { toolbarIcons } from './toolbar-icons';
 import { useToolbarState } from './use-toolbar-state';
+import { DocumentTableFormat } from './document-table-format';
+import { DocumentOrderedListMenu } from './document-ordered-list-menu';
 
 // ----------------------------------------------------------------------
 
@@ -21,10 +24,12 @@ export function Toolbar({
   sx,
   editor,
   fullItem,
+  allowMedia = true,
+  formatControls,
   fullscreen,
   onToggleFullscreen,
   ...other
-}: StackProps & EditorToolbarProps) {
+}: StackProps & EditorToolbarProps & { formatControls?: React.ReactNode }) {
   const toolbarState = useToolbarState(editor);
 
   const chainCommands = () => editor.chain().focus();
@@ -33,10 +38,21 @@ export function Toolbar({
     <ToolbarRoot
       className={editorClasses.toolbar.root}
       divider={<Divider orientation="vertical" flexItem sx={{ height: 16, my: 'auto' }} />}
-      sx={sx}
+      sx={[
+        ...(Array.isArray(sx) ? sx : sx ? [sx] : []),
+        !!formatControls && {
+          px: 1.25,
+          py: 0.75,
+          rowGap: 0.5,
+          columnGap: 0.75,
+          borderBottom: 0,
+          '& > hr:has(+ [data-toolbar-break]), & > [data-toolbar-break] + hr': { display: 'none' },
+        },
+      ]}
       {...other}
     >
       <HeadingBlock editor={editor} isActive={toolbarState.isTextLevel} />
+      {formatControls}
 
       {/* Text styles */}
       <ToolbarBlock>
@@ -79,14 +95,22 @@ export function Toolbar({
           onClick={() => chainCommands().toggleBulletList().run()}
           icon={toolbarIcons.bulletList}
         />
-        <ToolbarItem
-          aria-label="Ordered list (⌘⇧7)"
-          active={toolbarState.isOrderedList}
-          className={editorClasses.toolbar.orderedList}
-          onClick={() => chainCommands().toggleOrderedList().run()}
-          icon={toolbarIcons.orderedList}
-        />
+        {formatControls ? (
+          <DocumentOrderedListMenu editor={editor} active={toolbarState.isOrderedList} />
+        ) : (
+          <ToolbarItem
+            aria-label="Ordered list (⌘⇧7)"
+            active={toolbarState.isOrderedList}
+            className={editorClasses.toolbar.orderedList}
+            onClick={() => chainCommands().toggleOrderedList().run()}
+            icon={toolbarIcons.orderedList}
+          />
+        )}
       </ToolbarBlock>
+
+      {formatControls && (
+        <Box data-toolbar-break aria-hidden sx={{ flexBasis: '100%', height: 0 }} />
+      )}
 
       {/* Text alignment */}
       <ToolbarBlock>
@@ -160,15 +184,17 @@ export function Toolbar({
       )}
 
       {/* Link - Image */}
-      <ToolbarBlock>
-        <LinkBlock
-          editor={editor}
-          active={toolbarState.isLink}
-          linkIcon={toolbarIcons.link}
-          unlinkIcon={toolbarIcons.unlink}
-        />
-        <ImageBlock editor={editor} icon={toolbarIcons.image} />
-      </ToolbarBlock>
+      {allowMedia && (
+        <ToolbarBlock>
+          <LinkBlock
+            editor={editor}
+            active={toolbarState.isLink}
+            linkIcon={toolbarIcons.link}
+            unlinkIcon={toolbarIcons.unlink}
+          />
+          <ImageBlock editor={editor} icon={toolbarIcons.image} />
+        </ToolbarBlock>
+      )}
 
       {/* Hard break - Clear format */}
       <ToolbarBlock>
@@ -205,6 +231,8 @@ export function Toolbar({
           />
         </ToolbarBlock>
       )}
+
+      {formatControls && toolbarState.isTable && <DocumentTableFormat editor={editor} />}
 
       {/* Fullscreen */}
       <ToolbarBlock>

@@ -33,6 +33,31 @@ function isLicenseApiExempt(pathname: string) {
 }
 
 function requiredApiFeatures(role: SessionRole, pathname: string): string[] {
+  if (
+    (role === 'school_admin' || role === 'teacher') &&
+    [
+      '/api/documents/types',
+      '/api/documents/type-options',
+      '/api/documents/directive-types',
+      '/api/documents/external-organizations',
+      '/api/documents/contact-groups',
+      '/api/documents/signature-roles',
+      '/api/documents/signers',
+      '/api/documents/work',
+      '/api/documents/numbering-permission',
+      '/api/documents/incoming-registration',
+    ].includes(pathname)
+  ) {
+    return ['academic.documents'];
+  }
+  if (
+    role === 'school_admin' &&
+    /^\/api\/admin\/(?:document-types|external-organizations|document-contact-groups|document-signature-roles|document-directive-types)(?:\/|$)/.test(
+      pathname
+    )
+  ) {
+    return ['academic.documents'];
+  }
   if (role === 'teacher') {
     if (pathname.startsWith('/api/teacher/attendance-scan/')) return ['teacher.qr_attendance'];
     if (pathname.startsWith('/api/teacher/timetable')) return ['teacher.timetable'];

@@ -1,0 +1,352 @@
+'use client';
+
+import type { DocumentTypeItem } from 'src/lib/document-types';
+
+import { useQuery } from '@tanstack/react-query';
+
+import Box from '@mui/material/Box';
+import Card from '@mui/material/Card';
+import Alert from '@mui/material/Alert';
+import Stack from '@mui/material/Stack';
+import Table from '@mui/material/Table';
+import TableRow from '@mui/material/TableRow';
+import Skeleton from '@mui/material/Skeleton';
+import TableCell from '@mui/material/TableCell';
+import TableHead from '@mui/material/TableHead';
+import TableBody from '@mui/material/TableBody';
+import Typography from '@mui/material/Typography';
+import TableContainer from '@mui/material/TableContainer';
+
+import { DOCUMENT_SIGNATURE_ROLES_QUERY_KEY } from 'src/lib/document-signature-roles';
+
+import { listDocumentSignatureRoleOptions } from 'src/sections/document-master/document-signature-role-actions';
+
+import { useAuthContext } from 'src/auth/hooks';
+
+import { DOCUMENT_ISSUE_STATUSES } from '../document-issue-status';
+
+type GuideDocumentType = Pick<DocumentTypeItem, 'id' | 'name' | 'description'>;
+
+const NUMBERING_GUIDE = [
+  ['หนังสือรับภายนอก', 'เมื่อลงทะเบียนรับ', 'ธุรการ'],
+  ['หนังสือส่งภายนอก', 'เมื่อพร้อมออกฉบับจริง ก่อนจัดส่ง', 'ธุรการ'],
+  [
+    'หนังสือภายใน / บันทึกข้อความ',
+    'ก่อนเสนออย่างเป็นทางการ ตามขั้นตอนของโรงเรียน',
+    'ผู้ได้รับสิทธิ์ออกเลข',
+  ],
+  ['หนังสือเวียนภายใน', 'ก่อนแจ้งเวียน', 'ธุรการ'],
+  ['คำสั่งโรงเรียน', 'เมื่อพร้อมออกคำสั่งอย่างเป็นทางการ', 'ธุรการ'],
+  ['ประกาศโรงเรียน', 'ก่อนเผยแพร่ หากกำหนดให้มีเลข', 'ธุรการ'],
+  ['รายงานการประชุม', 'กำหนดเลขครั้งที่ประชุม', 'เลขานุการ'],
+] as const;
+
+const CIRCULAR_STEPS = [
+  'ครูหรือเจ้าหน้าที่จัดทำหนังสือและแนบไฟล์ที่เกี่ยวข้อง',
+  'เสนอหัวหน้าฝ่ายตรวจสอบและส่งต่อ',
+  'เสนอผู้บริหารพิจารณาอนุมัติ',
+  'ธุรการลงทะเบียนหนังสือ',
+  'ธุรการกำหนดผู้รับและเวียนหนังสือ',
+  'ผู้รับอ่านและยืนยันการรับทราบ',
+  'ธุรการติดตามการรับทราบและจัดเก็บหนังสือ',
+];
+
+const INTERNAL_STEPS = [
+  'จัดทำหนังสือภายใน',
+  'บันทึกฉบับร่าง',
+  'กำหนดผู้รับและวัตถุประสงค์',
+  'ส่งหนังสือ',
+  'ผู้รับดำเนินการ',
+];
+
+const INTERNAL_ACTIONS = [
+  {
+    action: 'ส่งกลับแก้ไข',
+    steps: 'แก้ไขและบันทึกฉบับร่าง → กำหนดผู้รับและวัตถุประสงค์ → ส่งหนังสืออีกครั้ง',
+  },
+  { action: 'รับทราบ', steps: 'บันทึกการรับทราบ → เสร็จสิ้น' },
+  { action: 'พิจารณา', steps: 'ให้ความเห็น → เสร็จสิ้น' },
+  { action: 'อนุมัติ', steps: 'บันทึกผลอนุมัติ → เสร็จสิ้น' },
+  { action: 'มอบหมาย', steps: 'ส่งต่อผู้รับผิดชอบ → ดำเนินการและรายงานผล → เสร็จสิ้น' },
+  { action: 'ลงนาม', steps: 'ลงนามหนังสือ → เสร็จสิ้น' },
+];
+
+const DIRECTIVE_ACTIONS = [
+  ['รับทราบ', 'บันทึกการรับทราบและปิดงานของผู้รับ', 'จบที่ผู้รับ'],
+  ['ให้ความเห็น', 'บันทึกความคิดเห็นประกอบหนังสือ', 'ผู้พิจารณาลำดับถัดไป หากกำหนดไว้'],
+  ['เห็นชอบ', 'บันทึกผลว่าผ่านขั้นตอนการพิจารณาปัจจุบัน', 'ผู้พิจารณาลำดับถัดไป'],
+  ['ไม่เห็นชอบ', 'บันทึกเหตุผลและผลการพิจารณา', 'ผู้มีอำนาจพิจารณาหรือเจ้าของเรื่อง'],
+  ['อนุมัติ', 'บันทึกผลอนุมัติอย่างเป็นทางการ', 'เจ้าของเรื่องหรือผู้ดำเนินการ'],
+  ['ไม่อนุมัติ', 'บันทึกเหตุผลและยุติกระบวนการขออนุมัติ', 'เจ้าของเรื่อง'],
+  ['อนุญาต', 'บันทึกผลการอนุญาต', 'ผู้ขออนุญาต'],
+  ['ไม่อนุญาต', 'บันทึกเหตุผลการไม่อนุญาต', 'ผู้ขออนุญาต'],
+  ['สั่งการ', 'บันทึกข้อสั่งการและสร้างงานดำเนินการ', 'ผู้รับคำสั่ง'],
+  ['มอบหมาย', 'กำหนดผู้รับผิดชอบและสร้างงานให้ผู้รับ', 'บุคคลหรือฝ่ายที่เลือก'],
+  ['ส่งต่อ', 'ส่งหนังสือให้ผู้เกี่ยวข้อง', 'ผู้รับที่เลือก'],
+  [
+    'แจ้งเวียน',
+    'ส่งหนังสือให้ผู้รับหลายคนและติดตามการรับทราบรายคน',
+    'บุคคล กลุ่ม หรือทั้งโรงเรียนตามสิทธิ์',
+  ],
+  [
+    'ส่งกลับแก้ไข',
+    'บันทึกเหตุผลและเปิดงานให้เจ้าของจัดทำฉบับแก้ไข โดยเก็บประวัติฉบับก่อนหน้า',
+    'เจ้าของเรื่อง',
+  ],
+  ['ขอข้อมูลเพิ่มเติม', 'สร้างงานขอข้อมูลและพักการพิจารณาจนได้รับคำตอบ', 'ผู้ให้ข้อมูลที่เลือก'],
+  ['เก็บเรื่อง', 'ปิดเรื่องและจัดเก็บเมื่อไม่มีงานค้าง', 'คลังเอกสาร'],
+] as const;
+
+async function listGuideDocumentTypes(): Promise<GuideDocumentType[]> {
+  const response = await fetch('/api/documents/types');
+  if (!response.ok) throw new Error('ไม่สามารถโหลดประเภทเอกสารได้');
+  const { items } = await response.json();
+  return items;
+}
+
+export function DocumentWorkflowGuideView() {
+  const { user } = useAuthContext();
+  const schoolId = user?.school_id;
+  const roles = useQuery({
+    queryKey: [DOCUMENT_SIGNATURE_ROLES_QUERY_KEY, schoolId, 'options'],
+    queryFn: ({ signal }) => listDocumentSignatureRoleOptions(signal),
+    enabled: Boolean(schoolId),
+  });
+  const {
+    data: types = [],
+    isPending,
+    isError,
+  } = useQuery({
+    queryKey: ['document-workflow-guide-types'],
+    queryFn: listGuideDocumentTypes,
+  });
+
+  return (
+    <>
+      <Typography component="h1" variant="h3" sx={{ mb: 3 }}>
+        คู่มือขั้นตอนงานเอกสาร
+      </Typography>
+
+      <Stack spacing={3}>
+        <Box component="section" aria-labelledby="document-guide-numbering">
+          <Typography id="document-guide-numbering" component="h2" variant="h6" sx={{ mb: 1 }}>
+            การออกเลขหนังสือในโรงเรียน
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            ในฟอร์มเอกสาร ให้เปิด “รันเลขที่เอกสารเมื่อบันทึก” เมื่อต้องการออกเลขจริง
+            ตารางนี้แสดงจังหวะออกเลขและผู้รับผิดชอบตามประเภทเอกสาร
+          </Typography>
+          <TableContainer component={Card} variant="outlined">
+            <Table size="small" aria-labelledby="document-guide-numbering" sx={{ minWidth: 560 }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>ประเภทเอกสาร</TableCell>
+                  <TableCell>จังหวะออกเลขที่แนะนำ</TableCell>
+                  <TableCell>ผู้ดำเนินการ</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {NUMBERING_GUIDE.map(([type, timing, owner]) => (
+                  <TableRow key={type}>
+                    <TableCell component="th" scope="row">
+                      {type}
+                    </TableCell>
+                    <TableCell>{timing}</TableCell>
+                    <TableCell>{owner}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Box>
+        <Box component="section" aria-labelledby="document-guide-numbering-status">
+          <Typography
+            id="document-guide-numbering-status"
+            component="h2"
+            variant="h6"
+            sx={{ mb: 1 }}
+          >
+            สถานะการออกเลขในระบบ
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            สถานะ “รอออกเลข” แสดงในฟอร์มหลังเปิดสวิตช์และก่อนบันทึก
+          </Typography>
+          <TableContainer component={Card} variant="outlined">
+            <Table size="small" aria-labelledby="document-guide-numbering-status">
+              <TableHead>
+                <TableRow>
+                  <TableCell>รหัสสถานะ</TableCell>
+                  <TableCell>ชื่อสถานะ</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {Object.entries(DOCUMENT_ISSUE_STATUSES).map(([code, label]) => (
+                  <TableRow key={code}>
+                    <TableCell component="th" scope="row">
+                      <code>{code}</code>
+                    </TableCell>
+                    <TableCell>{label}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Box>
+        <Box component="section" aria-labelledby="document-guide-directives">
+          <Stack spacing={1.5}>
+            <Typography id="document-guide-directives" component="h2" variant="h6">
+              การเกษียนและสั่งการหนังสือ
+            </Typography>
+            <TableContainer component={Card} variant="outlined">
+              <Table size="small" aria-label="ประเภทการเกษียนและการส่งต่อ">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>ประเภทการเกษียน</TableCell>
+                    <TableCell>การทำงานของระบบ</TableCell>
+                    <TableCell>ส่งหนังสือไปที่</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {DIRECTIVE_ACTIONS.map(([action, behavior, recipient]) => (
+                    <TableRow key={action}>
+                      <TableCell component="th" scope="row">
+                        {action}
+                      </TableCell>
+                      <TableCell>{behavior}</TableCell>
+                      <TableCell>{recipient}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+            <Typography component="h3" variant="subtitle2">
+              แนวทางตั้งกติกาตามโรงเรียน
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              กำหนดประเภทหนังสือ ขั้นปัจจุบัน หน้าที่ที่ใช้คำสั่งได้ ผลของคำสั่ง ผู้รับปลายทาง
+              และข้อมูลที่ต้องกรอก เช่น เหตุผลหรือกำหนดส่ง
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              ตัวอย่าง เมื่อหัวหน้าฝ่ายกด “เห็นชอบ”
+              โรงเรียนกำหนดให้ส่งต่อรองผู้อำนวยการหรือผู้อำนวยการได้ เมื่อกด “ส่งกลับแก้ไข”
+              ให้ระบุเหตุผลแล้วส่งคืนเจ้าของเรื่อง
+              เรื่องที่เริ่มส่งแล้วใช้กติกาเวอร์ชันที่บันทึกไว้เมื่อเริ่มเรื่อง
+            </Typography>
+          </Stack>
+        </Box>
+        <Box component="section" aria-labelledby="document-guide-signature-roles">
+          <Typography
+            id="document-guide-signature-roles"
+            component="h2"
+            variant="h6"
+            sx={{ mb: 1.5 }}
+          >
+            หน้าที่ในการลงนาม
+          </Typography>
+          {roles.isPending && <Skeleton variant="rounded" height={80} />}
+
+          <Box
+            sx={{
+              display: 'grid',
+              gap: 1.5,
+              gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' },
+            }}
+          >
+            {roles.data?.map((role) => (
+              <Card key={role.id} variant="outlined" sx={{ p: 2 }}>
+                <Typography component="h3" variant="subtitle2">
+                  {role.name}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ mt: 0.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+                >
+                  {role.description || 'ยังไม่มีรายละเอียดสำหรับหน้าที่นี้'}
+                </Typography>
+              </Card>
+            ))}
+          </Box>
+        </Box>
+        <Box>
+          <Typography component="h2" variant="h6" sx={{ mb: 1.5 }}>
+            ประเภทเอกสารของโรงเรียน
+          </Typography>
+          {isPending && <Skeleton variant="rounded" height={80} />}
+          {isError && <Alert severity="error">ไม่สามารถโหลดประเภทเอกสารได้</Alert>}
+          {!isPending && !isError && !types.length && (
+            <Alert severity="info">ยังไม่มีประเภทเอกสารที่เปิดใช้งาน</Alert>
+          )}
+          <Stack spacing={1.5}>
+            {types.map((type) => (
+              <Card key={type.id} variant="outlined" sx={{ p: 2.5 }}>
+                <Typography component="h3" variant="subtitle1">
+                  {type.name}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ mt: 0.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+                >
+                  {type.description || 'ยังไม่มีรายละเอียดสำหรับประเภทนี้'}
+                </Typography>
+                {type.name.trim() === 'หนังสือภายใน' && (
+                  <Stack spacing={2} sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: 'divider' }}>
+                    <Typography component="h4" variant="subtitle2">
+                      ตัวอย่างขั้นตอนหนังสือภายใน
+                    </Typography>
+                    <Box component="ol" sx={{ m: 0, pl: 3, '& li + li': { mt: 0.5 } }}>
+                      {INTERNAL_STEPS.map((step) => (
+                        <Typography key={step} component="li" variant="body2">
+                          {step}
+                        </Typography>
+                      ))}
+                    </Box>
+                    <Typography component="h4" variant="subtitle2">
+                      ตัวอย่างการดำเนินการของผู้รับ
+                    </Typography>
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gap: 1.5,
+                        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
+                      }}
+                    >
+                      {INTERNAL_ACTIONS.map(({ action, steps }) => (
+                        <Box
+                          key={action}
+                          sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1 }}
+                        >
+                          <Typography variant="subtitle2" color="primary.main">
+                            {action}
+                          </Typography>
+                          <Typography variant="body2" sx={{ mt: 0.5 }}>
+                            {steps}
+                          </Typography>
+                        </Box>
+                      ))}
+                    </Box>
+                  </Stack>
+                )}
+                {type.name.trim() === 'หนังสือเวียนภายใน' && (
+                  <Box sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: 'divider' }}>
+                    <Typography component="h4" variant="subtitle2">
+                      ตัวอย่างขั้นตอน
+                    </Typography>
+                    <Box component="ol" sx={{ mt: 1, mb: 0, pl: 3, '& li + li': { mt: 1 } }}>
+                      {CIRCULAR_STEPS.map((step) => (
+                        <Typography key={step} component="li" variant="body2">
+                          {step}
+                        </Typography>
+                      ))}
+                    </Box>
+                  </Box>
+                )}
+              </Card>
+            ))}
+          </Stack>
+        </Box>
+      </Stack>
+    </>
+  );
+}

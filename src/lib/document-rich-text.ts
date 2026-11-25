@@ -1,0 +1,256 @@
+import type { DefaultTreeAdapterTypes } from 'parse5';
+import type { DocumentTableCellFormat } from 'src/lib/document-table';
+
+import { parseFragment, defaultTreeAdapter as tree } from 'parse5';
+
+import { escapeHtml } from 'src/lib/escape-html';
+import {
+  DOCUMENT_PAGE_NUMBER_ATTRIBUTE,
+  DOCUMENT_PAGE_NUMBER_FIELD_HTML,
+} from 'src/lib/document-paper';
+import {
+  readTableEdge,
+  readTableSpan,
+  readTableRowHeight,
+  readTableCellFormat,
+  readTableColumnWidths,
+  DOCUMENT_TABLE_EDGE_ATTRIBUTES,
+  DOCUMENT_TABLE_CELL_ATTRIBUTES,
+  DOCUMENT_TABLE_ROW_HEIGHT_ATTRIBUTE,
+} from 'src/lib/document-table';
+
+import {
+  DOCUMENT_TAB_ATTRIBUTE,
+  readDocumentTextStyles,
+  DOCUMENT_PARAGRAPH_FLAGS,
+} from './document-text-format';
+import {
+  readDocumentListGap,
+  readDocumentNumbering,
+  readDocumentListIndent,
+  DOCUMENT_LIST_GAP_ATTRIBUTE,
+  DOCUMENT_NUMBERING_ATTRIBUTE,
+  DOCUMENT_LIST_INDENT_ATTRIBUTE,
+} from './document-numbering';
+
+const allowedTags = new Set([
+  'p',
+  'br',
+  'span',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'u',
+  's',
+  'ol',
+  'ul',
+  'li',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'code',
+  'pre',
+  'hr',
+  'table',
+  'thead',
+  'tbody',
+  'tfoot',
+  'tr',
+  'td',
+  'th',
+]);
+const blockedTags = new Set(['script', 'style', 'template', 'iframe', 'object', 'embed']);
+const textBlocks = /^(p|h[1-6]|pre)$/;
+
+function escapeSpacedText(text: string, leading: boolean, trailing: boolean): string {
+  let spaced = text.replaceAll('\t', '\u00a0'.repeat(4));
+  spaced = spaced.replace(/ {2,}/g, (run) => `${'\u00a0'.repeat(run.length - 1)} `);
+  if (leading) spaced = spaced.replace(/^ /, '\u00a0');
+  if (trailing) spaced = spaced.replace(/ $/, '\u00a0');
+  return escapeHtml(spaced).replaceAll('\u00a0', '&nbsp;');
+}
+
+export function sanitizeDocumentRichText(html: string, preserveSpacing = false): string {
+  let hasText = false;
+
+  function render(
+    node: DefaultTreeAdapterTypes.ChildNode,
+    depth: number,
+    inTextBlock = false,
+    leading = false,
+    trailing = false
+  ): string {
+    if (depth > 64) return '';
+    if (tree.isTextNode(node)) {
+      const text = tree.getTextNodeContent(node);
+      if (text.trim()) hasText = true;
+      return preserveSpacing && inTextBlock
+        ? escapeSpacedText(text, leading, trailing)
+        : escapeHtml(text);
+    }
+    if (!tree.isElementNode(node) || node.namespaceURI !== 'http://www.w3.org/1999/xhtml')
+      return '';
+
+    const tag = tree.getTagName(node);
+    if (blockedTags.has(tag)) return '';
+    if (
+      preserveSpacing &&
+      inTextBlock &&
+      tag === 'span' &&
+      tree
+        .getAttrList(node)
+        .some(({ name, value }) => name === DOCUMENT_TAB_ATTRIBUTE && value === 'true')
+    ) {
+      hasText = true;
+      return `<span ${DOCUMENT_TAB_ATTRIBUTE}="true"></span>`;
+    }
+    if (
+      preserveSpacing &&
+      inTextBlock &&
+      tag === 'span' &&
+      tree
+        .getAttrList(node)
+        .some(({ name, value }) => name === DOCUMENT_PAGE_NUMBER_ATTRIBUTE && value === 'true')
+    ) {
+      hasText = true;
+      return DOCUMENT_PAGE_NUMBER_FIELD_HTML;
+    }
+    if (tag === 'br' || tag === 'hr') return `<${tag}>`;
+    if (tag === 'td' || tag === 'th') hasText = true;
+
+    const children = tree.getChildNodes(node);
+    const startsTextBlock = textBlocks.test(tag);
+    const content = children
+      .map((child, index) =>
+        render(
+          child,
+          depth + 1,
+          inTextBlock || startsTextBlock,
+          (leading || startsTextBlock) && index === 0,
+          (trailing || startsTextBlock) && index === children.length - 1
+        )
+      )
+      .join('');
+    if (!allowedTags.has(tag)) return content;
+
+    const attributes = tree.getAttrList(node);
+    const style = attributes.find((attribute) => attribute.name === 'style')?.value;
+    const {
+      textAlign,
+      lineHeight,
+      fontSize,
+      color,
+      backgroundColor,
+      fontFamily,
+      marginBefore,
+      marginAfter,
+    } = readDocumentTextStyles(style);
+    const formatting = (
+      tag === 'span'
+        ? [
+            fontSize && `font-size:${fontSize}px`,
+            color && `color:${color}`,
+            backgroundColor && `background-color:${backgroundColor}`,
+            fontFamily && `font-family:${fontFamily}`,
+          ]
+        : [
+            textAlign && `text-align:${textAlign}`,
+            lineHeight && `line-height:${lineHeight}`,
+            marginBefore !== undefined && `margin-top:${marginBefore}px`,
+            marginAfter !== undefined && `margin-bottom:${marginAfter}px`,
+          ]
+    )
+      .filter(Boolean)
+      .join(';');
+    if (tag === 'span' && !formatting) return content;
+    const attrs = formatting ? ` style="${formatting}"` : '';
+    const start =
+      tag === 'ol'
+        ? tree.getAttrList(node).find((attribute) => attribute.name === 'start')?.value
+        : undefined;
+    const orderedListStart = start && /^\d{1,6}$/.test(start) ? ` start="${start}"` : '';
+    const numbering =
+      tag === 'ol'
+        ? readDocumentNumbering(
+            attributes.find((attribute) => attribute.name === DOCUMENT_NUMBERING_ATTRIBUTE)?.value
+          )
+        : undefined;
+    const orderedListFormat = numbering ? ` ${DOCUMENT_NUMBERING_ATTRIBUTE}="${numbering}"` : '';
+    const listIndent =
+      tag === 'ol'
+        ? readDocumentListIndent(
+            attributes.find((attribute) => attribute.name === DOCUMENT_LIST_INDENT_ATTRIBUTE)?.value
+          )
+        : undefined;
+    const orderedListIndent = listIndent
+      ? ` ${DOCUMENT_LIST_INDENT_ATTRIBUTE}="${listIndent}"`
+      : '';
+    const listGap =
+      tag === 'ol'
+        ? readDocumentListGap(
+            attributes.find((attribute) => attribute.name === DOCUMENT_LIST_GAP_ATTRIBUTE)?.value
+          )
+        : undefined;
+    const orderedListGap = listGap ? ` ${DOCUMENT_LIST_GAP_ATTRIBUTE}="${listGap}"` : '';
+    const attribute = (name: string) => attributes.find((item) => item.name === name)?.value;
+    let tableAttributes = '';
+    if (tag === 'td' || tag === 'th') {
+      const columnSpan = readTableSpan(attribute('colspan'));
+      const rowSpan = readTableSpan(attribute('rowspan'));
+      const widths = readTableColumnWidths(attribute('colwidth'));
+      if (columnSpan > 1) tableAttributes += ` colspan="${columnSpan}"`;
+      if (rowSpan > 1) tableAttributes += ` rowspan="${rowSpan}"`;
+      if (widths.length === columnSpan) tableAttributes += ` colwidth="${widths.join(',')}"`;
+      for (const [name, attr] of Object.entries(DOCUMENT_TABLE_CELL_ATTRIBUTES)) {
+        const value = readTableCellFormat(name as DocumentTableCellFormat, attribute(attr));
+        if (value !== undefined) tableAttributes += ` ${attr}="${value}"`;
+      }
+    } else if (tag === 'tr') {
+      const height = readTableRowHeight(attribute(DOCUMENT_TABLE_ROW_HEIGHT_ATTRIBUTE));
+      if (height) tableAttributes += ` ${DOCUMENT_TABLE_ROW_HEIGHT_ATTRIBUTE}="${height}"`;
+    } else if (tag === 'table') {
+      for (const name of Object.values(DOCUMENT_TABLE_EDGE_ATTRIBUTES)) {
+        const edge = readTableEdge(attribute(name));
+        if (edge) tableAttributes += ` ${name}="${edge}"`;
+      }
+    }
+    const paragraphFlags = /^(p|h[1-6])$/.test(tag)
+      ? Object.values(DOCUMENT_PARAGRAPH_FLAGS)
+          .filter((name) => attributes.some((attr) => attr.name === name && attr.value === 'true'))
+          .map((name) => ` ${name}="true"`)
+          .join('')
+      : '';
+    return `<${tag}${attrs}${orderedListStart}${orderedListFormat}${orderedListIndent}${orderedListGap}${paragraphFlags}${tableAttributes}>${content}</${tag}>`;
+  }
+
+  const result = tree
+    .getChildNodes(parseFragment(html))
+    .map((node) => render(node, 0))
+    .join('');
+  return hasText ? result : '';
+}
+
+export function documentEditorText(
+  value: string,
+  format?: 'html',
+  preserveSpacing = false
+): string {
+  if (!value) return '';
+  if (format === 'html') return sanitizeDocumentRichText(value, preserveSpacing);
+  return value
+    .split(/\r\n?|\n/)
+    .map(
+      (line) =>
+        `<p>${
+          preserveSpacing
+            ? escapeSpacedText(line, true, true)
+            : escapeHtml(line).replace(/^ +/, (spaces) => '&nbsp;'.repeat(spaces.length))
+        }</p>`
+    )
+    .join('');
+}

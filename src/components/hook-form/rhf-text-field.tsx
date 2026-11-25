@@ -29,9 +29,10 @@ export function RHFTextField({
     <Controller
       name={name}
       control={control}
-      render={({ field, fieldState: { error } }) => (
+      render={({ field: { ref, ...field }, fieldState: { error } }) => (
         <TextField
           {...field}
+          inputRef={ref}
           fullWidth
           label={withRequiredAsterisk(label)}
           value={isNumberType ? transformValue(field.value) : (field.value ?? '')}
@@ -48,6 +49,7 @@ export function RHFTextField({
               : event.target.value;
 
             field.onChange(transformedValue === '' && isNumberType ? undefined : transformedValue);
+            field.onBlur();
           }}
           type={isNumberType ? 'text' : type}
           error={!!error}

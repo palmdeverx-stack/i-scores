@@ -71,6 +71,7 @@ export function HeadingBlock({ editor, isActive }: HeadingBlock) {
           px: 1,
           width: 120,
           height: 32,
+          boxSizing: 'border-box',
           borderRadius: 0.75,
           typography: 'body2',
           fontWeight: 'fontWeightMedium',

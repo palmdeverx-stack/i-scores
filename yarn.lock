@@ -2434,6 +2434,11 @@
   resolved "https://registry.npmjs.org/@tiptap/extension-strike/-/extension-strike-3.13.0.tgz"
   integrity sha512-VHhWNqTAMOfrC48m2FcPIZB0nhl6XHQviAV16SBc+EFznKNv9tQUsqQrnuQ2y6ZVfqq5UxvZ3hKF/JlN/Ff7xw==
 
+"@tiptap/extension-table@3.13.0":
+  version "3.13.0"
+  resolved "https://registry.npmjs.org/@tiptap/extension-table/-/extension-table-3.13.0.tgz"
+  integrity sha512-LcH9KE4QBUJ6IPwt1Uo5iU7zatFjUUvXbctIu2fKQ9nqJ7nNSFxRhkNyporVFkTWYH7/rb0qMoF1VxSUGefG5w==
+
 "@tiptap/extension-text-align@^3.13.0":
   version "3.13.0"
   resolved "https://registry.npmjs.org/@tiptap/extension-text-align/-/extension-text-align-3.13.0.tgz"

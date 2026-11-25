@@ -35,6 +35,7 @@ import { RemixIcon, RiSearch2Line } from 'src/components/remix-icon';
 
 import { listDepartments, updateDepartment } from '../department-management-actions';
 import { StaffAccessPermissionsPanel } from '../components/staff-access-permissions-panel';
+import { DocumentNumberPermissionsPanel } from '../components/document-number-permissions-panel';
 
 // ----------------------------------------------------------------------
 
@@ -169,7 +170,7 @@ export function DepartmentPermissionsView() {
           สิทธิ์การใช้งาน
         </Typography>
         <Typography sx={{ mt: 1, color: 'text.secondary' }}>
-          กำหนดสิทธิ์ตามฝ่าย ประเภทบุคลากร และข้อยกเว้นเฉพาะบุคคล
+          กำหนดสิทธิ์ตามฝ่าย ประเภทบุคลากร ข้อยกเว้นเฉพาะบุคคล และสิทธิ์ออกเลขเอกสาร
         </Typography>
       </Box>
 
@@ -188,6 +189,7 @@ export function DepartmentPermissionsView() {
           <Tab label="สิทธิ์ตามฝ่าย" />
           <Tab label="สิทธิ์ตามประเภทบุคลากร" />
           <Tab label="สิทธิ์เฉพาะบุคคล" />
+          <Tab label="สิทธิ์ออกเลขเอกสาร" />
         </Tabs>
       </Card>
 
@@ -507,6 +509,7 @@ export function DepartmentPermissionsView() {
 
       {tab === 1 && <StaffAccessPermissionsPanel mode="staff_type" />}
       {tab === 2 && <StaffAccessPermissionsPanel mode="individual" />}
+      {tab === 3 && <DocumentNumberPermissionsPanel />}
     </Container>
   );
 }

@@ -10,7 +10,6 @@ import Alert from '@mui/material/Alert';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
 import TableRow from '@mui/material/TableRow';
-import Container from '@mui/material/Container';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
@@ -25,10 +24,13 @@ import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table
 import { useAuthContext } from 'src/auth/hooks';
 
 import { listMyDocuments } from '../document-actions';
+import { useDocumentNumberPermission } from '../use-document-number-permission';
 import { DocumentReservationDialog } from '../components/document-reservation-dialog';
+import { getDocumentIssueStatus, DOCUMENT_ISSUE_STATUSES } from '../document-issue-status';
 
 export function DocumentReservationView() {
   const { user } = useAuthContext();
+  const numberingPermission = useDocumentNumberPermission();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const table = useTable({ defaultRowsPerPage: 10 });
@@ -50,7 +52,7 @@ export function DocumentReservationView() {
   );
   const root = user?.role === 'school_admin' ? '/admin/documents' : '/teacher/documents';
   return (
-    <Container maxWidth="xl" sx={{ pb: 6 }}>
+    <>
       <Button component={RouterLink} href={`${root}/my`} color="inherit" sx={{ mb: 2 }}>
         กลับหน้าเอกสารของฉัน
       </Button>
@@ -74,6 +76,7 @@ export function DocumentReservationView() {
         />
         <Button
           variant="contained"
+          disabled={numberingPermission.data !== true}
           onClick={() => {
             setOpen(true);
           }}
@@ -81,6 +84,20 @@ export function DocumentReservationView() {
           จองเลขใหม่
         </Button>
       </Box>
+      {numberingPermission.isSuccess && !numberingPermission.data && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          ตำแหน่งของคุณยังไม่มีสิทธิ์จองเลขเอกสาร
+        </Alert>
+      )}
+      {numberingPermission.isError && (
+        <Alert
+          severity="error"
+          sx={{ mb: 2 }}
+          action={<Button onClick={() => numberingPermission.refetch()}>ลองอีกครั้ง</Button>}
+        >
+          {numberingPermission.error.message}
+        </Alert>
+      )}
       {error ? (
         <Alert severity="error" action={<Button onClick={() => refetch()}>ลองอีกครั้ง</Button>}>
           {error.message}
@@ -94,7 +111,7 @@ export function DocumentReservationView() {
                   <TableCell>เลขที่เอกสาร</TableCell>
                   <TableCell>เรื่อง / โครงการ</TableCell>
                   <TableCell>วันที่วางแผนจัดทำ</TableCell>
-                  <TableCell>สถานะ</TableCell>
+                  <TableCell>สถานะการออกเลข</TableCell>
                   <TableCell align="right">จัดการ</TableCell>
                 </TableRow>
               </TableHead>
@@ -115,13 +132,9 @@ export function DocumentReservationView() {
                         size="small"
                         color={document.status === 'reserved' ? 'info' : 'default'}
                         label={
-                          {
-                            reserved: 'จองเลขแล้ว',
-                            draft: 'ฉบับร่าง',
-                            submitted: 'ส่งดำเนินการแล้ว',
-                            ready: 'พร้อมใช้งาน',
-                            cancelled: 'ยกเลิก',
-                          }[document.status]
+                          DOCUMENT_ISSUE_STATUSES[
+                            getDocumentIssueStatus(document.document_number, document.status)
+                          ]
                         }
                       />
                     </TableCell>
@@ -159,9 +172,9 @@ export function DocumentReservationView() {
           />
         </Card>
       )}
-      {open && (
+      {open && numberingPermission.data === true && (
         <DocumentReservationDialog onClose={() => setOpen(false)} onSuccess={table.onResetPage} />
       )}
-    </Container>
+    </>
   );
 }

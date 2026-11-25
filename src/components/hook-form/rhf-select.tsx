@@ -26,6 +26,7 @@ import { withRequiredAsterisk } from './required-label';
 type RHFSelectProps = TextFieldProps & {
   name: string;
   children: React.ReactNode;
+  onValueChange?: (value: string) => void;
 };
 
 export function RHFSelect({
@@ -33,6 +34,7 @@ export function RHFSelect({
   label,
   children,
   helperText,
+  onValueChange,
   slotProps = {},
   ...other
 }: RHFSelectProps) {
@@ -59,9 +61,10 @@ export function RHFSelect({
     <Controller
       name={name}
       control={control}
-      render={({ field, fieldState: { error } }) => (
+      render={({ field: { ref, ...field }, fieldState: { error } }) => (
         <TextField
           {...field}
+          inputRef={ref}
           select
           fullWidth
           value={field.value ?? ''}
@@ -69,6 +72,10 @@ export function RHFSelect({
           error={!!error}
           helperText={error?.message ?? helperText}
           slotProps={merge(baseSlotProps, slotProps)}
+          onChange={(event) => {
+            field.onChange(event);
+            onValueChange?.(event.target.value);
+          }}
           {...other}
         >
           {children}

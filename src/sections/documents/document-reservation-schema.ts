@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
+import { toArabicDigits } from 'src/lib/document-numbering';
+
 export const DocumentReservationSchema = z.object({
   requestedSequence: z
     .string()
-    .regex(/^$|^[1-9][0-9]{0,11}$/, 'ระบุเลขจำนวนเต็ม 1–999999999999')
+    .transform(toArabicDigits)
+    .pipe(z.string().regex(/^$|^[1-9][0-9]{0,11}$/, 'ระบุเลขจำนวนเต็ม ๑–๙๙๙๙๙๙๙๙๙๙๙๙'))
     .optional(),
   templateSlug: z.string().optional(),
   title: z.string().trim().min(1, 'กรุณาระบุเรื่องหรือชื่อโครงการที่จะจัดทำ').max(200),

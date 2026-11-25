@@ -2,15 +2,21 @@
 
 import { useMemo, useState } from 'react';
 
+import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
+import Stack from '@mui/material/Stack';
+import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
-import { Box, Stack } from '@mui/material';
 import MenuItem from '@mui/material/MenuItem';
-import Container from '@mui/material/Container';
+import TableRow from '@mui/material/TableRow';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableHead from '@mui/material/TableHead';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import InputAdornment from '@mui/material/InputAdornment';
+import TableContainer from '@mui/material/TableContainer';
 
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
@@ -60,7 +66,7 @@ export function DocumentListView({
   const landscapeCount = SCHOOL_DOCUMENT_TEMPLATES.length - portraitCount;
 
   return (
-    <Container maxWidth={false} sx={{ pb: 6 }}>
+    <>
       <Box
         sx={{
           mb: 4,
@@ -183,149 +189,71 @@ export function DocumentListView({
           </Box>
         </Box>
 
-        {!!visibleDocuments.length && (
-          <Box
-            sx={{
-              p: { xs: 2, sm: 3 },
-              gap: 2,
-              display: 'grid',
-              gridTemplateColumns: {
-                xs: '1fr',
-                sm: 'repeat(2, minmax(0, 1fr))',
-                lg: 'repeat(3, minmax(0, 1fr))',
-                xl: 'repeat(4, minmax(0, 1fr))',
-              },
-            }}
-          >
-            {visibleDocuments.map((document) => (
-              <Card
-                key={document.slug}
-                variant="outlined"
-                sx={{
-                  p: 2.5,
-                  display: 'flex',
-                  minHeight: 310,
-                  flexDirection: 'column',
-                  transition: (theme) =>
-                    theme.transitions.create(['border-color', 'box-shadow', 'transform']),
-                  '&:hover': {
-                    transform: 'translateY(-2px)',
-                    borderColor: 'primary.main',
-                    boxShadow: (theme) => theme.vars.customShadows.z8,
-                  },
-                }}
-              >
-                <Box sx={{ gap: 1.5, display: 'flex', alignItems: 'flex-start' }}>
-                  <Box
-                    sx={{
-                      width: 48,
-                      height: 48,
-                      flexShrink: 0,
-                      display: 'grid',
-                      borderRadius: 1.5,
-                      color: 'primary.main',
-                      placeItems: 'center',
-                      bgcolor: 'primary.lighter',
-                    }}
-                  >
-                    <RemixIcon icon="solar:file-text-bold-duotone" width={27} />
-                  </Box>
-                  <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-                    <Box sx={{ gap: 0.75, mb: 0.75, display: 'flex', flexWrap: 'wrap' }}>
-                      <Chip size="small" variant="soft" color="primary" label={document.code} />
+        <TableContainer tabIndex={0} role="region" aria-label="รายการแม่แบบเอกสาร">
+          <Table aria-label="แม่แบบเอกสาร" sx={{ minWidth: 920 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell>แม่แบบเอกสาร</TableCell>
+                <TableCell>รูปแบบกระดาษ</TableCell>
+                <TableCell>ข้อมูลที่ใช้</TableCell>
+                <TableCell align="right">การใช้งาน</TableCell>
+              </TableRow>
+            </TableHead>
+
+            <TableBody>
+              {visibleDocuments.map((document) => {
+                const detailPath = `${detailBasePath}/${document.slug}`;
+
+                return (
+                  <TableRow key={document.slug} hover sx={{ '& > *': { verticalAlign: 'top' } }}>
+                    <TableCell component="th" scope="row" sx={{ minWidth: 260 }}>
+                      <Typography variant="subtitle2">{document.name}</Typography>
+                      {document.code !== document.name && (
+                        <Typography variant="caption" color="text.secondary">
+                          {document.code}
+                        </Typography>
+                      )}
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        {document.description}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
                       <Chip size="small" variant="outlined" label={document.paper} />
-                    </Box>
-                    <Typography variant="subtitle1">{document.name}</Typography>
-                  </Box>
-                </Box>
-
-                <Typography
-                  variant="body2"
-                  sx={{
-                    mt: 2,
-                    color: 'text.secondary',
-                    overflow: 'hidden',
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                  }}
-                >
-                  {document.description}
-                </Typography>
-
-                <Box
-                  sx={{
-                    p: 1.5,
-                    mt: 2,
-                    gap: 1,
-                    display: 'flex',
-                    borderRadius: 1.5,
-                    bgcolor: 'background.neutral',
-                  }}
-                >
-                  <RemixIcon
-                    icon="solar:database-bold-duotone"
-                    width={20}
-                    sx={{ mt: 0.25, color: 'text.secondary' }}
-                  />
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                      ข้อมูลที่ใช้
-                    </Typography>
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        display: 'block',
-                        overflow: 'hidden',
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: 'vertical',
-                      }}
-                    >
+                    </TableCell>
+                    <TableCell sx={{ minWidth: 180, color: 'text.secondary' }}>
                       {document.source}
-                    </Typography>
-                  </Box>
-                </Box>
-
-                <Box sx={{ flexGrow: 1 }} />
-                <Stack spacing={1} sx={{ display: 'flex', flexDirection: 'row' }}>
-                  <Box>
-                    <Button
-                      component={RouterLink}
-                      href={`${detailBasePath}/new?template=${document.slug}`}
-                      variant="contained"
-                      size="small"
-                    >
-                      ใช้แม่แบบนี้
-                    </Button>
-                  </Box>
-                  <Box>
-                    <Button
-                      component={RouterLink}
-                      href={`${detailBasePath}/${document.slug}`}
-                      fullWidth
-                      size="small"
-                      variant="contained"
-                    >
-                      รายละเอียด
-                    </Button>
-                  </Box>
-                  <Box>
-                    <Button
-                      component={RouterLink}
-                      href={`${detailBasePath}/${document.slug}?preview=1`}
-                      fullWidth
-                      size="small"
-                      variant="contained"
-                      startIcon={<RemixIcon icon="solar:eye-bold" />}
-                    >
-                      พรีวิว PDF
-                    </Button>
-                  </Box>
-                </Stack>
-              </Card>
-            ))}
-          </Box>
-        )}
+                    </TableCell>
+                    <TableCell align="right">
+                      <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end' }}>
+                        <Button component={RouterLink} href={detailPath} size="small">
+                          รายละเอียด
+                        </Button>
+                        <Button
+                          component={RouterLink}
+                          href={`${detailPath}?preview=1`}
+                          size="small"
+                          variant="outlined"
+                          sx={{ whiteSpace: 'nowrap' }}
+                        >
+                          พรีวิว PDF
+                        </Button>
+                        <Button
+                          component={RouterLink}
+                          href={`${detailBasePath}/new?template=${document.slug}`}
+                          size="small"
+                          variant="contained"
+                          sx={{ whiteSpace: 'nowrap' }}
+                        >
+                          ใช้แม่แบบนี้
+                        </Button>
+                      </Stack>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
 
         {!documents.length && (
           <Box sx={{ py: 9, px: 2, textAlign: 'center', color: 'text.secondary' }}>
@@ -363,7 +291,7 @@ export function DocumentListView({
           sx={{ borderTop: '1px solid', borderColor: 'divider' }}
         />
       </Card>
-    </Container>
+    </>
   );
 }
 

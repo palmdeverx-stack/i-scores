@@ -4,14 +4,31 @@ import { NextResponse } from 'next/server';
 import { requireRole } from 'src/lib/auth-token';
 import { supabaseAdmin } from 'src/lib/supabase-admin';
 import { canViewViaPermission } from 'src/lib/department-permission-access';
+import {
+  canIssueDocumentNumber,
+  DOCUMENT_NUMBER_PERMISSION_DENIED,
+} from 'src/lib/document-number-permission';
 
-import { DocumentContentSchema } from 'src/sections/documents/document-content';
 import { getSchoolDocumentTemplate } from 'src/sections/documents/document-catalog';
+import {
+  DocumentContentSchema,
+  getDocumentSigningError,
+} from 'src/sections/documents/document-content';
+import {
+  documentAttachmentPath,
+  INCOMING_DOCUMENT_BUCKET,
+  DOCUMENT_ATTACHMENT_LIMIT,
+  DOCUMENT_ATTACHMENT_TYPES,
+  INCOMING_DOCUMENT_MAX_BYTES,
+} from 'src/sections/documents/incoming-registration-schema';
+
+import { resolveDocumentType } from './resolve-document-type';
+import { validateDirectivePlan } from './validate-directive-plan';
 
 // ----------------------------------------------------------------------
 
 const DOCUMENT_FIELDS =
-  'id, school_id, created_by, template_slug, title, purpose, content, document_number, document_sequence, requested_document_sequence, planned_date, reserved_at, status, submitted_at, completed_at, created_at, updated_at';
+  'id, school_id, created_by, template_slug, title, purpose, content, incoming_registration, document_number, document_sequence, requested_document_sequence, planned_date, reserved_at, status, submitted_at, completed_at, created_at, updated_at';
 
 async function authorize(request: Request) {
   const caller = requireRole(request, ['school_admin', 'teacher']);
@@ -20,7 +37,7 @@ async function authorize(request: Request) {
     return null;
   }
 
-  return caller;
+  return { ...caller, schoolId: caller.schoolId };
 }
 
 export async function GET(request: Request) {
@@ -51,10 +68,45 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์สร้างเอกสาร' }, { status: 403 });
   }
 
-  const body = await request.json();
+  const multipart = request.headers.get('content-type')?.startsWith('multipart/form-data');
+  let body;
+  let files: FormDataEntryValue[] = [];
+  try {
+    if (multipart) {
+      const form = await request.formData();
+      const payload = form.get('document');
+      body = typeof payload === 'string' ? JSON.parse(payload) : null;
+      files = form.getAll('attachments');
+    } else {
+      body = await request.json();
+    }
+  } catch {
+    return NextResponse.json({ message: 'ข้อมูลเอกสารไม่ถูกต้อง' }, { status: 400 });
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return NextResponse.json({ message: 'ข้อมูลเอกสารไม่ถูกต้อง' }, { status: 400 });
+  }
+  const attachments = files.filter((file): file is File => file instanceof File);
+  if (
+    attachments.length !== files.length ||
+    attachments.length > DOCUMENT_ATTACHMENT_LIMIT ||
+    attachments.some(
+      (file) =>
+        !file.size ||
+        !file.name.length ||
+        file.name.length > 255 ||
+        !Object.hasOwn(DOCUMENT_ATTACHMENT_TYPES, file.type)
+    ) ||
+    attachments.reduce((sum, file) => sum + file.size, 0) > INCOMING_DOCUMENT_MAX_BYTES
+  ) {
+    return NextResponse.json({ message: 'ไฟล์แนบไม่ถูกต้องหรือมีขนาดเกินกำหนด' }, { status: 400 });
+  }
   const reserve = body.action === 'reserve';
   if (body.action !== undefined && !reserve)
     return NextResponse.json({ message: 'คำสั่งไม่ถูกต้อง' }, { status: 400 });
+  if ((reserve || body.issueNumber === true) && !(await canIssueDocumentNumber(caller))) {
+    return NextResponse.json({ message: DOCUMENT_NUMBER_PERMISSION_DENIED }, { status: 403 });
+  }
   if (
     reserve &&
     (!z.uuid().safeParse(body.id).success ||
@@ -75,8 +127,8 @@ export async function POST(request: Request) {
   const purpose = typeof body.purpose === 'string' ? body.purpose.trim() : '';
   const template = getSchoolDocumentTemplate(templateSlug);
 
-  if (!template && (!reserve || templateSlug)) {
-    return NextResponse.json({ message: 'กรุณาเลือกประเภทเอกสาร' }, { status: 400 });
+  if (templateSlug && !template) {
+    return NextResponse.json({ message: 'ไม่พบแม่แบบเอกสาร' }, { status: 400 });
   }
   if (!title) {
     return NextResponse.json({ message: 'กรุณาระบุชื่อเอกสาร' }, { status: 400 });
@@ -94,6 +146,14 @@ export async function POST(request: Request) {
       { message: 'เนื้อหาเอกสารไม่ถูกต้องหรือยาวเกินกำหนด' },
       { status: 400 }
     );
+  if (!reserve && content?.success) {
+    const message = getDocumentSigningError(content.data);
+    if (message) return NextResponse.json({ message }, { status: 400 });
+    const invalidType = await resolveDocumentType(content.data, caller.schoolId);
+    if (invalidType) return invalidType;
+    const invalidPlan = await validateDirectivePlan(caller.schoolId, content.data.directivePlan);
+    if (invalidPlan) return invalidPlan;
+  }
   const findReservation = async () => {
     const existing = await supabaseAdmin
       .from('school_user_documents')
@@ -122,9 +182,35 @@ export async function POST(request: Request) {
     const existing = await findReservation();
     if (existing) return existing;
   }
+  if (attachments.length && caller.role !== 'school_admin') {
+    return NextResponse.json({ message: 'ไม่มีสิทธิ์แนบไฟล์กับเอกสาร' }, { status: 403 });
+  }
+  const documentId = attachments.length ? crypto.randomUUID() : undefined;
+  const uploaded: { id: string; name: string }[] = [];
+  const uploadedPaths: string[] = [];
+  if (content?.success) delete content.data.attachmentFiles;
+  if (documentId) {
+    if (reserve || !content?.success) {
+      return NextResponse.json({ message: 'กรุณาระบุเนื้อหาเอกสารสำหรับไฟล์แนบ' }, { status: 400 });
+    }
+    const storage = supabaseAdmin.storage.from(INCOMING_DOCUMENT_BUCKET);
+    for (const file of attachments) {
+      const id = crypto.randomUUID();
+      const path = documentAttachmentPath(caller.schoolId, caller.sub, documentId, id);
+      const { error } = await storage.upload(path, file, { contentType: file.type, upsert: false });
+      if (error) {
+        if (uploadedPaths.length) await storage.remove(uploadedPaths);
+        return NextResponse.json({ message: 'อัปโหลดไฟล์แนบไม่สำเร็จ' }, { status: 500 });
+      }
+      uploadedPaths.push(path);
+      uploaded.push({ id, name: file.name });
+    }
+    content.data.attachmentFiles = uploaded;
+  }
   const { data, error } = await supabaseAdmin
     .from('school_user_documents')
     .insert({
+      ...(documentId && { id: documentId }),
       ...(reserve && {
         id: body.id,
         requested_document_sequence: requestedSequence ? Number(requestedSequence) : null,
@@ -138,6 +224,7 @@ export async function POST(request: Request) {
       purpose: purpose || null,
       content: reserve ? null : content ? content.data : null,
       status: reserve ? 'reserved' : 'draft',
+      ...(body.issueNumber === true && { issue_document_number: true }),
     })
     .select(DOCUMENT_FIELDS)
     .single();
@@ -151,6 +238,9 @@ export async function POST(request: Request) {
     );
   }
   if (error || !data) {
+    if (uploadedPaths.length) {
+      await supabaseAdmin.storage.from(INCOMING_DOCUMENT_BUCKET).remove(uploadedPaths);
+    }
     return NextResponse.json(
       { message: error?.message ?? 'ไม่สามารถสร้างเอกสารได้' },
       { status: 500 }

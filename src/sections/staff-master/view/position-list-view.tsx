@@ -3,10 +3,11 @@
 import { MasterItemListView } from 'src/sections/master-data/components/master-item-list-view';
 
 import {
-  listStaffMasterItems,
+  listStaffPositions,
   createStaffMasterItem,
   deleteStaffMasterItem,
   updateStaffMasterItem,
+  STAFF_POSITIONS_QUERY_KEY,
 } from '../staff-master-actions';
 
 // ----------------------------------------------------------------------
@@ -17,8 +18,8 @@ export function PositionListView() {
       title="ตำแหน่ง"
       description="รายการตำแหน่งที่เลือกใช้ในข้อมูลการทำงาน"
       itemLabel="ตำแหน่ง"
-      queryKey={['staff-master-items', 'position']}
-      listItems={() => listStaffMasterItems().then((items) => items.filter((item) => item.category === 'position'))}
+      queryKey={STAFF_POSITIONS_QUERY_KEY}
+      listItems={listStaffPositions}
       createItem={(values) => createStaffMasterItem({ category: 'position', ...values })}
       updateItem={updateStaffMasterItem}
       deleteItem={deleteStaffMasterItem}

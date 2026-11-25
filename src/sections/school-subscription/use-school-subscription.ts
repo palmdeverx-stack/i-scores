@@ -100,6 +100,8 @@ const ROUTE_FEATURES: Record<
     ['/admin/grade-results', 'academic.grade_workflow'],
     ['/admin/grade-reviews', 'academic.grade_workflow'],
     ['/admin/documents', 'academic.documents'],
+    ['/admin/master-data/document-types', 'academic.documents'],
+    ['/admin/master-data/document-directive-types', 'academic.documents'],
     ['/admin/teacher-assignment', 'admin.teacher_assignments'],
     ['/admin/lesson-plan-reviews', 'teacher.lesson_plans'],
     ['/admin/academic-year', 'admin.academic_years'],

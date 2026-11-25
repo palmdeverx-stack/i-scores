@@ -16,6 +16,7 @@ export type StaffMasterItem = {
   sort_order: number;
   is_active: boolean;
   is_system: boolean;
+  can_issue_document_number: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -26,10 +27,17 @@ async function readResponse(response: Response) {
   return json;
 }
 
+export const STAFF_POSITIONS_QUERY_KEY = ['staff-master-items', 'position'];
+
 export async function listStaffMasterItems(): Promise<StaffMasterItem[]> {
   const response = await fetch('/api/admin/staff-masters');
   const json = await readResponse(response);
   return json.items;
+}
+
+export async function listStaffPositions(): Promise<StaffMasterItem[]> {
+  const items = await listStaffMasterItems();
+  return items.filter((item) => item.category === 'position');
 }
 
 export async function createStaffMasterItem(input: {
@@ -37,6 +45,7 @@ export async function createStaffMasterItem(input: {
   nameTh: string;
   nameEn: string;
   sortOrder: number;
+  canIssueDocumentNumber?: boolean;
 }): Promise<StaffMasterItem> {
   const response = await fetch('/api/admin/staff-masters', {
     method: 'POST',
@@ -49,7 +58,15 @@ export async function createStaffMasterItem(input: {
 
 export async function updateStaffMasterItem(
   id: string,
-  input: { nameTh: string; nameEn: string; sortOrder: number; isActive: boolean }
+  input:
+    | {
+        nameTh: string;
+        nameEn: string;
+        sortOrder: number;
+        isActive: boolean;
+        canIssueDocumentNumber?: boolean;
+      }
+    | { canIssueDocumentNumber: boolean }
 ): Promise<StaffMasterItem> {
   const response = await fetch(`/api/admin/staff-masters/${id}`, {
     method: 'PATCH',

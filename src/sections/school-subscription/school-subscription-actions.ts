@@ -80,13 +80,27 @@ export async function getSchoolSubscription(schoolId: string): Promise<SchoolSub
   return json;
 }
 
+export class SchoolSubscriptionAccessError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
 export async function getSchoolSubscriptionAccess(
   schoolId: string
 ): Promise<SchoolSubscriptionAccessData> {
   const response = await fetch(`/api/schools/${schoolId}/subscription`, { cache: 'no-store' });
-  const json = await response.json();
-  if (!response.ok) throw new Error(json.message ?? 'ไม่สามารถตรวจสอบแพ็กเกจโรงเรียนได้');
-  return json;
+  if (!response.ok) {
+    const json = await response.json().catch(() => null);
+    throw new SchoolSubscriptionAccessError(
+      response.status,
+      json?.message ?? 'ไม่สามารถตรวจสอบแพ็กเกจโรงเรียนได้'
+    );
+  }
+  return response.json();
 }
 
 export async function updateSchoolSubscription(

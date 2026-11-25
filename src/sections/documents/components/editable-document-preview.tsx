@@ -15,7 +15,7 @@ export default function EditableDocumentPreview({
   title,
 }: {
   content: DocumentContent;
-  template: SchoolDocumentTemplate;
+  template?: SchoolDocumentTemplate;
   title: string;
 }) {
   const document = useMemo(
@@ -26,7 +26,7 @@ export default function EditableDocumentPreview({
     <PdfDocumentPreview
       document={document}
       fileName={`${title.replace(/[\\/:*?"<>|]/g, '-')}.pdf`}
-      label={template.name}
+      label={template?.name ?? title}
     />
   );
 }

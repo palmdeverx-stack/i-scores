@@ -30,8 +30,7 @@ import {
   RiCalendarScheduleLine,
 } from 'src/components/remix-icon';
 
-import { SCHOOL_DOCUMENT_TEMPLATES } from 'src/sections/documents/document-catalog';
-
+import { createDocumentNav } from './nav-config-documents';
 import { createInventoryNav } from './nav-config-inventory';
 import { organizeSchoolNavigation } from './organize-school-navigation';
 
@@ -218,36 +217,8 @@ const rawNavData: NavSectionProps['data'] = [
     items: [...createInventoryNav(paths.admin.inventory)],
   },
   {
-    subheader: 'เอกสาร',
-    items: [
-      {
-        title: 'เอกสาร',
-        path: paths.admin.documents.root,
-        icon: ICONS.documents,
-        featureKey: 'academic.documents',
-        requiresDepartmentPermission: 'documents.access',
-        children: [
-          {
-            title: 'เอกสารของฉัน',
-            path: paths.admin.documents.my,
-            icon: ICONS.documents,
-          },
-          {
-            title: 'จองเลขเอกสาร',
-            path: paths.admin.documents.reserve,
-            icon: ICONS.documents,
-          },
-          {
-            title: 'ตัวอย่างเอกสาร',
-            path: paths.admin.documents.templates,
-            activePaths: SCHOOL_DOCUMENT_TEMPLATES.map((template) =>
-              paths.admin.documents.detail(template.slug)
-            ),
-            icon: ICONS.gradeReviews,
-          },
-        ],
-      },
-    ],
+    subheader: 'งานเอกสาร',
+    items: createDocumentNav(paths.admin.documents),
   },
   {
     subheader: 'บุคลากรและนักเรียน',
@@ -301,6 +272,34 @@ const rawNavData: NavSectionProps['data'] = [
         path: paths.admin.accessPermissions,
         icon: ICONS.accessPermissions,
         featureKey: 'admin.access_permissions',
+      },
+      {
+        title: 'ข้อมูลหลักเอกสารธุรการ',
+        path: paths.admin.masterData.documentTypes,
+        icon: ICONS.masterData,
+        allowedRoles: ['school_admin'],
+        children: [
+          {
+            title: 'ประเภทเอกสาร',
+            path: paths.admin.masterData.documentTypes,
+          },
+          {
+            title: 'หน่วยงานภายนอก',
+            path: paths.admin.masterData.externalOrganizations,
+          },
+          {
+            title: 'หนังสือส่งออกเรียน',
+            path: paths.admin.masterData.documentContactGroups,
+          },
+          {
+            title: 'ประเภทการเกษียน / สั่งการ',
+            path: paths.admin.masterData.documentDirectiveTypes,
+          },
+          {
+            title: 'หน้าที่ในการลงนาม',
+            path: paths.admin.masterData.documentSignatureRoles,
+          },
+        ],
       },
       {
         title: 'ข้อมูลหลัก',
