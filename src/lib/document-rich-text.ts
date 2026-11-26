@@ -4,10 +4,18 @@ import type { DocumentTableCellFormat } from 'src/lib/document-table';
 import { parseFragment, defaultTreeAdapter as tree } from 'parse5';
 
 import { escapeHtml } from 'src/lib/escape-html';
+import { readDocumentImageSource, readDocumentImageDimension } from 'src/lib/document-image';
+import { readDocumentBulletStyle, DOCUMENT_BULLET_ATTRIBUTE } from 'src/lib/document-bullets';
 import {
   DOCUMENT_PAGE_NUMBER_ATTRIBUTE,
   DOCUMENT_PAGE_NUMBER_FIELD_HTML,
 } from 'src/lib/document-paper';
+import {
+  readDocumentSignatureSlot,
+  readDocumentSignaturePosition,
+  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
+  DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
+} from 'src/lib/document-signature-slot';
 import {
   readTableEdge,
   readTableSpan,
@@ -120,6 +128,16 @@ export function sanitizeDocumentRichText(html: string, preserveSpacing = false):
       hasText = true;
       return DOCUMENT_PAGE_NUMBER_FIELD_HTML;
     }
+    if (tag === 'img') {
+      const attributes = tree.getAttrList(node);
+      const attribute = (name: string) => attributes.find((item) => item.name === name)?.value;
+      const src = readDocumentImageSource(attribute('src'));
+      const width = readDocumentImageDimension(attribute('width'));
+      const height = readDocumentImageDimension(attribute('height'));
+      if (!src || !width || !height) return '';
+      hasText = true;
+      return `<img src="${src}" width="${width}" height="${height}" alt="${escapeHtml((attribute('alt') ?? '').slice(0, 200))}">`;
+    }
     if (tag === 'br' || tag === 'hr') return `<${tag}>`;
     if (tag === 'td' || tag === 'th') hasText = true;
 
@@ -225,7 +243,21 @@ export function sanitizeDocumentRichText(html: string, preserveSpacing = false):
           .map((name) => ` ${name}="true"`)
           .join('')
       : '';
-    return `<${tag}${attrs}${orderedListStart}${orderedListFormat}${orderedListIndent}${orderedListGap}${paragraphFlags}${tableAttributes}>${content}</${tag}>`;
+    const slot =
+      tag === 'p'
+        ? readDocumentSignatureSlot(attribute(DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE))
+        : undefined;
+    const bulletStyle =
+      tag === 'ul' ? readDocumentBulletStyle(attribute(DOCUMENT_BULLET_ATTRIBUTE)) : undefined;
+    const bulletAttribute = bulletStyle
+      ? ` ${DOCUMENT_BULLET_ATTRIBUTE}="${bulletStyle.value}"`
+      : '';
+    const signaturePosition = slot ? attribute(DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE) : undefined;
+    const positionAttribute = readDocumentSignaturePosition(signaturePosition)
+      ? ` ${DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE}="${signaturePosition}"`
+      : '';
+    const signatureAttribute = slot ? ` ${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}="${slot}"` : '';
+    return `<${tag}${attrs}${signatureAttribute}${positionAttribute}${bulletAttribute}${orderedListStart}${orderedListFormat}${orderedListIndent}${orderedListGap}${paragraphFlags}${tableAttributes}>${content}</${tag}>`;
   }
 
   const result = tree

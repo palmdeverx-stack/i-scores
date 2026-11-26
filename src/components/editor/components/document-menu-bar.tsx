@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/react';
+import type { EditorProps } from '../types';
 
 import { useId, useState } from 'react';
 
@@ -19,13 +20,20 @@ import {
   RiTextWrap,
   RiSeparator,
   RiTableLine,
+  RiImageLine,
+  RiLayoutLine,
+  RiFileList3Line,
   RiPageSeparator,
+  RiArrowGoBackLine,
   RiArrowRightSLine,
+  RiArrowGoForwardLine,
   RiMergeCellsHorizontal,
   RiSplitCellsHorizontal,
 } from 'src/components/remix-icon';
 
+import { DocumentImageDialog } from './document-image-dialog';
 import { DocumentTablePicker } from './document-table-picker';
+import { DocumentPageSetupDialog } from './document-page-setup-dialog';
 
 type EditorMenu = 'file' | 'edit' | 'view' | 'insert' | 'format' | 'tools' | 'help';
 type MenuAction = { label: string; run: () => void; disabled?: boolean; icon?: React.ReactNode };
@@ -40,24 +48,37 @@ const MENU_LABELS: Record<EditorMenu, string> = {
   help: 'ความช่วยเหลือ',
 };
 
+const editMenuTextSx = {
+  '& .MuiMenuItem-root, & .MuiListItemText-primary': { fontWeight: 'fontWeightRegular' },
+  '& .MuiListItemIcon-root': { minWidth: 30 },
+};
+
 export function DocumentMenuBar({
   editor,
   fullscreen,
   onToggleFullscreen,
   onResetZoom,
   onPreview,
+  onEditFooter,
+  documentPage,
+  allowImageUpload = false,
 }: {
   editor: Editor;
   fullscreen: boolean;
   onToggleFullscreen: () => void;
   onResetZoom: () => void;
   onPreview?: () => void;
+  onEditFooter?: () => void;
+  documentPage?: EditorProps['documentPage'];
+  allowImageUpload?: boolean;
 }) {
   const id = useId();
   const [activeMenu, setActiveMenu] = useState<{ name: EditorMenu; anchor: HTMLElement } | null>(
     null
   );
+  const [imageDialogOpen, setImageDialogOpen] = useState(false);
   const [dialog, setDialog] = useState<'count' | 'shortcuts' | 'symbols' | null>(null);
+  const [pageSetupTrigger, setPageSetupTrigger] = useState<HTMLElement | null>(null);
   const [tableAnchor, setTableAnchor] = useState<HTMLElement | null>(null);
   const chain = () => editor.chain().focus();
   const paragraphType = editor.isActive('heading') ? 'heading' : 'paragraph';
@@ -72,15 +93,39 @@ export function DocumentMenuBar({
       },
     ],
     edit: [
-      { label: 'เลิกทำ', run: () => chain().undo().run(), disabled: !editor.can().undo() },
-      { label: 'ทำซ้ำ', run: () => chain().redo().run(), disabled: !editor.can().redo() },
-      { label: 'เลือกทั้งหมด', run: () => chain().selectAll().run() },
+      {
+        label: 'เลิกทำ',
+        icon: <RiArrowGoBackLine size={18} />,
+        run: () => chain().undo().run(),
+        disabled: !editor.can().undo(),
+      },
+      {
+        label: 'ทำซ้ำ',
+        icon: <RiArrowGoForwardLine size={18} />,
+        run: () => chain().redo().run(),
+        disabled: !editor.can().redo(),
+      },
+      {
+        label: 'เลือกทั้งหมด',
+        icon: <RiFileList3Line size={18} />,
+        run: () => chain().selectAll().run(),
+      },
     ],
     view: [
       { label: fullscreen ? 'ออกจากเต็มจอ' : 'เต็มจอ', run: onToggleFullscreen },
       { label: 'ซูมกลับเป็น 100%', run: onResetZoom },
     ],
     insert: [
+      ...(allowImageUpload && editor.schema.nodes.image
+        ? [
+            {
+              label: 'รูปภาพ',
+              icon: <RiImageLine size={18} />,
+              run: () => setImageDialogOpen(true),
+            },
+          ]
+        : []),
+      ...(onEditFooter ? [{ label: 'แก้ไขส่วนท้าย', run: onEditFooter }] : []),
       ...(editor.isActive('table')
         ? [
             {
@@ -179,7 +224,11 @@ export function DocumentMenuBar({
           setActiveMenu(null);
         }}
         slotProps={{
-          list: { id, 'aria-labelledby': activeMenu ? `${id}-${activeMenu.name}` : undefined },
+          list: {
+            id,
+            'aria-labelledby': activeMenu ? `${id}-${activeMenu.name}` : undefined,
+            sx: activeMenu?.name === 'edit' ? editMenuTextSx : undefined,
+          },
         }}
       >
         {activeMenu?.name === 'insert' && (
@@ -209,7 +258,33 @@ export function DocumentMenuBar({
               <ListItemText>{label}</ListItemText>
             </MenuItem>
           ))}
+        {activeMenu?.name === 'edit' && documentPage && (
+          <MenuItem
+            aria-haspopup="dialog"
+            onClick={() => {
+              setPageSetupTrigger(activeMenu.anchor);
+              setActiveMenu(null);
+            }}
+          >
+            <ListItemIcon>
+              <RiLayoutLine size={18} />
+            </ListItemIcon>
+            <ListItemText>การตั้งค่าหน้ากระดาษ</ListItemText>
+          </MenuItem>
+        )}
       </Menu>
+      {documentPage && pageSetupTrigger && (
+        <DocumentPageSetupDialog
+          page={documentPage}
+          onClose={() => {
+            setPageSetupTrigger(null);
+            requestAnimationFrame(() => pageSetupTrigger.focus());
+          }}
+        />
+      )}
+      {imageDialogOpen && (
+        <DocumentImageDialog editor={editor} onClose={() => setImageDialogOpen(false)} />
+      )}
       {tableAnchor && (
         <DocumentTablePicker
           anchor={tableAnchor}

@@ -26,11 +26,11 @@ import {
   DOCUMENT_HEADER_LINE_HEIGHT,
   DEFAULT_DOCUMENT_PAGE_NUMBER,
   getDocumentHeaderDisplayText,
+  DOCUMENT_FOOTER_EDIT_AREA_PX,
   DOCUMENT_HEADER_MIN_HEIGHT_CM,
   DOCUMENT_PAGE_NUMBER_ATTRIBUTE,
   DOCUMENT_HEADER_DEFAULT_TOP_CM,
   resolveDocumentHeaderPageNumbers,
-  DOCUMENT_FOOTER_NUMBER_BOTTOM_PX,
 } from 'src/lib/document-paper';
 
 import { useDocumentPageLayout } from './use-document-page-layout';
@@ -43,8 +43,11 @@ const ALIGNMENT_LABELS = { left: 'ชิดซ้าย', center: 'กึ่ง�
 
 export function DocumentPageHeaders({
   editor,
+  position = 'header',
+  footerBottomMarginCm = 0,
   header,
   headerEditor,
+  paperColor,
   margins,
   onHeightsChange,
   editable,
@@ -54,8 +57,11 @@ export function DocumentPageHeaders({
   zoom,
 }: {
   editor: Editor;
+  position?: 'header' | 'footer';
+  footerBottomMarginCm?: number;
   header: DocumentPageHeader;
   headerEditor?: Editor | null;
+  paperColor?: string;
   margins: DocumentHorizontalMargins;
   onHeightsChange: (heights: { first: number; repeated: number }) => void;
   editable: boolean;
@@ -64,6 +70,8 @@ export function DocumentPageHeaders({
   onChange?: (header: DocumentPageHeader) => void;
   zoom: number;
 }) {
+  const isFooter = position === 'footer';
+  const regionLabel = isFooter ? 'ส่วนท้าย' : 'ส่วนหัว';
   const [optionsAnchor, setOptionsAnchor] = useState<HTMLElement | null>(null);
   const [numberDialogOpen, setNumberDialogOpen] = useState(false);
   const [showFormat, setShowFormat] = useState(false);
@@ -89,12 +97,15 @@ export function DocumentPageHeaders({
     return () => layout.container.removeEventListener('pointerdown', dismiss);
   }, [activePage, editor, layout, onActivePage]);
 
-  const topPadding = ((header.topMarginCm ?? DOCUMENT_HEADER_DEFAULT_TOP_CM) * 96) / 2.54;
+  const topPadding = isFooter
+    ? DOCUMENT_HEADER_BOTTOM_PX
+    : ((header.topMarginCm ?? DOCUMENT_HEADER_DEFAULT_TOP_CM) * 96) / 2.54;
+  const bottomPadding = isFooter ? (footerBottomMarginCm * 96) / 2.54 : DOCUMENT_HEADER_BOTTOM_PX;
   const minimumHeight = (DOCUMENT_HEADER_MIN_HEIGHT_CM * 96) / 2.54;
   const container = layout?.container;
   const scale = layout?.scale ?? 1;
-  const firstText = getDocumentHeaderDisplayText(header, 1);
-  const repeatedText = getDocumentHeaderDisplayText(header, 2);
+  const firstText = getDocumentHeaderDisplayText(header, 1, position);
+  const repeatedText = getDocumentHeaderDisplayText(header, 2, position);
   const firstHtml = sanitizeDocumentRichText(getDocumentHeaderHtml(header, 1) ?? '', true);
   const repeatedHtml = sanitizeDocumentRichText(getDocumentHeaderHtml(header, 2) ?? '', true);
 
@@ -135,6 +146,7 @@ export function DocumentPageHeaders({
     repeatedHtml,
     scale,
     topPadding,
+    bottomPadding,
   ]);
 
   useEffect(() => {
@@ -151,17 +163,24 @@ export function DocumentPageHeaders({
     pl: `calc(${margins.left}cm * ${layout.scale})`,
     pr: `calc(${margins.right}cm * ${layout.scale})`,
     pt: `${topPadding * layout.scale}px`,
-    pb: `${DOCUMENT_HEADER_BOTTOM_PX * layout.scale}px`,
+    pb: `${bottomPadding * layout.scale}px`,
     border: 0,
     bgcolor: 'transparent',
     color: 'text.primary',
     fontFamily: 'Sarabun, sans-serif',
     fontSize: DEFAULT_DOCUMENT_FONT_SIZE * layout.scale,
     lineHeight: DOCUMENT_HEADER_LINE_HEIGHT,
-    textAlign: header.alignment ?? 'left',
+    textAlign:
+      header.alignment ??
+      (isFooter &&
+      getLegacyHeaderPageNumber(header, 2, position) !== null &&
+      !header.text &&
+      !header.html
+        ? 'right'
+        : 'left'),
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
-    maxHeight: `${(topPadding + DOCUMENT_HEADER_BOTTOM_PX + maxTextHeight) * scale}px`,
+    maxHeight: `${(topPadding + bottomPadding + maxTextHeight) * scale}px`,
   };
   const mirrorStyle = {
     ...contentStyle,
@@ -192,7 +211,7 @@ export function DocumentPageHeaders({
   };
 
   function renderHeader(page: number, html: string, text: string) {
-    const number = getLegacyHeaderPageNumber(header, page);
+    const number = getLegacyHeaderPageNumber(header, page, position);
     if (!html) return text;
     return (
       <>
@@ -200,7 +219,7 @@ export function DocumentPageHeaders({
           <Box
             className="tiptap"
             dangerouslySetInnerHTML={{
-              __html: resolveDocumentHeaderPageNumbers(html, header, page),
+              __html: resolveDocumentHeaderPageNumbers(html, header, page, position),
             }}
           />
         </Box>
@@ -222,33 +241,47 @@ export function DocumentPageHeaders({
       {Array.from({ length: layout.pages }, (_, index) => {
         const page = index + 1;
         const active = editable && activePage === page;
-        const number = getLegacyHeaderPageNumber(header, page);
-        const reservedHeight = page === 1 ? layout.topPadding : layout.repeatedTopPadding;
+        const number = getLegacyHeaderPageNumber(header, page, position);
+        const reservedHeight = isFooter
+          ? Math.max(
+              layout.bottomPadding || 0,
+              editable ? Math.max(DOCUMENT_FOOTER_EDIT_AREA_PX, bottomPadding + 24) : 0
+            )
+          : page === 1
+            ? layout.topPadding
+            : layout.repeatedTopPadding;
+        const pageTop = layout.top + index * (layout.pageHeight + DOCUMENT_PAGE_GAP_PX) * scale;
         return (
           <Box
             key={page}
-            data-document-page-header={page}
+            {...{ [`data-document-page-${position}`]: page }}
             sx={{
               position: 'absolute',
               left: layout.left,
-              top: layout.top + index * (layout.pageHeight + DOCUMENT_PAGE_GAP_PX) * layout.scale,
+              top: isFooter ? pageTop + layout.pageHeight * scale : pageTop,
+              transform: isFooter ? 'translateY(-100%)' : undefined,
               width: layout.width,
               height: active ? 'auto' : reservedHeight * scale,
-              zIndex: active ? 3 : 1,
+              zIndex: active ? 3 : isFooter && editable ? 2 : 1,
               pointerEvents: editable ? 'auto' : 'none',
             }}
           >
             {active ? (
-              <>
+              <Box sx={{ display: 'flex', flexDirection: isFooter ? 'column-reverse' : 'column' }}>
                 <Box
                   onKeyDown={(event) => {
                     if (event.key === 'Escape') onActivePage(null);
                   }}
                   sx={{
                     ...contentStyle,
+                    ...(isFooter && {
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'flex-end',
+                    }),
                     minHeight: Math.max(reservedHeight, minimumHeight) * scale,
                     maxHeight: 'none',
-                    bgcolor: 'background.paper',
+                    bgcolor: paperColor ?? 'background.paper',
                   }}
                 >
                   <Box
@@ -265,7 +298,7 @@ export function DocumentPageHeaders({
                         ...richStyle,
                         [`& span[${DOCUMENT_PAGE_NUMBER_ATTRIBUTE}]::before`]: {
                           content: JSON.stringify(
-                            getDocumentPageNumber(header, page, 'header') ?? ''
+                            getDocumentPageNumber(header, page, position) ?? ''
                           ),
                         },
                       }}
@@ -291,7 +324,7 @@ export function DocumentPageHeaders({
                   }}
                 >
                   <Typography variant="caption" sx={{ fontWeight: 'fontWeightBold' }}>
-                    ส่วนหัว · หน้า {page}
+                    {regionLabel} · หน้า {page}
                   </Typography>
                   <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
                     <FormControlLabel
@@ -343,8 +376,11 @@ export function DocumentPageHeaders({
                       anchorEl={optionsAnchor}
                       open={Boolean(optionsAnchor)}
                       onClose={closeOptions}
-                      anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-                      transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                      anchorOrigin={{ vertical: isFooter ? 'top' : 'bottom', horizontal: 'right' }}
+                      transformOrigin={{
+                        vertical: isFooter ? 'bottom' : 'top',
+                        horizontal: 'right',
+                      }}
                     >
                       {showFormat
                         ? DOCUMENT_HEADER_ALIGNMENTS.map((alignment) => (
@@ -362,7 +398,7 @@ export function DocumentPageHeaders({
                           ))
                         : [
                             <MenuItem key="format" onClick={() => setShowFormat(true)}>
-                              รูปแบบส่วนหัว
+                              รูปแบบ{regionLabel}
                             </MenuItem>,
                             <MenuItem
                               key="page-number"
@@ -377,7 +413,7 @@ export function DocumentPageHeaders({
                               key="remove"
                               onClick={() => {
                                 onChange?.(
-                                  header.pageNumber?.position === 'footer'
+                                  (header.pageNumber?.position ?? 'header') !== position
                                     ? {
                                         ...EMPTY_DOCUMENT_PAGE_HEADER,
                                         pageNumber: header.pageNumber,
@@ -389,7 +425,7 @@ export function DocumentPageHeaders({
                                 onActivePage(null);
                               }}
                             >
-                              นำส่วนหัวออก
+                              นำ{regionLabel}ออก
                             </MenuItem>,
                           ]}
                     </Menu>
@@ -398,13 +434,13 @@ export function DocumentPageHeaders({
                     </Button>
                   </Box>
                 </Box>
-              </>
+              </Box>
             ) : (
               <Box
                 component="button"
                 type="button"
                 tabIndex={editable ? 0 : -1}
-                aria-label={`แก้ไขส่วนหัวหน้า ${page}`}
+                aria-label={`แก้ไข${regionLabel}หน้า ${page}`}
                 onDoubleClick={() => editable && onActivePage(page)}
                 onClick={(event) => {
                   if (editable && event.detail === 0) onActivePage(page);
@@ -412,8 +448,12 @@ export function DocumentPageHeaders({
                 sx={{
                   ...contentStyle,
                   display: 'block',
-                  alignContent: 'start',
+                  alignContent: isFooter ? 'end' : 'start',
                   height: '100%',
+                  ...(isFooter &&
+                    editable && {
+                      '&:hover, &:focus-visible': { bgcolor: 'action.hover' },
+                    }),
                   overflow: 'hidden',
                   cursor: editable ? 'text' : 'default',
                 }}
@@ -427,7 +467,7 @@ export function DocumentPageHeaders({
                   {renderHeader(
                     page,
                     page === 1 ? firstHtml : repeatedHtml,
-                    getDocumentHeaderDisplayText(header, page)
+                    getDocumentHeaderDisplayText(header, page, position)
                   )}
                 </Box>
               </Box>
@@ -435,48 +475,19 @@ export function DocumentPageHeaders({
           </Box>
         );
       })}
-      {getDocumentPageNumber(header, 2, 'footer') !== null &&
-        Array.from({ length: layout.pages }, (_, index) => {
-          const number = getDocumentPageNumber(header, index + 1, 'footer');
-          if (number === null) return null;
-          return (
-            <Box
-              key={index}
-              data-document-footer-number={index + 1}
-              sx={{
-                ...contentStyle,
-                position: 'absolute',
-                top:
-                  layout.top +
-                  ((index + 1) * layout.pageHeight +
-                    index * DOCUMENT_PAGE_GAP_PX -
-                    DOCUMENT_FOOTER_NUMBER_BOTTOM_PX) *
-                    scale,
-                transform: 'translateY(-100%)',
-                left: layout.left,
-                width: layout.width,
-                py: 0,
-                textAlign: 'right',
-                pointerEvents: 'none',
-              }}
-            >
-              {number}
-            </Box>
-          );
-        })}
       {numberDialogOpen && (
         <DocumentPageNumberDialog
-          value={header.pageNumber ?? DEFAULT_DOCUMENT_PAGE_NUMBER}
+          value={header.pageNumber ?? { ...DEFAULT_DOCUMENT_PAGE_NUMBER, position }}
           enabled={Boolean(header.showPageNumber)}
           onClose={() => setNumberDialogOpen(false)}
           onApply={(pageNumber) => {
             const next = {
               ...header,
               showPageNumber: true,
-              pageNumber: { ...pageNumber, inline: pageNumber.position === 'header' },
+              pageNumber: { ...pageNumber, inline: pageNumber.position === position },
             };
             if (
-              pageNumber.position === 'header' &&
+              pageNumber.position === position &&
               activePage !== null &&
               headerEditor &&
               !headerEditor.isDestroyed
@@ -488,10 +499,10 @@ export function DocumentPageHeaders({
                 return !alreadyInserted;
               });
               if (field && !alreadyInserted) {
-                const position = headerEditor.state.selection.to;
+                const insertionPoint = headerEditor.state.selection.to;
                 headerEditor
                   .chain()
-                  .insertContentAt(position, { type: field.name })
+                  .insertContentAt(insertionPoint, { type: field.name })
                   .setMeta('preventUpdate', true)
                   .run();
               }

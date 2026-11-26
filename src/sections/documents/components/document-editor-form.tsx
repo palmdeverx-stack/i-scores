@@ -70,6 +70,7 @@ import {
   documentSignatureHtml,
   templateDocumentContent,
   getDocumentSigningError,
+  documentSignatureSlotHtml,
 } from '../document-content';
 
 const Preview = dynamic(() => import('./editable-document-preview'), {
@@ -206,6 +207,7 @@ export function DocumentEditorForm({
   const recipient = document?.content?.recipient ?? '';
   defaults.content = {
     ...defaults.content,
+    ...(!document?.content && { pageMargin: 'normal' }),
     recipient,
     authorPosition: document?.content?.authorPosition ?? '',
     signers:
@@ -269,7 +271,11 @@ export function DocumentEditorForm({
   const hasDocumentTitle = Boolean(documentTitle.trim());
   const documentNameAction = hasDocumentTitle ? 'แก้ไขชื่อเอกสาร' : 'เพิ่มชื่อเอกสาร';
   const slug = useWatch({ control: methods.control, name: 'templateSlug' });
+  const pageOrientation = useWatch({ control: methods.control, name: 'content.pageOrientation' });
+  const pageSize = useWatch({ control: methods.control, name: 'content.pageSize' });
+  const pageColor = useWatch({ control: methods.control, name: 'content.pageColor' });
   const pageMargin = useWatch({ control: methods.control, name: 'content.pageMargin' });
+  const pageFooter = useWatch({ control: methods.control, name: 'content.pageFooter' });
   const pageHeader = useWatch({ control: methods.control, name: 'content.pageHeader' });
   const verticalMargins = useWatch({
     control: methods.control,
@@ -555,7 +561,10 @@ export function DocumentEditorForm({
           {preview && (
             <Box component="aside" aria-label="พรีวิวเอกสาร" sx={{ minWidth: 0 }}>
               <Preview
-                content={preview.content}
+                content={{
+                  ...preview.content,
+                  electronicSignatures: document?.content?.electronicSignatures,
+                }}
                 title={preview.title}
                 template={getSchoolDocumentTemplate(preview.templateSlug) ?? undefined}
               />
@@ -579,20 +588,39 @@ export function DocumentEditorForm({
                 changeDelay={0}
                 fullItem
                 documentFormat
+                documentSignatures={document?.content?.electronicSignatures}
                 documentPage={{
-                  landscape: currentTemplate?.paper === 'A4 แนวนอน',
+                  landscape: pageOrientation
+                    ? pageOrientation === 'landscape'
+                    : currentTemplate?.paper === 'A4 แนวนอน',
+                  size: pageSize,
+                  color: pageColor,
                   margin: pageMargin ?? 'template',
                   header: pageHeader,
+                  footer: pageFooter,
+                  onFooterChange: (value) =>
+                    methods.setValue('content.pageFooter', value, { shouldDirty: true }),
                   onHeaderChange: (value) =>
                     methods.setValue('content.pageHeader', value, { shouldDirty: true }),
                   verticalMargins: verticalMargins ?? undefined,
                   onVerticalMarginsChange: (value) =>
                     methods.setValue('content.pageVerticalMargins', value, { shouldDirty: true }),
                   horizontalMargins: horizontalMargins ?? undefined,
-                  onMarginChange: (value) => {
-                    methods.setValue('content.pageMargin', value, { shouldDirty: true });
-                    methods.setValue('content.pageVerticalMargins', null, { shouldDirty: true });
-                    methods.setValue('content.pageHorizontalMargins', null, { shouldDirty: true });
+                  onPageSetup: (value) => {
+                    methods.setValue('content.pageOrientation', value.orientation, {
+                      shouldDirty: true,
+                    });
+                    methods.setValue('content.pageSize', value.size, { shouldDirty: true });
+                    methods.setValue('content.pageColor', value.color, { shouldDirty: true });
+                    methods.setValue('content.pageMargin', value.margin, { shouldDirty: true });
+                    methods.setValue('content.pageVerticalMargins', value.verticalMargins ?? null, {
+                      shouldDirty: true,
+                    });
+                    methods.setValue(
+                      'content.pageHorizontalMargins',
+                      value.horizontalMargins ?? null,
+                      { shouldDirty: true }
+                    );
                   },
                   onHorizontalMarginsChange: (value) =>
                     methods.setValue('content.pageHorizontalMargins', value, { shouldDirty: true }),
@@ -606,9 +634,7 @@ export function DocumentEditorForm({
                       width: '100%',
                       minWidth: 0,
                       boxSizing: 'border-box',
-                      flexWrap: 'nowrap',
-                      overflowX: 'auto',
-                      '& > *': { flexShrink: 0 },
+                      flexWrap: 'wrap',
                       '& > [data-toolbar-break]': { display: 'none' },
                     },
                   }),
@@ -1020,21 +1046,22 @@ export function DocumentEditorForm({
                           disabled={
                             !bodyEditor ||
                             mutation.isPending ||
+                            !current.personId ||
                             !current.name.trim() ||
                             !signatureRole
                           }
                           onClick={() => {
                             if (!bodyEditor || bodyEditor.isDestroyed) return;
-                            bodyEditor.commands.insertContentAt(
-                              bodyEditor.state.doc.content.size,
-                              documentSignatureHtml(
-                                { ...methods.getValues('content'), signers: [current] },
-                                false
-                              )
-                            );
+                            const block = documentSignatureSlotHtml(current, crypto.randomUUID());
+                            if (!block) return;
+                            const { $to } = bodyEditor.state.selection;
+                            const position = $to.depth ? $to.after(1) : $to.pos;
+                            bodyEditor.commands.insertContentAt(position, block, {
+                              updateSelection: true,
+                            });
                           }}
                         >
-                          แทรกส่วนลงนามท้ายหนังสือ
+                          แทรกบล็อกลงนาม
                         </Button>
                         {signerRows.length > 1 && (
                           <Box

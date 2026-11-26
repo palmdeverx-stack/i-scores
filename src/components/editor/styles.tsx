@@ -2,6 +2,8 @@ import { varAlpha } from 'minimal-shared/utils';
 
 import { styled } from '@mui/material/styles';
 
+import { DOCUMENT_BULLET_STYLES, DOCUMENT_BULLET_ATTRIBUTE } from 'src/lib/document-bullets';
+
 import { editorClasses } from './classes';
 
 // ----------------------------------------------------------------------
@@ -112,6 +114,28 @@ export const EditorRoot = styled('div')(({ theme }) => ({
       [`& .${editorClasses.content.bulletList}`]: {
         paddingLeft: 16,
         listStyleType: 'disc',
+      },
+      ...Object.fromEntries(
+        DOCUMENT_BULLET_STYLES.map(({ value, markers }) => [
+          `& ul[${DOCUMENT_BULLET_ATTRIBUTE}="${value}"]`,
+          {
+            '--document-bullet-first': JSON.stringify(markers[0]),
+            '--document-bullet-second': JSON.stringify(markers[1]),
+            '--document-bullet-third': JSON.stringify(markers[2]),
+          },
+        ])
+      ),
+      [`& ul[${DOCUMENT_BULLET_ATTRIBUTE}]`]: {
+        [`& ul:not([${DOCUMENT_BULLET_ATTRIBUTE}])`]: {
+          '--document-bullet-first': 'var(--document-bullet-child-first)',
+          '--document-bullet-second': 'var(--document-bullet-child-second)',
+          '--document-bullet-third': 'var(--document-bullet-child-second)',
+        },
+        '& > li, & ul > li': {
+          '--document-bullet-child-first': 'var(--document-bullet-second)',
+          '--document-bullet-child-second': 'var(--document-bullet-third)',
+          '&::marker': { content: 'var(--document-bullet-first) " "' },
+        },
       },
       [`& .${editorClasses.content.orderedList}`]: {
         paddingLeft: 16,

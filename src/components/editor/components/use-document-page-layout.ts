@@ -11,6 +11,7 @@ export function useDocumentPageLayout(editor: Editor, zoom: number) {
     pages: number;
     pageHeight: number;
     topPadding: number;
+    bottomPadding: number;
     repeatedTopPadding: number;
     scale: number;
   } | null>(null);
@@ -36,6 +37,7 @@ export function useDocumentPageLayout(editor: Editor, zoom: number) {
         pages: Number(styles.getPropertyValue('--document-page-count')) || 1,
         pageHeight,
         topPadding: parseFloat(styles.paddingTop),
+        bottomPadding: parseFloat(styles.paddingBottom),
         repeatedTopPadding: Math.max(
           parseFloat(styles.getPropertyValue('--document-page-top-margin')) || 0,
           parseFloat(styles.getPropertyValue('--document-repeated-header-height')) || 0
@@ -50,6 +52,7 @@ export function useDocumentPageLayout(editor: Editor, zoom: number) {
         previous.width === next.width &&
         previous.pages === next.pages &&
         previous.topPadding === next.topPadding &&
+        previous.bottomPadding === next.bottomPadding &&
         previous.repeatedTopPadding === next.repeatedTopPadding &&
         previous.scale === next.scale &&
         previous.pageHeight === next.pageHeight

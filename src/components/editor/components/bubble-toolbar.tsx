@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/react';
 
+import { useRef } from 'react';
 import { BubbleMenu } from '@tiptap/react/menus';
 
 import Divider from '@mui/material/Divider';
@@ -10,22 +11,37 @@ import { editorClasses } from '../classes';
 import { ToolbarItem } from './toolbar-item';
 import { toolbarIcons } from './toolbar-icons';
 import { useToolbarState } from './use-toolbar-state';
+import { DocumentTextColors } from './document-text-colors';
+import { TextAlignmentControls } from './text-alignment-controls';
 
 // ----------------------------------------------------------------------
 
 type BubbleToolbarProps = React.ComponentProps<typeof ToolbarRoot> & {
   editor: Editor;
   allowMedia?: boolean;
+  documentFormat?: boolean;
 };
 
-export function BubbleToolbar({ editor, sx, allowMedia = true, ...other }: BubbleToolbarProps) {
+export function BubbleToolbar({
+  editor,
+  sx,
+  allowMedia = true,
+  documentFormat = false,
+  ...other
+}: BubbleToolbarProps) {
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const toolbarState = useToolbarState(editor);
 
   const chainCommands = () => editor.chain().focus();
 
   return (
-    <BubbleMenu editor={editor}>
-      <ToolbarRoot sx={sx} {...other}>
+    <BubbleMenu
+      editor={editor}
+      ref={(menu) => {
+        if (menu) menu.style.zIndex = '5';
+      }}
+    >
+      <ToolbarRoot ref={toolbarRef} sx={sx} {...other}>
         <ToolbarItem
           aria-label="Bold"
           active={toolbarState.isBold}
@@ -54,6 +70,13 @@ export function BubbleToolbar({ editor, sx, allowMedia = true, ...other }: Bubbl
           onClick={() => chainCommands().toggleStrike().run()}
           icon={toolbarIcons.strike}
         />
+        {documentFormat && (
+          <>
+            <Divider orientation="vertical" flexItem sx={{ height: 16, my: 'auto' }} />
+            <TextAlignmentControls editor={editor} isAlign={toolbarState.isAlign} />
+            <DocumentTextColors editor={editor} container={() => toolbarRef.current} />
+          </>
+        )}
         {allowMedia && (
           <LinkBlock
             editor={editor}
@@ -99,6 +122,8 @@ export function BubbleToolbar({ editor, sx, allowMedia = true, ...other }: Bubbl
 
 const ToolbarRoot = styled('div')(({ theme }) => ({
   display: 'flex',
+  flexWrap: 'wrap',
+  maxWidth: 'calc(100vw - 24px)',
   gap: theme.spacing(0.5),
   padding: theme.spacing(0.5),
   borderRadius: theme.shape.borderRadius,

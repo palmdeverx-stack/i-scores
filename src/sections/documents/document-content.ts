@@ -1,16 +1,24 @@
 import type { DefaultTreeAdapterTypes } from 'parse5';
 import type { SchoolDocumentTemplate } from './document-catalog';
+import type { DocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 
 import { z } from 'zod';
 import { parseFragment, defaultTreeAdapter as tree } from 'parse5';
 
 import { escapeHtml } from 'src/lib/escape-html';
+import { DOCUMENT_BODY_HTML_LIMIT } from 'src/lib/document-image';
 import { DocumentDirectivePlanSchema } from 'src/lib/document-directive-plan';
 import { documentEditorText, sanitizeDocumentRichText } from 'src/lib/document-rich-text';
+import {
+  readDocumentSignatureSlot,
+  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
+} from 'src/lib/document-signature-slot';
 import {
   DOCUMENT_MARGIN_OPTIONS,
   DOCUMENT_HEADER_ALIGNMENTS,
   DOCUMENT_HEADER_TEXT_LIMIT,
+  DOCUMENT_PAPER_SIZE_OPTIONS,
+  DOCUMENT_PAPER_ORIENTATIONS,
   DOCUMENT_PAGE_NUMBER_POSITIONS,
   MAX_DOCUMENT_VERTICAL_MARGIN_CM,
   MAX_DOCUMENT_HORIZONTAL_MARGIN_CM,
@@ -37,6 +45,30 @@ const DocumentSignerSchema = z.object({
   name: text(200),
   position: text(200),
   role: SignatureRoleCode,
+});
+
+const PageRegionSchema = z.object({
+  text: text(DOCUMENT_HEADER_TEXT_LIMIT),
+  differentFirstPage: z.boolean(),
+  firstPageText: text(DOCUMENT_HEADER_TEXT_LIMIT),
+  html: text(120000)
+    .transform((value) => sanitizeDocumentRichText(value, true))
+    .optional(),
+  firstPageHtml: text(120000)
+    .transform((value) => sanitizeDocumentRichText(value, true))
+    .optional(),
+  alignment: z.enum(DOCUMENT_HEADER_ALIGNMENTS).optional(),
+  topMarginCm: z.number().min(0).max(MAX_DOCUMENT_VERTICAL_MARGIN_CM).optional(),
+  showPageNumber: z.boolean().optional(),
+  pageNumber: z
+    .object({
+      position: z.enum(DOCUMENT_PAGE_NUMBER_POSITIONS),
+      showFirstPage: z.boolean(),
+      start: z.number().int().nonnegative(),
+      inline: z.boolean().optional(),
+    })
+    .optional(),
+  horizontalMargins: horizontalMargins.optional(),
 });
 
 export const DocumentContentSchema = z.object({
@@ -71,30 +103,15 @@ export const DocumentContentSchema = z.object({
   remark: text(2000).optional(),
   body: text(20000),
   pageMargin: z.enum(DOCUMENT_MARGIN_OPTIONS).optional(),
-  pageHeader: z
-    .object({
-      text: text(DOCUMENT_HEADER_TEXT_LIMIT),
-      differentFirstPage: z.boolean(),
-      firstPageText: text(DOCUMENT_HEADER_TEXT_LIMIT),
-      html: text(120000)
-        .transform((value) => sanitizeDocumentRichText(value, true))
-        .optional(),
-      firstPageHtml: text(120000)
-        .transform((value) => sanitizeDocumentRichText(value, true))
-        .optional(),
-      alignment: z.enum(DOCUMENT_HEADER_ALIGNMENTS).optional(),
-      topMarginCm: z.number().min(0).max(MAX_DOCUMENT_VERTICAL_MARGIN_CM).optional(),
-      showPageNumber: z.boolean().optional(),
-      pageNumber: z
-        .object({
-          position: z.enum(DOCUMENT_PAGE_NUMBER_POSITIONS),
-          showFirstPage: z.boolean(),
-          start: z.number().int().nonnegative(),
-          inline: z.boolean().optional(),
-        })
-        .optional(),
-      horizontalMargins: horizontalMargins.optional(),
-    })
+  pageOrientation: z.enum(DOCUMENT_PAPER_ORIENTATIONS).optional(),
+  pageSize: z.enum(DOCUMENT_PAPER_SIZE_OPTIONS).optional(),
+  pageColor: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .optional(),
+  pageHeader: PageRegionSchema.optional(),
+  pageFooter: PageRegionSchema.omit({ showPageNumber: true, pageNumber: true, topMarginCm: true })
+    .extend({ bottomMarginCm: z.number().min(0).max(MAX_DOCUMENT_VERTICAL_MARGIN_CM).optional() })
     .optional(),
   pageVerticalMargins: z
     .object({
@@ -103,7 +120,7 @@ export const DocumentContentSchema = z.object({
     })
     .nullish(),
   pageHorizontalMargins: horizontalMargins.nullish(),
-  bodyHtml: text(120000)
+  bodyHtml: text(DOCUMENT_BODY_HTML_LIMIT)
     .transform((value) => sanitizeDocumentRichText(value, true))
     .optional(),
   authorName: text(200),
@@ -116,7 +133,9 @@ export const DocumentContentSchema = z.object({
   approverPosition: text(200),
   sections: z.array(z.object({ title: text(200), text: text(6000) })).max(30),
 });
-export type DocumentContent = z.infer<typeof DocumentContentSchema>;
+export type DocumentContent = z.infer<typeof DocumentContentSchema> & {
+  electronicSignatures?: DocumentElectronicSignatures;
+};
 export function templateDocumentContent(
   template: SchoolDocumentTemplate | undefined,
   schoolName = '',
@@ -157,17 +176,30 @@ export function templateDocumentContent(
   };
 }
 
+function signatureParagraph(name: string, position: string, slot?: string) {
+  const lines = [name && `(${name})`, position].filter(Boolean);
+  const attribute = slot ? ` ${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}="${slot}"` : '';
+  const space = slot ? '<br><br>' : '';
+  const alignment = slot ? 'center' : 'right';
+  const signatureLine = '.'.repeat(slot ? 28 : 48);
+  return `<p style="text-align:${alignment}"${attribute}>${space}ลงชื่อ ${signatureLine}${lines.map((value) => `<br>${escapeHtml(value)}`).join('')}</p>`;
+}
+
+export function documentSignatureSlotHtml(
+  signer: Pick<z.infer<typeof DocumentSignerSchema>, 'name' | 'position' | 'personId'>,
+  slotId: string
+) {
+  const slot = readDocumentSignatureSlot(`${slotId}:${signer.personId ?? ''}`);
+  return slot ? signatureParagraph(signer.name, signer.position, slot) : '';
+}
+
 export function documentSignatureHtml(content: DocumentContent, memo: boolean) {
-  const signature = (name: string, position: string) => {
-    const lines = [name && `(${name})`, position].filter(Boolean);
-    return `<p style="text-align:right">ลงชื่อ ................................................${lines.map((value) => `<br>${escapeHtml(value)}`).join('')}</p>`;
-  };
   return [
     ...(content.signers
       ? content.signers
           .filter(({ name }) => name.trim())
-          .map(({ name, position }) => signature(name, position))
-      : [signature(content.authorName, content.authorPosition)]),
+          .map(({ name, position }) => signatureParagraph(name, position))
+      : [signatureParagraph(content.authorName, content.authorPosition)]),
     ...(memo
       ? [
           '<hr>',
@@ -178,7 +210,7 @@ export function documentSignatureHtml(content: DocumentContent, memo: boolean) {
             undefined,
             true
           ),
-          signature(content.approverName, content.approverPosition),
+          signatureParagraph(content.approverName, content.approverPosition),
         ]
       : []),
   ].join('');
@@ -194,7 +226,9 @@ export function getDocumentSigningError(content: Pick<DocumentContent, 'bodyHtml
   }
 
   const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
-  const signatures = new Map<string, number>();
+  const legacySignatures = new Map<string, number>();
+  const signaturesByPerson = new Map<string, number>();
+  const usedSlots = new Set<string>();
 
   function textFrom(node: DefaultTreeAdapterTypes.ChildNode): string {
     if (tree.isTextNode(node)) return node.value;
@@ -211,17 +245,34 @@ export function getDocumentSigningError(content: Pick<DocumentContent, 'bodyHtml
         continue;
       }
 
-      const signature = normalize(textFrom(node)).match(/^ลงชื่อ \.{3,} (.+)$/)?.[1];
-      if (signature) signatures.set(signature, (signatures.get(signature) ?? 0) + 1);
+      const textValue = normalize(textFrom(node));
+      const slot = readDocumentSignatureSlot(
+        tree.getAttrList(node).find(({ name }) => name === DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE)?.value
+      );
+      if (slot) {
+        if (!textValue || usedSlots.has(slot)) continue;
+        usedSlots.add(slot);
+        const personId = slot.split(':')[1];
+        signaturesByPerson.set(personId, (signaturesByPerson.get(personId) ?? 0) + 1);
+      } else {
+        const signature = textValue.match(/^ลงชื่อ \.{3,} (.+)$/)?.[1];
+        if (signature) legacySignatures.set(signature, (legacySignatures.get(signature) ?? 0) + 1);
+      }
     }
   }
 
   collect(parseFragment(content.bodyHtml ?? '').childNodes);
-  const missing = selected.filter(({ name, position }) => {
-    const key = normalize(`(${name}) ${position}`);
-    const count = signatures.get(key) ?? 0;
-    if (!count) return true;
-    signatures.set(key, count - 1);
+  const missing = selected.filter(({ name, position, personId }) => {
+    const accountCount = personId ? (signaturesByPerson.get(personId) ?? 0) : 0;
+    if (personId && accountCount) {
+      signaturesByPerson.set(personId, accountCount - 1);
+      return false;
+    }
+
+    const signatureText = normalize(`(${name}) ${position}`);
+    const legacyCount = legacySignatures.get(signatureText) ?? 0;
+    if (!legacyCount) return true;
+    legacySignatures.set(signatureText, legacyCount - 1);
     return false;
   });
   return missing.length

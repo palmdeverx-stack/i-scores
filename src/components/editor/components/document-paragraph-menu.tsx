@@ -18,6 +18,7 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
+import { readDocumentSignatureSlot, DOCUMENT_SIGNATURE_LINE_HEIGHT } from 'src/lib/document-signature-slot';
 import {
   isDocumentLineHeight,
   DOCUMENT_LINE_HEIGHTS,
@@ -49,7 +50,11 @@ export function DocumentParagraphMenu({ editor }: { editor: Editor }) {
     selector: ({ editor: current }) => {
       const attrs = current.getAttributes(current.isActive('heading') ? 'heading' : 'paragraph');
       return {
-        lineHeight: attrs.lineHeight ?? DEFAULT_DOCUMENT_LINE_HEIGHT,
+        lineHeight:
+          attrs.lineHeight ??
+          (readDocumentSignatureSlot(attrs.signatureSlot)
+            ? DOCUMENT_SIGNATURE_LINE_HEIGHT
+            : DEFAULT_DOCUMENT_LINE_HEIGHT),
         before: attrs.marginBefore ?? 0,
         after: attrs.marginAfter ?? DEFAULT_DOCUMENT_PARAGRAPH_AFTER,
         keepNext: attrs.keepNext === true,

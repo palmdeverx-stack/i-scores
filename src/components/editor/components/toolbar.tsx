@@ -16,6 +16,8 @@ import { HeadingBlock } from './heading-block';
 import { toolbarIcons } from './toolbar-icons';
 import { useToolbarState } from './use-toolbar-state';
 import { DocumentTableFormat } from './document-table-format';
+import { TextAlignmentControls } from './text-alignment-controls';
+import { DocumentBulletListMenu } from './document-bullet-list-menu';
 import { DocumentOrderedListMenu } from './document-ordered-list-menu';
 
 // ----------------------------------------------------------------------
@@ -95,6 +97,9 @@ export function Toolbar({
           onClick={() => chainCommands().toggleBulletList().run()}
           icon={toolbarIcons.bulletList}
         />
+        {formatControls && (
+          <DocumentBulletListMenu editor={editor} active={toolbarState.isBulletList} />
+        )}
         {formatControls ? (
           <DocumentOrderedListMenu editor={editor} active={toolbarState.isOrderedList} />
         ) : (
@@ -114,34 +119,7 @@ export function Toolbar({
 
       {/* Text alignment */}
       <ToolbarBlock>
-        <ToolbarItem
-          aria-label="Align left (⌘⇧L)"
-          active={toolbarState.isAlign('left')}
-          className={editorClasses.toolbar.alignLeft}
-          onClick={() => chainCommands().toggleTextAlign('left').run()}
-          icon={toolbarIcons.alignLeft}
-        />
-        <ToolbarItem
-          aria-label="Align center (⌘⇧E)"
-          active={toolbarState.isAlign('center')}
-          className={editorClasses.toolbar.alignCenter}
-          onClick={() => chainCommands().toggleTextAlign('center').run()}
-          icon={toolbarIcons.alignCenter}
-        />
-        <ToolbarItem
-          aria-label="Align right (⌘⇧R)"
-          active={toolbarState.isAlign('right')}
-          className={editorClasses.toolbar.alignRight}
-          onClick={() => chainCommands().toggleTextAlign('right').run()}
-          icon={toolbarIcons.alignRight}
-        />
-        <ToolbarItem
-          aria-label="Align justify (⌘⇧J)"
-          active={toolbarState.isAlign('justify')}
-          className={editorClasses.toolbar.alignJustify}
-          onClick={() => chainCommands().toggleTextAlign('justify').run()}
-          icon={toolbarIcons.alignJustify}
-        />
+        <TextAlignmentControls editor={editor} isAlign={toolbarState.isAlign} />
       </ToolbarBlock>
 
       {/* Code - Code block */}

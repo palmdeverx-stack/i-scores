@@ -3,7 +3,14 @@ import { NextResponse } from 'next/server';
 
 import { requireRole } from 'src/lib/auth-token';
 import { supabaseAdmin } from 'src/lib/supabase-admin';
+import { decodeSignatureDataUrl } from 'src/lib/signature-image';
 import { canViewViaPermission } from 'src/lib/department-permission-access';
+import {
+  documentSignatureBlocks,
+  readElectronicSignatureImage,
+  readDocumentElectronicSignatures,
+  DOCUMENT_SIGNATURE_MAX_DATA_LENGTH,
+} from 'src/lib/document-electronic-signatures';
 
 import {
   incomingDocumentPath,
@@ -44,7 +51,7 @@ export async function GET(request: Request) {
     if (!z.uuid().safeParse(id).success) return fail('รหัสงานไม่ถูกต้อง', 400);
     const { data: task, error } = await supabaseAdmin
       .from('school_document_work')
-      .select('document_id')
+      .select('document_id, role_code, assignee_id, completed_at')
       .eq('school_id', caller.schoolId)
       .eq('id', id)
       .or(`sender_id.eq.${caller.sub},assignee_id.eq.${caller.sub}`)
@@ -54,7 +61,9 @@ export async function GET(request: Request) {
 
     const { data: document, error: documentError } = await supabaseAdmin
       .from('school_user_documents')
-      .select('id, created_by, title, purpose, document_number, content, incoming_registration')
+      .select(
+        'id, created_by, title, purpose, document_number, content, incoming_registration, status, updated_at'
+      )
       .eq('school_id', caller.schoolId)
       .eq('id', task.document_id)
       .not('status', 'in', '(reserved,cancelled)')
@@ -81,9 +90,23 @@ export async function GET(request: Request) {
       if (storageError) return fail('เปิดไฟล์แนบไม่สำเร็จ', 500);
       return NextResponse.redirect(signed.signedUrl, { headers });
     }
+    const signatures = readDocumentElectronicSignatures(document.content?.electronicSignatures);
+    const signatureSlots =
+      document.status === 'submitted' &&
+      task.role_code === 'SIGNATORY' &&
+      task.assignee_id === caller.sub &&
+      !task.completed_at
+        ? documentSignatureBlocks(document.content?.bodyHtml)
+            .blocks.map(({ key, index }) => ({ key, index }))
+            .filter(({ key }) => key.split(':')[1] === caller.sub && !signatures[key])
+        : [];
     return NextResponse.json(
       {
         title: document.title,
+        signatures,
+        signatureSlots,
+        revision: document.updated_at,
+        status: document.status,
         number: document.document_number || document.content?.documentNumber,
         body: document.content?.body || document.purpose,
         bodyHtml: document.content?.bodyHtml,
@@ -146,7 +169,7 @@ export async function POST(request: Request) {
   const [document, person, duty] = await Promise.all([
     supabaseAdmin
       .from('school_user_documents')
-      .select('id')
+      .select('id, status, content')
       .eq('id', documentId)
       .eq('school_id', caller.schoolId)
       .eq('created_by', caller.sub)
@@ -172,6 +195,19 @@ export async function POST(request: Request) {
     return fail('ตรวจสอบข้อมูลมอบหมายไม่สำเร็จ', 500);
   if (!document.data || !person.data || !duty.data)
     return fail('ไม่พบเอกสาร ผู้รับ หรือหน้าที่ที่ระบุ', 404);
+
+  if (role === 'SIGNATORY') {
+    if (document.data.status !== 'submitted') {
+      return fail('กรุณาส่งเอกสารดำเนินการก่อนมอบหมายให้ลงนาม', 409);
+    }
+    const signatures = readDocumentElectronicSignatures(
+      document.data.content?.electronicSignatures
+    );
+    const hasSlot = documentSignatureBlocks(document.data.content?.bodyHtml).blocks.some(
+      ({ key }) => key.split(':')[1] === assigneeId && !signatures[key]
+    );
+    if (!hasSlot) return fail('ไม่พบบล็อกที่รอลงนามของผู้รับคนนี้', 400);
+  }
 
   if (
     !(await canViewViaPermission(
@@ -201,6 +237,13 @@ const CompletionSchema = z.object({
   id: z.uuid(),
   result: z.enum(['done', 'approved', 'rejected', 'returned']),
   note: z.string().trim().max(2000),
+  signature: z
+    .object({
+      slot: z.string().max(80),
+      revision: z.iso.datetime({ offset: true }),
+      image: z.string().max(DOCUMENT_SIGNATURE_MAX_DATA_LENGTH),
+    })
+    .optional(),
 });
 
 export async function PATCH(request: Request) {
@@ -208,10 +251,10 @@ export async function PATCH(request: Request) {
   if (!caller) return fail('ไม่มีสิทธิ์บันทึกผลงาน', 403);
   const input = CompletionSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return fail('กรุณาตรวจข้อมูลผลดำเนินการ', 400);
-  const { id, result, note } = input.data;
+  const { id, result, note, signature } = input.data;
   const { data: task, error: taskError } = await supabaseAdmin
     .from('school_document_work')
-    .select('role_code, document:school_user_documents!inner(id)')
+    .select('role_code, document_id, document:school_user_documents!inner(id)')
     .eq('school_id', caller.schoolId)
     .eq('id', id)
     .eq('assignee_id', caller.sub)
@@ -221,6 +264,56 @@ export async function PATCH(request: Request) {
     .maybeSingle();
   if (taskError) return fail('ตรวจสอบงานไม่สำเร็จ', 500);
   if (!task) return fail('ไม่พบงานที่รอดำเนินการ', 404);
+  if (task.role_code === 'SIGNATORY') {
+    if (!signature) return fail('กรุณาลงลายเซ็นก่อนยืนยัน', 400);
+    const image = readElectronicSignatureImage(signature.image);
+    const bytes = image ? decodeSignatureDataUrl(image) : null;
+    if (
+      !image ||
+      !bytes ||
+      bytes.length < 24 ||
+      bytes.toString('ascii', 12, 16) !== 'IHDR' ||
+      bytes.readUInt32BE(16) !== 1000 ||
+      bytes.readUInt32BE(20) !== 260
+    ) {
+      return fail('รูปแบบลายเซ็นไม่ถูกต้อง', 400);
+    }
+
+    const { data: document, error: documentError } = await supabaseAdmin
+      .from('school_user_documents')
+      .select('content, updated_at, status')
+      .eq('id', task.document_id)
+      .eq('school_id', caller.schoolId)
+      .maybeSingle();
+    if (documentError) return fail('โหลดเอกสารไม่สำเร็จ', 500);
+    if (
+      !document ||
+      document.status !== 'submitted' ||
+      document.updated_at !== signature.revision
+    ) {
+      return fail('เอกสารเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่ก่อนลงนาม', 409);
+    }
+    const signatures = readDocumentElectronicSignatures(document.content?.electronicSignatures);
+    const slots = documentSignatureBlocks(document.content?.bodyHtml).blocks.filter(
+      ({ key }) => key.split(':')[1] === caller.sub && !signatures[key]
+    );
+    if (slots.filter(({ key }) => key === signature.slot).length !== 1) {
+      return fail('ไม่พบบล็อกที่รอลงนามของคุณ', 403);
+    }
+    const { data: signed, error: signError } = await supabaseAdmin.rpc('sign_document_work_slot', {
+      target_school: caller.schoolId,
+      target_work: id,
+      signer: caller.sub,
+      expected_updated_at: signature.revision,
+      slot_key: signature.slot,
+      signature_image: image,
+      completes_work: slots.length === 1,
+    });
+    if (signError) return fail('บันทึกลายเซ็นไม่สำเร็จ', 500);
+    if (!signed) return fail('สถานะงานเปลี่ยนแล้ว กรุณาโหลดใหม่', 409);
+    return NextResponse.json({ success: true, completed: slots.length === 1 }, { headers });
+  }
+  if (signature) return fail('งานนี้ไม่มีสิทธิ์ลงลายเซ็น', 403);
   if ((task.role_code === 'APPROVER') === (result === 'done')) {
     return fail('ผลดำเนินการไม่ตรงกับหน้าที่', 400);
   }

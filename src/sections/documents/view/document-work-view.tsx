@@ -1,6 +1,7 @@
 'use client';
 
 import type { FormEvent } from 'react';
+import type { DocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -33,6 +34,9 @@ import { toThaiDigits } from 'src/lib/document-numbering';
 import { documentEditorText } from 'src/lib/document-rich-text';
 import { getDocumentDirectiveSteps } from 'src/lib/document-directive-plan';
 import { DOCUMENT_DIRECTIVE_TYPES_QUERY_KEY } from 'src/lib/document-directive-types';
+import { renderDocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
+
+import { SignaturePad } from 'src/sections/schedule-approvals/components/signature-pad';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -68,6 +72,10 @@ type WorkDetail = {
   number?: string;
   body?: string;
   bodyHtml?: string;
+  status: string;
+  revision: string;
+  signatures: DocumentElectronicSignatures;
+  signatureSlots: { key: string; index: number }[];
   files: { id: string; name: string }[];
 };
 
@@ -438,6 +446,11 @@ function WorkDetailDialog({
 }) {
   const { user } = useAuthContext();
   const [note, setNote] = useState('');
+  const client = useQueryClient();
+  const [drawSignature, setDrawSignature] = useState(false);
+  const [signatureImage, setSignatureImage] = useState('');
+  const [selectedSlot, setSelectedSlot] = useState('');
+  const isSignatory = task.role_code === 'SIGNATORY';
   const isApprover = task.role_code === 'APPROVER';
   const [result, setResult] = useState<Result>(isApprover ? 'approved' : 'done');
   const detailUrl = `${endpoint}?id=${task.id}`;
@@ -449,12 +462,39 @@ function WorkDetailDialog({
     mutationFn: () => sendWork('PATCH', { id: task.id, result, note }),
     onSuccess: onSaved,
   });
+  const slots = detail.data?.signatureSlots ?? [];
+  const activeSlot = slots.find(({ key }) => key === selectedSlot)?.key ?? slots[0]?.key;
+  const sign = useMutation({
+    mutationFn: () =>
+      requestJson<{ completed: boolean }>(endpoint, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: task.id,
+          result: 'done',
+          note: '',
+          signature: { slot: activeSlot, revision: detail.data?.revision, image: signatureImage },
+        }),
+      }),
+    onSuccess: async ({ completed }) => {
+      setDrawSignature(false);
+      setSignatureImage('');
+      setSelectedSlot('');
+      await client.invalidateQueries({ queryKey: ['my-document'] });
+      if (completed) await onSaved();
+      else await detail.refetch();
+    },
+  });
+  const pending = complete.isPending || sign.isPending;
   const html = detail.data?.bodyHtml
-    ? documentEditorText(detail.data.bodyHtml, 'html')
+    ? renderDocumentElectronicSignatures(
+        documentEditorText(detail.data.bodyHtml, 'html'),
+        detail.data.signatures
+      )
     : documentEditorText(detail.data?.body ?? '');
 
   return (
-    <Dialog open fullWidth maxWidth="md" onClose={complete.isPending ? undefined : onClose}>
+    <Dialog open fullWidth maxWidth="md" onClose={pending ? undefined : onClose}>
       <DialogTitle>{task.document.title}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
@@ -487,7 +527,7 @@ function WorkDetailDialog({
           ))}
           {task.result && <Typography>{resultLabels[task.result]}</Typography>}
           {task.note && <Typography sx={{ whiteSpace: 'pre-wrap' }}>{task.note}</Typography>}
-          {canComplete && (
+          {canComplete && !isSignatory && (
             <>
               {isApprover && (
                 <TextField
@@ -513,14 +553,63 @@ function WorkDetailDialog({
               />
             </>
           )}
+          {canComplete && isSignatory && detail.data && !slots.length && (
+            <Alert severity="info">
+              {detail.data.status !== 'submitted'
+                ? 'รอให้เจ้าของส่งเอกสารดำเนินการก่อนลงนาม'
+                : 'ไม่มีบล็อกที่รอลงนามสำหรับบัญชีของคุณ'}
+            </Alert>
+          )}
+          {drawSignature && activeSlot && (
+            <>
+              {slots.length > 1 && (
+                <TextField
+                  select
+                  label="บล็อกที่ต้องการลงนาม"
+                  value={activeSlot}
+                  disabled={pending}
+                  onChange={(event) => setSelectedSlot(event.target.value)}
+                >
+                  {slots.map(({ key, index }) => (
+                    <MenuItem key={key} value={key}>
+                      บล็อกในย่อหน้าที่ {index + 1}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+              <SignaturePad
+                value={signatureImage}
+                onChange={setSignatureImage}
+                disabled={pending}
+              />
+            </>
+          )}
+          {sign.error && (
+            <Alert
+              severity="error"
+              action={<Button onClick={() => detail.refetch()}>โหลดเอกสารใหม่</Button>}
+            >
+              {sign.error.message}
+            </Alert>
+          )}
           {complete.error && <Alert severity="error">{complete.error.message}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={complete.isPending}>
+        <Button onClick={onClose} disabled={pending}>
           ปิด
         </Button>
-        {canComplete && (
+        {canComplete && isSignatory && activeSlot && (
+          <Button
+            variant="contained"
+            loading={sign.isPending}
+            disabled={!detail.data || Boolean(detail.error) || (drawSignature && !signatureImage)}
+            onClick={() => (drawSignature ? sign.mutate() : setDrawSignature(true))}
+          >
+            {drawSignature ? 'ยืนยันลงนาม' : 'ลงนาม'}
+          </Button>
+        )}
+        {canComplete && !isSignatory && (
           <Button
             variant="contained"
             loading={complete.isPending}

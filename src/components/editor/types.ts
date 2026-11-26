@@ -2,14 +2,26 @@ import type { BoxProps } from '@mui/material/Box';
 import type { Theme, SxProps } from '@mui/material/styles';
 import type { Editor, UseEditorOptions } from '@tiptap/react';
 import type { ButtonBaseProps } from '@mui/material/ButtonBase';
+import type { DocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 import type {
   DocumentMargin,
+  DocumentPaperSize,
   DocumentPageHeader,
   DocumentVerticalMargins,
+  DocumentPaperOrientation,
   DocumentHorizontalMargins,
 } from 'src/lib/document-paper';
 
 // ----------------------------------------------------------------------
+
+export type DocumentPageSetup = {
+  orientation: DocumentPaperOrientation;
+  size: DocumentPaperSize;
+  color: string;
+  margin: DocumentMargin;
+  verticalMargins?: DocumentVerticalMargins;
+  horizontalMargins?: DocumentHorizontalMargins;
+};
 
 export type EditorProps = UseEditorOptions & {
   value?: string;
@@ -18,14 +30,19 @@ export type EditorProps = UseEditorOptions & {
   fullItem?: boolean;
   allowMedia?: boolean;
   documentFormat?: boolean;
+  documentSignatures?: DocumentElectronicSignatures;
   documentPage?: {
     landscape: boolean;
+    size?: DocumentPaperSize;
+    color?: string;
     margin: DocumentMargin;
     verticalMargins?: DocumentVerticalMargins;
     onVerticalMarginsChange?: (margins: DocumentVerticalMargins) => void;
     horizontalMargins?: DocumentHorizontalMargins;
     header?: DocumentPageHeader;
-    onMarginChange: (margin: DocumentMargin) => void;
+    footer?: DocumentPageHeader;
+    onFooterChange?: (footer: DocumentPageHeader) => void;
+    onPageSetup: (settings: DocumentPageSetup) => void;
     onHorizontalMarginsChange: (margins: DocumentHorizontalMargins) => void;
     onHeaderChange?: (header: DocumentPageHeader) => void;
     onPreview: () => void;

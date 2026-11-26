@@ -1,5 +1,6 @@
 import { Node, Extension } from '@tiptap/react';
 
+import { readDocumentSignatureSlot } from 'src/lib/document-signature-slot';
 import { DOCUMENT_TAB_WIDTH_CM, DOCUMENT_TAB_ATTRIBUTE } from 'src/lib/document-text-format';
 
 const LEGACY_TAB_SPACING = '\u00a0'.repeat(4);
@@ -26,6 +27,13 @@ export const DocumentKeyboard = Extension.create({
   priority: 110,
   addKeyboardShortcuts() {
     return {
+      Enter: () => {
+        const { editor } = this;
+        const { $from, $to } = editor.state.selection;
+        if (!$from.sameParent($to) || !readDocumentSignatureSlot($from.parent.attrs.signatureSlot))
+          return false;
+        return editor.commands.setHardBreak();
+      },
       Tab: () => {
         const { editor } = this;
         if (editor.isActive('table') || editor.isActive('codeBlock')) return false;

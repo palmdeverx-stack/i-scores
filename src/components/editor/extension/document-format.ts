@@ -1,6 +1,13 @@
 import { Mark, Extension } from '@tiptap/react';
 
+import { readDocumentBulletStyle, DOCUMENT_BULLET_ATTRIBUTE } from 'src/lib/document-bullets';
 import { readDocumentTextStyles, DOCUMENT_PARAGRAPH_FLAGS } from 'src/lib/document-text-format';
+import {
+  readDocumentSignatureSlot,
+  readDocumentSignaturePosition,
+  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
+  DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
+} from 'src/lib/document-signature-slot';
 import {
   readDocumentListGap,
   readDocumentNumbering,
@@ -83,7 +90,55 @@ export const DocumentParagraphFormat = Extension.create({
     );
 
     return [
+      {
+        types: ['paragraph'],
+        attributes: {
+          signaturePosition: {
+            default: null,
+            keepOnSplit: false,
+            parseHTML: (element: HTMLElement) => {
+              const value = element.getAttribute(DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE);
+              return readDocumentSignaturePosition(value) ? value : null;
+            },
+            renderHTML: ({ signaturePosition, signatureSlot }) => {
+              const position = readDocumentSignatureSlot(signatureSlot)
+                ? readDocumentSignaturePosition(signaturePosition)
+                : undefined;
+              if (!position) return {};
+              return {
+                [DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE]: signaturePosition,
+                style: `--signature-page:${position.page};--signature-x:${position.x}cm;--signature-y:${position.y}cm${position.width ? `;--signature-width:${position.width}cm` : ''}`,
+              };
+            },
+          },
+          signatureSlot: {
+            default: null,
+            keepOnSplit: false,
+            parseHTML: (element: HTMLElement) =>
+              readDocumentSignatureSlot(element.getAttribute(DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE)),
+            renderHTML: ({ signatureSlot }) => {
+              const slot = readDocumentSignatureSlot(signatureSlot);
+              return slot ? { [DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE]: slot } : {};
+            },
+          },
+        },
+      },
       { types: ['paragraph', 'heading'], attributes: { ...spacingAttributes, ...flagAttributes } },
+      {
+        types: ['bulletList'],
+        attributes: {
+          bulletStyle: {
+            default: null,
+            parseHTML: (element: HTMLElement) =>
+              readDocumentBulletStyle(element.getAttribute(DOCUMENT_BULLET_ATTRIBUTE))?.value ??
+              null,
+            renderHTML: ({ bulletStyle }) => {
+              const style = readDocumentBulletStyle(bulletStyle);
+              return style ? { [DOCUMENT_BULLET_ATTRIBUTE]: style.value } : {};
+            },
+          },
+        },
+      },
       {
         types: ['orderedList'],
         attributes: {

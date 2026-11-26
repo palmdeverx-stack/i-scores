@@ -3,12 +3,40 @@ import type { DefaultTreeAdapterTypes } from 'parse5';
 import type { ReactNode, PropsWithChildren } from 'react';
 import type { DocumentContent } from '../document-content';
 import type { SchoolDocumentTemplate } from '../document-catalog';
+import type { DocumentBulletStyle } from 'src/lib/document-bullets';
 import type { DocumentTableCellFormat } from 'src/lib/document-table';
 
 import { Children } from 'react';
 import { parseFragment, defaultTreeAdapter as tree } from 'parse5';
-import { Page, Font, View, Document, StyleSheet, Text as PdfText } from '@react-pdf/renderer';
+import {
+  Svg,
+  Page,
+  Path,
+  Font,
+  View,
+  Image,
+  Document,
+  StyleSheet,
+  Text as PdfText,
+} from '@react-pdf/renderer';
 
+import { readDocumentImageSource, readDocumentImageDimension } from 'src/lib/document-image';
+import {
+  formatElectronicSignatureDate,
+  readDocumentElectronicSignatures,
+} from 'src/lib/document-electronic-signatures';
+import {
+  readDocumentBulletStyle,
+  DOCUMENT_BULLET_ATTRIBUTE,
+  DOCUMENT_BULLET_MARKER_PATHS,
+} from 'src/lib/document-bullets';
+import {
+  readDocumentSignatureSlot,
+  readDocumentSignaturePosition,
+  DOCUMENT_SIGNATURE_LINE_HEIGHT,
+  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
+  DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
+} from 'src/lib/document-signature-slot';
 import {
   readDocumentListGap,
   readDocumentNumbering,
@@ -42,8 +70,7 @@ import {
   CM_TO_POINTS,
   hasDocumentHeader,
   DOCUMENT_MARGINS_CM,
-  A4_PORTRAIT_WIDTH_CM,
-  A4_PORTRAIT_HEIGHT_CM,
+  DOCUMENT_PAPER_SIZES,
   getDocumentHeaderHtml,
   getDocumentPageNumber,
   getLegacyHeaderPageNumber,
@@ -56,7 +83,6 @@ import {
   DOCUMENT_HEADER_DEFAULT_TOP_CM,
   DOCUMENT_FOOTER_NUMBER_SPACE_PX,
   resolveDocumentHeaderPageNumbers,
-  DOCUMENT_FOOTER_NUMBER_BOTTOM_PX,
   resolveDocumentHorizontalMargins,
 } from 'src/lib/document-paper';
 
@@ -145,7 +171,8 @@ function renderBlock(
   key: number,
   availableWidth: number,
   pagePadding = { left: 0, right: 0 },
-  defaultAlignment: NonNullable<DocumentContent['pageHeader']>['alignment'] = 'left'
+  defaultAlignment: NonNullable<DocumentContent['pageHeader']>['alignment'] = 'left',
+  bulletContext?: { style: DocumentBulletStyle; depth: number }
 ): ReactNode {
   if (tree.isTextNode(node)) {
     const content = tree.getTextNodeContent(node);
@@ -160,6 +187,20 @@ function renderBlock(
   const tag = tree.getTagName(node);
   const children = tree.getChildNodes(node);
   const attrs = tree.getAttrList(node);
+  if (tag === 'img') {
+    const src = readDocumentImageSource(attrs.find(({ name }) => name === 'src')?.value);
+    const width = readDocumentImageDimension(attrs.find(({ name }) => name === 'width')?.value);
+    const height = readDocumentImageDimension(attrs.find(({ name }) => name === 'height')?.value);
+    if (!src || !width || !height) return null;
+    const scale = Math.min(CSS_PX_TO_POINTS, availableWidth / width, 320 / height);
+    return (
+      <Image
+        key={key}
+        src={src}
+        style={{ width: width * scale, height: height * scale, marginBottom: 6 }}
+      />
+    );
+  }
   if (tag === 'table') {
     const rows = children
       .filter(tree.isElementNode)
@@ -294,6 +335,15 @@ function renderBlock(
     );
   }
   if (tag === 'ol' || tag === 'ul') {
+    const explicitBullet =
+      tag === 'ul'
+        ? readDocumentBulletStyle(
+            attrs.find(({ name }) => name === DOCUMENT_BULLET_ATTRIBUTE)?.value
+          )
+        : undefined;
+    const bullet = explicitBullet ? { style: explicitBullet, depth: 0 } : bulletContext;
+    const marker =
+      tag === 'ul' && bullet ? bullet.style.markers[Math.min(bullet.depth, 2)] : undefined;
     const start = Number(attrs.find((attr) => attr.name === 'start')?.value ?? 1);
     const numbering = readDocumentNumbering(
       attrs.find((attr) => attr.name === DOCUMENT_NUMBERING_ATTRIBUTE)?.value
@@ -320,13 +370,30 @@ function renderBlock(
             key={index}
             style={{ flexDirection: 'row', gap: 6 + (listGap ?? 0) * CM_TO_POINTS }}
           >
-            <Text>
-              {tag === 'ol' ? `${formatDocumentListNumber(start + index, numbering)}.` : '•'}
-            </Text>
+            {marker ? (
+              <Svg width={9} height={9} viewBox="0 0 10 10" style={{ marginTop: 4, flexShrink: 0 }}>
+                <Path d={DOCUMENT_BULLET_MARKER_PATHS[marker]} fill="#111111" fillRule="evenodd" />
+              </Svg>
+            ) : (
+              <Text>
+                {tag === 'ol' ? `${formatDocumentListNumber(start + index, numbering)}.` : '•'}
+              </Text>
+            )}
             <View style={{ flex: 1 }}>
               {tree
                 .getChildNodes(item)
-                .map((child, childIndex) => renderBlock(child, childIndex, availableWidth - 28))}
+                .map((child, childIndex) =>
+                  renderBlock(
+                    child,
+                    childIndex,
+                    availableWidth - 28,
+                    undefined,
+                    defaultAlignment,
+                    bullet
+                      ? { style: bullet.style, depth: bullet.depth + Number(tag === 'ul') }
+                      : undefined
+                  )
+                )}
             </View>
           </View>
         ))}
@@ -349,6 +416,11 @@ function renderBlock(
   );
   const hasFlag = (flag: keyof typeof DOCUMENT_PARAGRAPH_FLAGS) =>
     attrs.some((attr) => attr.name === DOCUMENT_PARAGRAPH_FLAGS[flag] && attr.value === 'true');
+  const signatureSlot =
+    tag === 'p' &&
+    readDocumentSignatureSlot(
+      attrs.find(({ name }) => name === DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE)?.value
+    );
   const minimumLines = hasFlag('allowOrphans') ? 1 : 2;
   const heading = /^h[1-6]$/.test(tag);
   return (
@@ -361,7 +433,9 @@ function renderBlock(
       widows={minimumLines}
       style={{
         textAlign: textAlign ?? defaultAlignment,
-        lineHeight: lineHeight ?? DEFAULT_DOCUMENT_LINE_HEIGHT,
+        lineHeight:
+          lineHeight ??
+          (signatureSlot ? DOCUMENT_SIGNATURE_LINE_HEIGHT : DEFAULT_DOCUMENT_LINE_HEIGHT),
         marginTop: (marginBefore ?? 0) * CSS_PX_TO_POINTS,
         marginBottom: (marginAfter ?? DEFAULT_DOCUMENT_PARAGRAPH_AFTER) * CSS_PX_TO_POINTS,
         ...styles.richBody,
@@ -431,26 +505,144 @@ export function EditableDocumentPdf({
     margin,
     content.pageHorizontalMargins ?? undefined
   );
-  const landscape = template?.paper === 'A4 แนวนอน';
-  const paperWidth = landscape ? A4_PORTRAIT_HEIGHT_CM : A4_PORTRAIT_WIDTH_CM;
+  const landscape = content.pageOrientation
+    ? content.pageOrientation === 'landscape'
+    : template?.paper === 'A4 แนวนอน';
+  const size = content.pageSize ?? 'A4';
+  const paper = DOCUMENT_PAPER_SIZES[size];
+  const paperWidth = landscape ? paper.height : paper.width;
+  const paperHeight = landscape ? paper.width : paper.height;
+  const positionedSignatures = (bodyNodes ?? []).flatMap((node, index) => {
+    if (!tree.isElementNode(node) || node.tagName !== 'p') return [];
+    const attributes = tree.getAttrList(node);
+    const slot = readDocumentSignatureSlot(
+      attributes.find(({ name }) => name === DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE)?.value
+    );
+    const position = readDocumentSignaturePosition(
+      attributes.find(({ name }) => name === DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE)?.value
+    );
+    return slot && position ? [{ node, index, position }] : [];
+  });
+  const positionedSignatureIndices = new Set(positionedSignatures.map(({ index }) => index));
+  const signatures = readDocumentElectronicSignatures(content.electronicSignatures);
+
+  function renderBodyBlock(
+    node: RichNode,
+    index: number,
+    width: number,
+    margins?: { left: number; right: number }
+  ) {
+    const key =
+      tree.isElementNode(node) && node.tagName === 'p'
+        ? readDocumentSignatureSlot(
+            tree.getAttrList(node).find(({ name }) => name === DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE)
+              ?.value
+          )
+        : undefined;
+    const signature = key ? signatures[key] : undefined;
+    if (!signature || !tree.isElementNode(node)) return renderBlock(node, index, width, margins);
+
+    const textNode = { ...node, childNodes: [...node.childNodes] };
+    for (let count = 0; count < 2; count += 1) {
+      const first = textNode.childNodes[0];
+      if (!first || !tree.isElementNode(first) || first.tagName !== 'br') break;
+      textNode.childNodes.shift();
+    }
+    const imageWidth = Math.min(135, width);
+    return (
+      <View key={index} wrap={false}>
+        <Image
+          src={signature.image}
+          style={{
+            alignSelf: 'center',
+            width: imageWidth,
+            height: imageWidth * 0.26,
+            objectFit: 'contain',
+          }}
+        />
+        {renderBlock(textNode, index, width, margins)}
+        <Text style={{ ...styles.richBody, textAlign: 'center' }}>
+          {formatElectronicSignatureDate(signature.signedAt)}
+        </Text>
+      </View>
+    );
+  }
   const availableWidth = (paperWidth - horizontal.left - horizontal.right) * CM_TO_POINTS;
   const header = content.pageHeader;
   const headerMargins = resolveDocumentHorizontalMargins('template', header?.horizontalMargins);
   const headerTopPadding = (header?.topMarginCm ?? DOCUMENT_HEADER_DEFAULT_TOP_CM) * CM_TO_POINTS;
   const showHeader = header && hasDocumentHeader(header);
+  const footer = content.pageFooter && {
+    ...content.pageFooter,
+    showPageNumber: header?.showPageNumber,
+    pageNumber: header?.pageNumber,
+  };
+  const footerMargins = resolveDocumentHorizontalMargins('template', footer?.horizontalMargins);
+  const footerWidth = (paperWidth - footerMargins.left - footerMargins.right) * CM_TO_POINTS;
+  const showFooter = footer && hasDocumentHeader(footer, 'footer');
   const showFooterNumber = header && getDocumentPageNumber(header, 2, 'footer') !== null;
+  const footerLineHeight =
+    DEFAULT_DOCUMENT_FONT_SIZE * DOCUMENT_HEADER_LINE_HEIGHT * CSS_PX_TO_POINTS;
+  const footerInset =
+    footer?.bottomMarginCm === undefined ? bottomPadding : footer.bottomMarginCm * CM_TO_POINTS;
+  const footerTopInset = DOCUMENT_HEADER_BOTTOM_PX * CSS_PX_TO_POINTS;
+  const footerMaxHeight = DOCUMENT_HEADER_MAX_LINES * footerLineHeight;
+  const footerTextHeight = (page: number) => {
+    if (!footer) return 0;
+    const html = getDocumentHeaderHtml(footer, page);
+    const charactersPerLine = Math.max(1, Math.floor(footerWidth / (footerLineHeight * 0.5)));
+    const textHeight = (text: string) =>
+      text
+        .split('\n')
+        .reduce(
+          (height, line) =>
+            height + Math.max(1, Math.ceil(line.length / charactersPerLine)) * footerLineHeight,
+          0
+        );
+    if (!html) {
+      const text = getDocumentHeaderDisplayText(footer, page, 'footer');
+      return text ? textHeight(text) : 0;
+    }
+    const nodes = parseFragment(
+      resolveDocumentHeaderPageNumbers(html, footer, page, 'footer')
+    ).childNodes;
+    const blockHeight = nodes.reduce((height, node) => {
+      const { fontSize, lineHeight, marginBefore, marginAfter } = tree.isElementNode(node)
+        ? readDocumentTextStyles(tree.getAttrList(node).find(({ name }) => name === 'style')?.value)
+        : {};
+      const lineScale = Math.max(
+        1,
+        (fontSize ?? DEFAULT_DOCUMENT_FONT_SIZE) / DEFAULT_DOCUMENT_FONT_SIZE
+      );
+      return (
+        height +
+        textHeight(documentNodeText(node)) *
+          lineScale *
+          Math.max(1, (lineHeight ?? DOCUMENT_HEADER_LINE_HEIGHT) / DOCUMENT_HEADER_LINE_HEIGHT) +
+        ((marginBefore ?? 0) + (marginAfter ?? DEFAULT_DOCUMENT_PARAGRAPH_AFTER)) * CSS_PX_TO_POINTS
+      );
+    }, 0);
+    const legacyNumber = getLegacyHeaderPageNumber(footer, page, 'footer');
+    return blockHeight + (legacyNumber !== null ? footerLineHeight : 0);
+  };
+  const footerSpace = showFooter
+    ? Math.min(footerMaxHeight, Math.max(footerTextHeight(1), footerTextHeight(2))) +
+      footerInset +
+      footerTopInset
+    : showFooterNumber
+      ? footerInset + DOCUMENT_FOOTER_NUMBER_SPACE_PX * CSS_PX_TO_POINTS
+      : 0;
   return (
     <Document title={title} author={content.schoolName} language="th">
       <Page
-        size="A4"
+        size={size}
         orientation={landscape ? 'landscape' : 'portrait'}
         style={[
           styles.page,
           {
+            backgroundColor: content.pageColor ?? styles.page.backgroundColor,
             paddingTop: showHeader ? 0 : topPadding,
-            paddingBottom: showFooterNumber
-              ? Math.max(bottomPadding, DOCUMENT_FOOTER_NUMBER_SPACE_PX * CSS_PX_TO_POINTS)
-              : bottomPadding,
+            paddingBottom: Math.max(bottomPadding, footerSpace),
             paddingLeft: horizontal.left * CM_TO_POINTS,
             paddingRight: horizontal.right * CM_TO_POINTS,
           },
@@ -543,12 +735,57 @@ export function EditableDocumentPdf({
             }}
           />
         )}
-        {showFooterNumber && (
+        {showFooter && (
           <View
             fixed
             style={{
               position: 'absolute',
-              bottom: DOCUMENT_FOOTER_NUMBER_BOTTOM_PX * CSS_PX_TO_POINTS,
+              bottom: footerInset,
+              left: footerMargins.left * CM_TO_POINTS,
+              width: footerWidth,
+              maxHeight: Math.min(footerMaxHeight, footerSpace - footerInset - footerTopInset),
+              overflow: 'hidden',
+            }}
+            render={({ pageNumber }) => {
+              const html = getDocumentHeaderHtml(footer, pageNumber);
+              const number = getLegacyHeaderPageNumber(footer, pageNumber, 'footer');
+              const margins = {
+                left: footerMargins.left * CM_TO_POINTS,
+                right: footerMargins.right * CM_TO_POINTS,
+              };
+              const text = html
+                ? number
+                : getDocumentHeaderDisplayText(footer, pageNumber, 'footer');
+              return (
+                <>
+                  {html &&
+                    parseFragment(
+                      resolveDocumentHeaderPageNumbers(html, footer, pageNumber, 'footer')
+                    ).childNodes.map((node, index) =>
+                      renderBlock(node, index, footerWidth, margins, footer.alignment)
+                    )}
+                  {text && (
+                    <Text
+                      style={{
+                        textAlign: footer.alignment ?? 'left',
+                        fontSize: DEFAULT_DOCUMENT_FONT_SIZE * CSS_PX_TO_POINTS,
+                        lineHeight: DOCUMENT_HEADER_LINE_HEIGHT,
+                      }}
+                    >
+                      {text}
+                    </Text>
+                  )}
+                </>
+              );
+            }}
+          />
+        )}
+        {!showFooter && showFooterNumber && (
+          <View
+            fixed
+            style={{
+              position: 'absolute',
+              bottom: footerInset,
               left: headerMargins.left * CM_TO_POINTS,
               right: headerMargins.right * CM_TO_POINTS,
             }}
@@ -574,12 +811,47 @@ export function EditableDocumentPdf({
             เลขที่ {documentNumber}
           </Text>
         )}
+        {positionedSignatures.map(({ node, index, position }) => (
+          <View
+            key={`signature-${index}`}
+            fixed
+            style={{ position: 'absolute', top: 0, left: 0, width: 0, height: 0, zIndex: 2 }}
+            render={({ pageNumber, totalPages }: { pageNumber: number; totalPages?: number }) => {
+              const target = Math.min(position.page, totalPages ?? position.page);
+              if (pageNumber !== target) return null;
+              const longestLine = Math.max(
+                ...documentNodeText(node)
+                  .split('\n')
+                  .map((line) => Array.from(line).length)
+              );
+              const fallbackWidth =
+                (longestLine * DEFAULT_DOCUMENT_FONT_SIZE * CSS_PX_TO_POINTS * 0.58 + 18) /
+                CM_TO_POINTS;
+              const width = Math.min(paperWidth, position.width ?? fallbackWidth);
+              return (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: Math.min(position.y, paperHeight - 2.5) * CM_TO_POINTS,
+                    left: Math.min(position.x, paperWidth - width) * CM_TO_POINTS,
+                    width: width * CM_TO_POINTS,
+                    backgroundColor: content.pageColor ?? styles.page.backgroundColor,
+                  }}
+                >
+                  {renderBodyBlock(node, index, width * CM_TO_POINTS)}
+                </View>
+              );
+            }}
+          />
+        ))}
         {bodyNodes
           ? bodyNodes.map((node, index) =>
-              renderBlock(node, index, availableWidth, {
-                left: horizontal.left * CM_TO_POINTS,
-                right: horizontal.right * CM_TO_POINTS,
-              })
+              positionedSignatureIndices.has(index)
+                ? null
+                : renderBodyBlock(node, index, availableWidth, {
+                    left: horizontal.left * CM_TO_POINTS,
+                    right: horizontal.right * CM_TO_POINTS,
+                  })
             )
           : content.body
               .split(/\n\s*\n/)

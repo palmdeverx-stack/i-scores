@@ -4,6 +4,8 @@ import { Extension } from '@tiptap/react';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
+import { DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE } from 'src/lib/document-signature-slot';
+
 export const DOCUMENT_PAGE_GAP_PX = 24;
 
 const paginationKey = new PluginKey<DecorationSet>('documentPagination');
@@ -21,7 +23,11 @@ function measureDocumentLines(view: EditorView, scale: number): Line[] {
   let rowGroup: { section: HTMLElement | null; end: number; line: Line } | undefined;
 
   for (const block of dom.querySelectorAll<HTMLElement>(blockSelector)) {
-    if (block.parentElement?.closest(blockSelector)) continue;
+    if (
+      block.hasAttribute(DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE) ||
+      block.parentElement?.closest(blockSelector)
+    )
+      continue;
     if (block instanceof HTMLTableRowElement) {
       if (block.classList.contains('document-page-spacer')) continue;
       const row = block.getBoundingClientRect();

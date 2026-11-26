@@ -1,6 +1,7 @@
 'use client';
 
 import type { EditorProps } from './types';
+import type { DocumentPageHeader } from 'src/lib/document-paper';
 
 import { debounce } from 'es-toolkit';
 import { common, createLowlight } from 'lowlight';
@@ -19,17 +20,22 @@ import Portal from '@mui/material/Portal';
 import Backdrop from '@mui/material/Backdrop';
 import FormHelperText from '@mui/material/FormHelperText';
 
+import { readDocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 import { documentEditorText, sanitizeDocumentRichText } from 'src/lib/document-rich-text';
 import {
-  DOCUMENT_MARGINS_CM,
-  A4_PORTRAIT_WIDTH_CM,
-  A4_PORTRAIT_HEIGHT_CM,
+  DOCUMENT_SIGNATURE_LINE_HEIGHT,
+  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
+  DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
+} from 'src/lib/document-signature-slot';
+import {
+  DOCUMENT_PAPER_SIZES,
   getDocumentHeaderHtml,
   getDocumentHeaderText,
   getDocumentPageNumber,
   EMPTY_DOCUMENT_PAGE_HEADER,
   DOCUMENT_HEADER_TEXT_LIMIT,
-  DOCUMENT_PAGE_DEFAULT_TOP_CM,
+  DOCUMENT_FOOTER_EDIT_AREA_PX,
+  resolveDocumentVerticalMargins,
   DOCUMENT_FOOTER_NUMBER_SPACE_PX,
   resolveDocumentHorizontalMargins,
 } from 'src/lib/document-paper';
@@ -52,6 +58,15 @@ import { DocumentTableContextMenu } from './components/document-table-context-me
 import { TextTransform as TextTransformExtension } from './extension/text-transform';
 import { DocumentTextFormat, DocumentParagraphFormat } from './extension/document-format';
 import { DocumentPagination, DOCUMENT_PAGE_GAP_PX } from './extension/document-pagination';
+import {
+  DocumentSignatureDrag,
+  documentSignatureDisplayKey,
+  DOCUMENT_SIGNATURE_DATE_CLASS,
+  DOCUMENT_SIGNATURE_HANDLE_CLASS,
+  DOCUMENT_SIGNATURE_PREVIEW_CLASS,
+  DOCUMENT_SIGNATURE_CONTROLS_CLASS,
+  DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS,
+} from './extension/document-signature-drag';
 
 // ----------------------------------------------------------------------
 
@@ -68,6 +83,7 @@ export function Editor({
   fullItem = false,
   allowMedia = true,
   documentFormat = false,
+  documentSignatures,
   documentPage,
   immediatelyRender = false,
   ref: contentRef,
@@ -80,6 +96,14 @@ export function Editor({
   const [rulerUnit, setRulerUnit] = useState<'cm' | 'in'>('cm');
   const [guidePosition, setGuidePosition] = useState<number | null>(null);
   const [activeHeaderPage, setActiveHeaderPage] = useState<number | null>(null);
+  const [activeFooterPage, setActiveFooterPage] = useState<number | null>(null);
+  const [footerHeight, setFooterHeight] = useState(0);
+  const updateFooterHeight = useCallback(
+    ({ first, repeated }: { first: number; repeated: number }) => {
+      setFooterHeight(Math.max(first, repeated));
+    },
+    []
+  );
   const [headerHeights, setHeaderHeights] = useState({ first: 0, repeated: 0 });
   const updateHeaderHeights = useCallback((next: typeof headerHeights) => {
     setHeaderHeights((previous) =>
@@ -88,18 +112,48 @@ export function Editor({
   }, []);
   const rulerRef = useRef<HTMLDivElement>(null);
   const landscape = documentPage?.landscape;
-  const paperWidthCm = landscape ? A4_PORTRAIT_HEIGHT_CM : A4_PORTRAIT_WIDTH_CM;
-  const paperHeightCm = landscape ? A4_PORTRAIT_WIDTH_CM : A4_PORTRAIT_HEIGHT_CM;
+  const paper = DOCUMENT_PAPER_SIZES[documentPage?.size ?? 'A4'];
+  const paperWidthCm = landscape ? paper.height : paper.width;
+  const paperHeightCm = landscape ? paper.width : paper.height;
   const margin = documentPage?.margin ?? 'template';
-  const marginCm = margin === 'template' ? undefined : DOCUMENT_MARGINS_CM[margin];
   const header = documentPage?.header ?? EMPTY_DOCUMENT_PAGE_HEADER;
+  const editingFooter = activeFooterPage !== null;
   const editingHeader = activeHeaderPage !== null;
+  const editingRegion = editingHeader || editingFooter;
+  const activeRegionPage = activeFooterPage ?? activeHeaderPage;
+  const footer = {
+    ...(documentPage?.footer ?? EMPTY_DOCUMENT_PAGE_HEADER),
+    pageNumber: header.pageNumber,
+    showPageNumber: header.showPageNumber,
+  };
+  const activeRegion = editingFooter ? footer : header;
+  const verticalMargins = resolveDocumentVerticalMargins(margin, documentPage?.verticalMargins);
+  const footerBottomMarginCm = footer.bottomMarginCm ?? verticalMargins.bottom;
+  const footerInsetPx = (footerBottomMarginCm * 96) / 2.54;
+  const footerEditSpace = editable ? Math.max(DOCUMENT_FOOTER_EDIT_AREA_PX, footerInsetPx + 24) : 0;
+  const footerNumberSpace =
+    getDocumentPageNumber(header, 2, 'footer') !== null
+      ? footerInsetPx + DOCUMENT_FOOTER_NUMBER_SPACE_PX
+      : 0;
+  const onFooterChange = documentPage?.onFooterChange;
+  const footerSpace = Math.max(
+    onFooterChange ? footerHeight : 0,
+    onFooterChange ? footerEditSpace : 0,
+    footerNumberSpace
+  );
   const headerMargins = resolveDocumentHorizontalMargins('template', header.horizontalMargins);
   const onHeaderChange = documentPage?.onHeaderChange;
-  const verticalMargins = documentPage?.verticalMargins ?? {
-    top: marginCm ?? DOCUMENT_PAGE_DEFAULT_TOP_CM,
-    bottom: marginCm ?? (24 * 2.54) / 96,
-  };
+  const footerMargins = resolveDocumentHorizontalMargins('template', footer.horizontalMargins);
+  const activeMargins = editingFooter ? footerMargins : headerMargins;
+
+  function updateFooter({ pageNumber, showPageNumber, ...content }: DocumentPageHeader) {
+    onFooterChange?.(content);
+    if (pageNumber !== header.pageNumber || showPageNumber !== header.showPageNumber) {
+      onHeaderChange?.({ ...header, pageNumber, showPageNumber });
+    }
+  }
+
+  const onRegionChange = editingFooter ? updateFooter : onHeaderChange;
   const paperTop = `${(verticalMargins.top * 96) / 2.54}px`;
   const topPadding = `max(${paperTop}, ${headerHeights.first}px)`;
   const horizontalMargins = resolveDocumentHorizontalMargins(
@@ -134,8 +188,13 @@ export function Editor({
       },
     }),
     TextAlignExtension.configure({ types: ['heading', 'paragraph'] }),
-    ...(allowMedia
-      ? [ImageExtension.configure({ HTMLAttributes: { class: editorClasses.content.image } })]
+    ...(allowMedia || documentFormat
+      ? [
+          ImageExtension.configure({
+            allowBase64: documentFormat,
+            HTMLAttributes: { class: editorClasses.content.image },
+          }),
+        ]
       : []),
     PlaceholderExtension.configure({
       placeholder,
@@ -150,6 +209,7 @@ export function Editor({
           DocumentKeyboard,
           DocumentTab,
           DocumentParagraphFormat,
+          DocumentSignatureDrag,
           DocumentPagination,
           DocumentTableEdges,
           TableKit.configure({
@@ -175,16 +235,25 @@ export function Editor({
     extensions,
     ...other,
   });
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !documentFormat) return;
+    editor.view.dispatch(
+      editor.state.tr
+        .setMeta(documentSignatureDisplayKey, readDocumentElectronicSignatures(documentSignatures))
+        .setMeta('addToHistory', false)
+    );
+  }, [editor, documentFormat, documentSignatures]);
+
   const headerSession =
-    activeHeaderPage === null
+    activeRegionPage === null
       ? null
-      : activeHeaderPage === 1 && header.differentFirstPage
-        ? 'first'
-        : 'shared';
+      : activeRegionPage === 1 && activeRegion.differentFirstPage
+        ? `${editingFooter ? 'footer' : 'header'}-first`
+        : `${editingFooter ? 'footer' : 'header'}-shared`;
   const activeHeaderHtml =
-    activeHeaderPage === null ? '' : getDocumentHeaderHtml(header, activeHeaderPage);
+    activeRegionPage === null ? '' : getDocumentHeaderHtml(activeRegion, activeRegionPage);
   const activeHeaderText =
-    activeHeaderPage === null ? '' : getDocumentHeaderText(header, activeHeaderPage);
+    activeRegionPage === null ? '' : getDocumentHeaderText(activeRegion, activeRegionPage);
   const headerEditor = useEditor(
     {
       editable,
@@ -193,23 +262,28 @@ export function Editor({
         ? sanitizeDocumentRichText(activeHeaderHtml, true)
         : documentEditorText(activeHeaderText),
       extensions:
-        activeHeaderPage === null
+        activeRegionPage === null
           ? [StarterKitExtension]
           : [
               ...extensions.filter(
                 (extension) =>
                   extension.name !== DocumentPagination.name &&
+                  extension.name !== DocumentSignatureDrag.name &&
                   extension.name !== PlaceholderExtension.name
               ),
               DocumentPageNumberField,
-              PlaceholderExtension.configure({ placeholder: 'พิมพ์ส่วนหัวเอกสาร' }),
+              PlaceholderExtension.configure({
+                placeholder: editingFooter ? 'พิมพ์ส่วนท้ายเอกสาร' : 'พิมพ์ส่วนหัวเอกสาร',
+              }),
             ],
-      editorProps: { attributes: { 'aria-label': 'ข้อความส่วนหัว' } },
+      editorProps: {
+        attributes: { 'aria-label': editingFooter ? 'ข้อความส่วนท้าย' : 'ข้อความส่วนหัว' },
+      },
       onUpdate: ({ editor: current }) => {
-        if (activeHeaderPage === null) return;
-        const separate = activeHeaderPage === 1 && header.differentFirstPage;
-        onHeaderChange?.({
-          ...header,
+        if (activeRegionPage === null) return;
+        const separate = activeRegionPage === 1 && activeRegion.differentFirstPage;
+        onRegionChange?.({
+          ...activeRegion,
           [separate ? 'firstPageHtml' : 'html']: current.isEmpty
             ? undefined
             : sanitizeDocumentRichText(current.getHTML(), true),
@@ -229,7 +303,7 @@ export function Editor({
     return () => cancelAnimationFrame(frame);
   }, [headerEditor, headerSession]);
   const toolbarEditor =
-    editingHeader && headerEditor && !headerEditor.isDestroyed && headerEditor.schema.nodes.table
+    editingRegion && headerEditor && !headerEditor.isDestroyed && headerEditor.schema.nodes.table
       ? headerEditor
       : editor;
   const listSpacing = useEditorState({
@@ -414,26 +488,106 @@ export function Editor({
                 zoom: documentZoom / 100,
                 backgroundImage: (theme) => {
                   const border = theme.vars.palette.divider;
-                  const paper = theme.vars.palette.background.paper;
+                  const paperColor = documentPage?.color ?? theme.vars.palette.background.paper;
                   const height = 'var(--document-page-height)';
                   const period = `calc(${height} + var(--document-page-gap))`;
                   const side = `repeating-linear-gradient(to bottom, ${border} 0 ${height}, transparent ${height} ${period})`;
-                  const page = `repeating-linear-gradient(to bottom, ${border} 0 1px, ${paper} 1px calc(${height} - 1px), ${border} calc(${height} - 1px) ${height}, transparent ${height} ${period})`;
+                  const page = `repeating-linear-gradient(to bottom, ${border} 0 1px, ${paperColor} 1px calc(${height} - 1px), ${border} calc(${height} - 1px) ${height}, transparent ${height} ${period})`;
                   return `${side}, ${side}, ${page}`;
                 },
                 backgroundSize: '1px 100%, 1px 100%, 100% 100%',
                 backgroundPosition: 'left top, right top, left top',
                 backgroundRepeat: 'no-repeat',
-                paddingBottom:
-                  getDocumentPageNumber(header, 2, 'footer') !== null
-                    ? `max(${verticalMargins.bottom}cm, ${DOCUMENT_FOOTER_NUMBER_SPACE_PX}px)`
-                    : `${verticalMargins.bottom}cm`,
+                paddingBottom: `max(${verticalMargins.bottom}cm, ${footerSpace}px)`,
                 paddingTop: 'var(--document-page-top-padding)',
                 '--document-paper-padding-left': `${horizontalMargins.left}cm`,
                 '--document-paper-padding-right': `${horizontalMargins.right}cm`,
                 paddingLeft: 'var(--document-paper-padding-left)',
                 paddingRight: 'var(--document-paper-padding-right)',
                 position: 'relative',
+                [`& .${DOCUMENT_SIGNATURE_CONTROLS_CLASS}`]: {
+                  position: 'absolute',
+                  top: 8,
+                  left: 12,
+                  display: 'inline-flex',
+                  gap: 0.5,
+                  '& button': {
+                    cursor: 'pointer',
+                    display: 'inline-grid',
+                    placeItems: 'center',
+                    width: 24,
+                    height: 24,
+                    p: 0,
+                    border: 0,
+                    borderRadius: 0.5,
+                    bgcolor: 'transparent',
+                    color: 'primary.main',
+                    fontSize: 18,
+                    lineHeight: 1,
+                    userSelect: 'none',
+                    '&:hover, &:focus-visible': { bgcolor: 'action.hover' },
+                  },
+                  [`& button.${DOCUMENT_SIGNATURE_HANDLE_CLASS}`]: {
+                    cursor: 'grab',
+                    '&:active': { cursor: 'grabbing' },
+                  },
+                },
+                [`&[contenteditable="false"] .${DOCUMENT_SIGNATURE_CONTROLS_CLASS}`]: {
+                  display: 'none',
+                },
+                [`& p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]`]: {
+                  position: 'relative',
+                  boxSizing: 'border-box',
+                  width: 'max-content',
+                  maxWidth: '100%',
+                  lineHeight: DOCUMENT_SIGNATURE_LINE_HEIGHT,
+                  px: 1.5,
+                  pt: editable ? 4 : 1,
+                  pb: 1,
+                  border: '1px dashed',
+                  borderColor: 'divider',
+                  borderRadius: 1,
+                  overflowWrap: 'anywhere',
+                  '&:hover, &:focus-within': { borderColor: 'primary.main' },
+                },
+                [`& .${DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS}`]: {
+                  position: 'relative',
+                  display: 'block',
+                  height: 0,
+                  pointerEvents: 'none',
+                },
+                [`& .${DOCUMENT_SIGNATURE_PREVIEW_CLASS}`]: {
+                  position: 'absolute',
+                  insetInline: 0,
+                  bottom: 0,
+                  display: 'grid',
+                  placeItems: 'center',
+                  height: 28,
+                  border: '1px dashed',
+                  borderColor: 'divider',
+                  borderRadius: 0.5,
+                  color: 'text.secondary',
+                  fontSize: 12,
+                  pointerEvents: 'none',
+                  '&:has(img)': { border: 0 },
+                  '& img': { width: 'min(180px, 100%)', height: '100%', objectFit: 'contain' },
+                },
+                [`& .${DOCUMENT_SIGNATURE_DATE_CLASS}`]: {
+                  display: 'block',
+                  textAlign: 'center',
+                  pointerEvents: 'none',
+                },
+                [`& p[${DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE}]`]: {
+                  position: 'absolute',
+                  zIndex: 1,
+                  boxSizing: 'border-box',
+                  left: 'max(0px, min(var(--signature-x), calc(100% - var(--signature-width, 3cm))))',
+                  maxWidth:
+                    'calc(100% - max(0px, min(var(--signature-x), calc(100% - var(--signature-width, 3cm)))))',
+                  top: 'calc((min(var(--signature-page), var(--document-page-count, 1)) - 1) * (var(--document-page-height) + var(--document-page-gap)) + min(var(--signature-y), calc(var(--document-page-height) - 2.5cm)))',
+                  m: 0,
+                  bgcolor: documentPage?.color ?? 'background.paper',
+                },
                 '& .document-page-spacer': {
                   position: 'relative',
                   display: 'block',
@@ -470,6 +624,20 @@ export function Editor({
                   onToggleFullscreen={handleToggleFullscreen}
                   onResetZoom={() => setDocumentZoom(100)}
                   onPreview={previewDocument}
+                  documentPage={documentPage}
+                  allowImageUpload={!editingRegion}
+                  onEditFooter={
+                    onFooterChange
+                      ? () => {
+                          const footerArea = editor.view.dom.parentElement?.querySelector(
+                            '[data-document-page-footer="1"]'
+                          );
+                          footerArea?.scrollIntoView({ block: 'nearest' });
+                          setActiveHeaderPage(null);
+                          setActiveFooterPage(1);
+                        }
+                      : undefined
+                  }
                 />
               )}
               <Toolbar
@@ -485,7 +653,6 @@ export function Editor({
                       editor={toolbarEditor ?? editor}
                       zoom={documentZoom}
                       onZoomChange={setDocumentZoom}
-                      documentPage={documentPage}
                       rulerUnit={rulerUnit}
                       onRulerUnitChange={setRulerUnit}
                     />
@@ -498,17 +665,17 @@ export function Editor({
                   paperWidthCm={paperWidthCm}
                   unit={rulerUnit}
                   zoom={documentZoom}
-                  margins={editingHeader ? headerMargins : horizontalMargins}
+                  margins={editingRegion ? activeMargins : horizontalMargins}
                   onChange={
-                    editable && editingHeader && onHeaderChange
-                      ? (margins) => onHeaderChange({ ...header, horizontalMargins: margins })
+                    editable && editingRegion && onRegionChange
+                      ? (margins) => onRegionChange({ ...activeRegion, horizontalMargins: margins })
                       : editable
                         ? documentPage?.onHorizontalMarginsChange
                         : undefined
                   }
                   editor={editor}
-                  editingHeader={editingHeader}
-                  listSpacing={editingHeader ? null : listSpacing}
+                  editingHeader={editingRegion}
+                  listSpacing={editingRegion ? null : listSpacing}
                   guidePosition={guidePosition}
                   onGuideChange={setGuidePosition}
                   onListSpacingChange={
@@ -525,7 +692,11 @@ export function Editor({
                   editor={toolbarEditor ?? editor}
                 />
               )}
-              <BubbleToolbar editor={toolbarEditor ?? editor} allowMedia={allowMedia} />
+              <BubbleToolbar
+                editor={toolbarEditor ?? editor}
+                allowMedia={allowMedia}
+                documentFormat={documentFormat}
+              />
               <EditorContent
                 ref={contentRef}
                 spellCheck={false}
@@ -544,6 +715,13 @@ export function Editor({
                   zoom={documentZoom}
                   unit={rulerUnit}
                   activeHeaderPage={activeHeaderPage}
+                  activeFooterPage={activeFooterPage}
+                  footerBottomMarginCm={footerBottomMarginCm}
+                  onFooterMarginChange={
+                    editable && onFooterChange
+                      ? (bottomMarginCm) => updateFooter({ ...footer, bottomMarginCm })
+                      : undefined
+                  }
                   headerTopMarginCm={header.topMarginCm}
                   onHeaderMarginChange={
                     editable && onHeaderChange
@@ -559,13 +737,37 @@ export function Editor({
                 <DocumentPageHeaders
                   editor={editor}
                   header={header}
+                  paperColor={documentPage?.color}
                   headerEditor={headerEditor}
                   margins={headerMargins}
                   onHeightsChange={updateHeaderHeights}
                   editable={editable}
                   activePage={activeHeaderPage}
-                  onActivePage={setActiveHeaderPage}
+                  onActivePage={(page) => {
+                    if (page !== null) setActiveFooterPage(null);
+                    setActiveHeaderPage(page);
+                  }}
                   onChange={documentPage.onHeaderChange}
+                  zoom={documentZoom}
+                />
+              )}
+              {documentFormat && onFooterChange && (
+                <DocumentPageHeaders
+                  editor={editor}
+                  position="footer"
+                  footerBottomMarginCm={footerBottomMarginCm}
+                  header={footer}
+                  paperColor={documentPage?.color}
+                  headerEditor={headerEditor}
+                  margins={footerMargins}
+                  onHeightsChange={updateFooterHeight}
+                  editable={editable}
+                  activePage={activeFooterPage}
+                  onActivePage={(page) => {
+                    if (page !== null) setActiveHeaderPage(null);
+                    setActiveFooterPage(page);
+                  }}
+                  onChange={updateFooter}
                   zoom={documentZoom}
                 />
               )}

@@ -21,6 +21,9 @@ export function DocumentVerticalRuler({
   zoom,
   unit,
   activeHeaderPage,
+  activeFooterPage = null,
+  footerBottomMarginCm,
+  onFooterMarginChange,
   headerTopMarginCm = DOCUMENT_HEADER_DEFAULT_TOP_CM,
   onHeaderMarginChange,
   pageHeightCm,
@@ -31,6 +34,9 @@ export function DocumentVerticalRuler({
   zoom: number;
   unit: 'cm' | 'in';
   activeHeaderPage: number | null;
+  activeFooterPage?: number | null;
+  footerBottomMarginCm?: number;
+  onFooterMarginChange?: (cm: number) => void;
   headerTopMarginCm?: number;
   onHeaderMarginChange?: (cm: number) => void;
   pageHeightCm: number;
@@ -77,8 +83,18 @@ export function DocumentVerticalRuler({
         {Array.from({ length: layout.pages }, (_, index) => {
           const padding = index === 0 ? layout.topPadding : layout.repeatedTopPadding;
           const editingHeader = activeHeaderPage === index + 1;
+          const editingFooter = activeFooterPage === index + 1;
           const showMarginHandle =
-            activeHeaderPage === null ? onMarginsChange : editingHeader && onHeaderMarginChange;
+            activeFooterPage !== null
+              ? editingFooter && onFooterMarginChange
+              : activeHeaderPage === null
+                ? onMarginsChange
+                : editingHeader && onHeaderMarginChange;
+          const regionMarginLabel = editingFooter
+            ? 'ระยะขอบส่วนท้าย'
+            : editingHeader
+              ? 'ระยะขอบส่วนหัว'
+              : undefined;
           const origin = editingHeader ? 0 : padding * scale;
           const first = Math.ceil(-origin / step);
           const last = Math.floor((height - origin) / step);
@@ -129,11 +145,13 @@ export function DocumentVerticalRuler({
                   value={
                     editingHeader
                       ? pageHeightCm - headerTopMarginCm
-                      : [margins.bottom, pageHeightCm - margins.top]
+                      : editingFooter
+                        ? (footerBottomMarginCm ?? margins.bottom)
+                        : [margins.bottom, pageHeightCm - margins.top]
                   }
-                  slotProps={{ thumb: { title: editingHeader ? 'ระยะขอบส่วนหัว' : undefined } }}
+                  slotProps={{ thumb: { title: regionMarginLabel } }}
                   getAriaLabel={(thumb) =>
-                    editingHeader ? 'ระยะขอบส่วนหัว' : thumb === 0 ? 'ขอบกระดาษล่าง' : 'ขอบกระดาษบน'
+                    regionMarginLabel ?? (thumb === 0 ? 'ขอบกระดาษล่าง' : 'ขอบกระดาษบน')
                   }
                   getAriaValueText={(value, thumb) => {
                     const cm = editingHeader || thumb !== 0 ? pageHeightCm - value : value;
@@ -144,7 +162,9 @@ export function DocumentVerticalRuler({
                   onChange={(_event, values, thumb) => {
                     const distance =
                       typeof values === 'number'
-                        ? pageHeightCm - values
+                        ? editingFooter
+                          ? values
+                          : pageHeightCm - values
                         : thumb === 0
                           ? values[0]
                           : pageHeightCm - values[1];
@@ -153,6 +173,7 @@ export function DocumentVerticalRuler({
                       Math.max(0, Math.round(distance * 100) / 100)
                     );
                     if (editingHeader) onHeaderMarginChange?.(next);
+                    else if (editingFooter) onFooterMarginChange?.(next);
                     else onMarginsChange?.({ ...margins, [thumb === 0 ? 'bottom' : 'top']: next });
                   }}
                   sx={{
