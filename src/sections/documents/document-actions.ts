@@ -19,6 +19,20 @@ export type UserDocument = {
   id: string;
   school_id: string;
   created_by: string;
+  workflow?:
+    | {
+        id: string;
+        assignee_id: string;
+        assignee_name: string;
+        role_code: string;
+        role_name: string;
+        created_at: string;
+        due_date: string | null;
+        note: string | null;
+        completed_at: string | null;
+        result: 'done' | 'approved' | 'rejected' | 'returned' | null;
+      }[]
+    | null;
   template_slug: string;
   title: string;
   purpose: string | null;
@@ -143,12 +157,22 @@ export async function updateMyDocument(
     purpose?: string;
     content?: DocumentContent;
     issueNumber?: boolean;
-  }
+    removeAttachmentIds?: string[];
+  },
+  files: File[] = []
 ): Promise<UserDocument> {
+  const payload = JSON.stringify({ action: 'update', ...params });
+  let body: string | FormData = payload;
+  if (files.length) {
+    const form = new FormData();
+    form.set('document', payload);
+    files.forEach((file) => form.append('attachments', file));
+    body = form;
+  }
   const response = await fetch(`/api/documents/${id}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'update', ...params }),
+    headers: typeof body === 'string' ? { 'Content-Type': 'application/json' } : undefined,
+    body,
   });
   const json = await response.json();
 
@@ -188,9 +212,9 @@ export async function reserveDocumentNumber(
   return data.document;
 }
 
-export async function listDocumentDirectiveTypes(signal?: AbortSignal): Promise<
-  { id: string; code: string; name: string }[]
-> {
+export async function listDocumentDirectiveTypes(
+  signal?: AbortSignal
+): Promise<{ id: string; code: string; name: string }[]> {
   const response = await fetch('/api/documents/directive-types', { cache: 'no-store', signal });
   const body = await response.json().catch(() => null);
   if (!response.ok || !body) {

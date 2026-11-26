@@ -25,7 +25,6 @@ export const SCHOOL_DOCUMENT_TEMPLATES: SchoolDocumentTemplate[] = [
       'เรื่องและผู้รับ',
       'เนื้อความและข้อเสนอ',
       'ผู้ลงนาม',
-      'ความเห็น / ข้อสั่งการ',
     ],
   },
   {

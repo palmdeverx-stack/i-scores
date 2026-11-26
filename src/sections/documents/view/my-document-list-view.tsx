@@ -11,10 +11,8 @@ import Tabs from '@mui/material/Tabs';
 import Menu from '@mui/material/Menu';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
-import Link from '@mui/material/Link';
 import Alert from '@mui/material/Alert';
 import Table from '@mui/material/Table';
-import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
 import TableRow from '@mui/material/TableRow';
@@ -42,6 +40,7 @@ import { useAuthContext } from 'src/auth/hooks';
 
 import { DocumentDeleteDialog } from '../components/document-delete-dialog';
 import { EXTERNAL_DOCUMENT_TYPES, getSchoolDocumentTemplate } from '../document-catalog';
+import { DocumentListCard, documentCardMenuButtonSx } from '../components/document-list-card';
 import {
   listMyDocuments,
   updateMyDocumentStatus,
@@ -360,149 +359,56 @@ export function MyDocumentListView({
                     : school?.logo_url;
 
                   return (
-                    <Card
+                    <DocumentListCard
                       key={document.id}
-                      variant="outlined"
-                      sx={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}
-                    >
-                      <Box sx={{ pt: 1.5, px: 1.5, bgcolor: 'primary.lighter' }}>
-                        <Box
-                          sx={{
-                            p: 1.5,
-                            minHeight: 164,
-                            borderTopLeftRadius: 1,
-                            borderTopRightRadius: 1,
-                            bgcolor: 'background.paper',
-                          }}
-                        >
-                          <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
-                            <Avatar
-                              variant="square"
-                              src={logoUrl || undefined}
-                              alt={isExternal ? 'โลโก้หน่วยงานภายนอก' : 'โลโก้โรงเรียน'}
-                              slotProps={{
-                                img: { loading: 'lazy', referrerPolicy: 'no-referrer' },
-                              }}
-                              sx={{
-                                width: 42,
-                                height: 42,
-                                bgcolor: 'transparent',
-                                color: 'primary.main',
-                                '& .MuiAvatar-img': { objectFit: 'contain' },
-                              }}
-                            >
-                              <RemixIcon icon="solar:file-text-bold-duotone" width={32} />
-                            </Avatar>
-                            <Chip
-                              size="small"
-                              variant="soft"
-                              color={status.color}
-                              label={status.label}
-                            />
-                          </Box>
-                          <Box
-                            aria-hidden
-                            sx={{
-                              mt: 3,
-                              mb: 1.5,
-                              p: 1,
-                              border: 1,
-                              borderColor: 'divider',
-                              borderRadius: 0.75,
-                              display: 'grid',
-                              placeItems: 'center',
-                              gap: 0.75,
-                            }}
-                          >
-                            <Box
-                              sx={{
-                                width: '65%',
-                                height: 5,
-                                borderRadius: 1,
-                                bgcolor: 'primary.lighter',
-                              }}
-                            />
-                            <Box
-                              sx={{
-                                width: '80%',
-                                height: 5,
-                                borderRadius: 1,
-                                bgcolor: 'primary.lighter',
-                              }}
-                            />
-                          </Box>
-                          <Box
-                            aria-hidden
-                            sx={{
-                              width: '30%',
-                              height: 5,
-                              borderRadius: 1,
-                              bgcolor: 'primary.lighter',
-                            }}
-                          />
-                        </Box>
-                      </Box>
-
-                      <Box sx={{ p: 2, flexGrow: 1, overflowWrap: 'anywhere' }}>
-                        <Link
-                          component={RouterLink}
-                          href={detailPath}
-                          variant="subtitle1"
-                          color="text.primary"
-                          underline="hover"
-                        >
-                          {document.title}
-                        </Link>
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                          {document.incoming_registration
-                            ? `เลขทะเบียนรับ ${document.incoming_registration.registrationNumber}`
-                            : document.document_number
-                              ? `เลขที่ ${document.document_number}`
-                              : template?.name}
-                        </Typography>
-                        {document.purpose && (
-                          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                            {document.purpose}
-                          </Typography>
-                        )}
-                        {creatorName && (
-                          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                            ผู้สร้าง {creatorName}
-                          </Typography>
-                        )}
-                      </Box>
-
-                      <Box
-                        sx={{
-                          px: 2,
-                          pb: 2,
-                          gap: 1.5,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                        }}
-                      >
+                      title={document.title}
+                      href={detailPath}
+                      logoUrl={logoUrl}
+                      logoAlt={isExternal ? 'โลโก้หน่วยงานภายนอก' : 'โลโก้โรงเรียน'}
+                      badge={
+                        <Chip
+                          size="small"
+                          variant="soft"
+                          color={status.color}
+                          label={status.label}
+                        />
+                      }
+                      footer={
                         <Typography variant="caption" color="text.secondary">
                           อัปเดตล่าสุด {formatThaiDate(document.updated_at)}
                         </Typography>
+                      }
+                      actions={
                         <IconButton
                           size="small"
                           aria-label={`เมนูเพิ่มเติม ${document.title}`}
                           aria-haspopup="menu"
                           aria-expanded={menu?.document.id === document.id ? true : undefined}
                           onClick={(event) => setMenu({ anchor: event.currentTarget, document })}
-                          sx={{
-                            flexShrink: 0,
-                            width: 40,
-                            height: 40,
-                            color: 'primary.dark',
-                            bgcolor: 'primary.lighter',
-                          }}
+                          sx={documentCardMenuButtonSx}
                         >
                           <RemixIcon icon="eva:more-vertical-fill" width={20} />
                         </IconButton>
-                      </Box>
-                    </Card>
+                      }
+                    >
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        {document.incoming_registration
+                          ? `เลขทะเบียนรับ ${document.incoming_registration.registrationNumber}`
+                          : document.document_number
+                            ? `เลขที่ ${document.document_number}`
+                            : template?.name}
+                      </Typography>
+                      {document.purpose && (
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                          {document.purpose}
+                        </Typography>
+                      )}
+                      {creatorName && (
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                          ผู้สร้าง {creatorName}
+                        </Typography>
+                      )}
+                    </DocumentListCard>
                   );
                 })}
               </Box>

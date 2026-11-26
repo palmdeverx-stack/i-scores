@@ -33,6 +33,14 @@ type Props = {
 export default function Layout({ children }: Props) {
   const { user } = useAuthContext();
   const pathname = usePathname();
+  const documentEditorPrefix = `${paths.admin.documents.my}/`;
+  const documentId = pathname.startsWith(documentEditorPrefix)
+    ? pathname.slice(documentEditorPrefix.length)
+    : '';
+  const hideHeader =
+    pathname === paths.admin.documents.detail('new') ||
+    pathname.startsWith(`${paths.admin.documents.templates}/`) ||
+    Boolean(documentId && !documentId.includes('/'));
 
   const subscriptionQuery = useSchoolSubscription(user?.school_id);
   const uiSettingsQuery = useSystemUiSettings(Boolean(user));
@@ -56,10 +64,7 @@ export default function Layout({ children }: Props) {
       <RoleRedirectGuard currentRole={user?.role} allowedRoles={['school_admin']}>
         <MustChangePasswordGuard mustChangePassword={user?.must_change_password}>
           <AcceptLegalGuard acceptedLegalAt={user?.accepted_legal_at}>
-            <DashboardLayout
-              hideHeader={pathname === paths.admin.documents.detail('new')}
-              slotProps={{ nav: { data: navData } }}
-            >
+            <DashboardLayout hideHeader={hideHeader} slotProps={{ nav: { data: navData } }}>
               <SchoolSubscriptionGuard>{children}</SchoolSubscriptionGuard>
             </DashboardLayout>
           </AcceptLegalGuard>

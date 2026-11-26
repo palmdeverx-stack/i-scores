@@ -7,6 +7,7 @@ import { useEditorState } from '@tiptap/react';
 import Menu from '@mui/material/Menu';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
+import Tooltip from '@mui/material/Tooltip';
 import MenuItem from '@mui/material/MenuItem';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
@@ -26,6 +27,7 @@ import {
   RiCheckLine,
   RiSubtractLine,
   RiArrowDownSLine,
+  RiSparkling2Line,
   RiArrowRightSLine,
 } from 'src/components/remix-icon';
 
@@ -111,7 +113,56 @@ export function DocumentFormatToolbar({
         <option value="in">นิ้ว</option>
       </NativeSelect>
       <DocumentTextColors editor={editor} />
+      <DocumentQuickToolsMenu editor={editor} />
     </Stack>
+  );
+}
+
+function DocumentQuickToolsMenu({ editor }: { editor: Editor }) {
+  const menuId = useId();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+
+  return (
+    <>
+      <Tooltip title="เครื่องมือข้อความ">
+        <IconButton
+          type="button"
+          size="small"
+          aria-label="เครื่องมือข้อความ"
+          aria-haspopup="menu"
+          aria-expanded={Boolean(anchor)}
+          aria-controls={anchor ? menuId : undefined}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => setAnchor(event.currentTarget)}
+        >
+          <RiSparkling2Line size={18} />
+        </IconButton>
+      </Tooltip>
+      <Menu
+        anchorEl={anchor}
+        open={Boolean(anchor)}
+        onClose={() => setAnchor(null)}
+        slotProps={{ list: { id: menuId, 'aria-label': 'เครื่องมือข้อความ' } }}
+      >
+        {(
+          [
+            { label: 'ตัวพิมพ์ใหญ่', transform: 'uppercase' },
+            { label: 'ตัวพิมพ์เล็ก', transform: 'lowercase' },
+            { label: 'ขึ้นต้นคำด้วยตัวพิมพ์ใหญ่', transform: 'capitalize' },
+          ] as const
+        ).map(({ label, transform }) => (
+          <MenuItem
+            key={transform}
+            onClick={() => {
+              setAnchor(null);
+              editor.chain().focus().toggleTextTransform(transform).run();
+            }}
+          >
+            {label}
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
   );
 }
 

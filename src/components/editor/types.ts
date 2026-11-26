@@ -47,6 +47,7 @@ export type EditorProps = UseEditorOptions & {
     onHorizontalMarginsChange: (margins: DocumentHorizontalMargins) => void;
     onHeaderChange?: (header: DocumentPageHeader) => void;
     onPreview: () => void;
+    onShowExample?: () => void;
   };
   className?: string;
   sx?: SxProps<Theme>;

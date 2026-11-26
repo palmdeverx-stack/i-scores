@@ -67,6 +67,7 @@ export function DocumentDetailsDialog({
   readOnly,
   saving,
   memo,
+  showPurpose = false,
 }: {
   open: boolean;
   schoolId: string;
@@ -76,9 +77,11 @@ export function DocumentDetailsDialog({
   readOnly: boolean;
   saving: boolean;
   memo: boolean;
+  showPurpose?: boolean;
 }) {
   const { control, setValue, trigger } = useFormContext<{
     title: string;
+    purpose: string;
     issueNumber: boolean;
     content: DocumentContent;
   }>();
@@ -142,6 +145,7 @@ export function DocumentDetailsDialog({
       (await trigger(
         [
           'title',
+          ...(showPurpose ? (['purpose'] as const) : []),
           'content.documentTypeId',
           'content.documentDate',
           'content.subject',
@@ -209,6 +213,16 @@ export function DocumentDetailsDialog({
               sx={{ gridColumn: '1 / -1' }}
               slotProps={{ htmlInput: { maxLength: 200 } }}
             />
+            {showPurpose && (
+              <Field.Text
+                name="purpose"
+                label="รายละเอียดเอกสาร"
+                multiline
+                minRows={2}
+                sx={{ gridColumn: '1 / -1' }}
+                slotProps={{ htmlInput: { maxLength: 1000 } }}
+              />
+            )}
             <Field.Select
               name="content.documentTypeId"
               label="ประเภทเอกสาร"
@@ -445,8 +459,9 @@ export function DocumentDetailsDialog({
             color={readOnly ? 'inherit' : 'primary'}
             sx={{ minWidth: 88 }}
             disabled={saving}
+            loading={saving}
           >
-            {readOnly ? 'ปิด' : 'ตกลง'}
+            {readOnly ? 'ปิด' : 'บันทึก'}
           </Button>
         </DialogActions>
       </Box>

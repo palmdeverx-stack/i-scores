@@ -47,7 +47,6 @@ const styles = StyleSheet.create({
   rule: { borderBottom: '0.6 solid #5B6470', paddingBottom: 7, marginBottom: 11 },
   paragraph: { textIndent: 35, marginBottom: 10 },
   signature: { marginTop: 16, marginLeft: '43%', textAlign: 'center' },
-  review: { marginTop: 23, borderTop: '0.5 solid #D5DADE', paddingTop: 10 },
 });
 
 export function MemoExampleDocument({
@@ -90,21 +89,6 @@ export function MemoExampleDocument({
           <Text>ลงชื่อ ................................................</Text>
           <Text>(นางสาวครูตัวอย่าง ใจดี)</Text>
           <Text>ตำแหน่ง ครู</Text>
-        </View>
-        <View style={styles.review} wrap={false}>
-          <Text style={styles.label}>ความเห็น / ข้อสั่งการ</Text>
-          <Text>
-            ........................................................................................................
-          </Text>
-          <Text>
-            ........................................................................................................
-          </Text>
-          <View style={styles.signature}>
-            <Text>ลงชื่อ ................................................</Text>
-            <Text>(................................................)</Text>
-            <Text>ผู้อำนวยการโรงเรียน</Text>
-            <Text>วันที่ .......... / .......... / ..........</Text>
-          </View>
         </View>
       </Page>
     </Document>

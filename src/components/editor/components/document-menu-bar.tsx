@@ -16,16 +16,29 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
 import {
+  RiBold,
+  RiText,
   RiOmega,
+  RiItalic,
   RiTextWrap,
+  RiUnderline,
   RiSeparator,
   RiTableLine,
   RiImageLine,
   RiLayoutLine,
+  RiAlignCenter,
+  RiFormatClear,
+  RiRestartLine,
+  RiKeyboardLine,
+  RiFileTextLine,
   RiFileList3Line,
   RiPageSeparator,
+  RiFileSearchLine,
+  RiFullscreenLine,
   RiArrowGoBackLine,
   RiArrowRightSLine,
+  RiLayoutBottomLine,
+  RiFullscreenExitLine,
   RiArrowGoForwardLine,
   RiMergeCellsHorizontal,
   RiSplitCellsHorizontal,
@@ -48,9 +61,8 @@ const MENU_LABELS: Record<EditorMenu, string> = {
   help: 'ความช่วยเหลือ',
 };
 
-const editMenuTextSx = {
+const menuTextSx = {
   '& .MuiMenuItem-root, & .MuiListItemText-primary': { fontWeight: 'fontWeightRegular' },
-  '& .MuiListItemIcon-root': { minWidth: 30 },
 };
 
 export function DocumentMenuBar({
@@ -88,6 +100,7 @@ export function DocumentMenuBar({
     file: [
       {
         label: 'พรีวิวเอกสาร',
+        icon: <RiFileSearchLine size={18} />,
         run: () => onPreview?.(),
         disabled: !onPreview,
       },
@@ -112,8 +125,12 @@ export function DocumentMenuBar({
       },
     ],
     view: [
-      { label: fullscreen ? 'ออกจากเต็มจอ' : 'เต็มจอ', run: onToggleFullscreen },
-      { label: 'ซูมกลับเป็น 100%', run: onResetZoom },
+      {
+        label: fullscreen ? 'ออกจากเต็มจอ' : 'เต็มจอ',
+        icon: fullscreen ? <RiFullscreenExitLine size={18} /> : <RiFullscreenLine size={18} />,
+        run: onToggleFullscreen,
+      },
+      { label: 'ซูมกลับเป็น 100%', icon: <RiRestartLine size={18} />, run: onResetZoom },
     ],
     insert: [
       ...(allowImageUpload && editor.schema.nodes.image
@@ -125,7 +142,9 @@ export function DocumentMenuBar({
             },
           ]
         : []),
-      ...(onEditFooter ? [{ label: 'แก้ไขส่วนท้าย', run: onEditFooter }] : []),
+      ...(onEditFooter
+        ? [{ label: 'แก้ไขส่วนท้าย', icon: <RiLayoutBottomLine size={18} />, run: onEditFooter }]
+        : []),
       ...(editor.isActive('table')
         ? [
             {
@@ -164,14 +183,43 @@ export function DocumentMenuBar({
       { label: 'สัญลักษณ์', icon: <RiOmega size={18} />, run: () => setDialog('symbols') },
     ],
     format: [
-      { label: 'ตัวหนา', run: () => chain().toggleBold().run() },
-      { label: 'ตัวเอียง', run: () => chain().toggleItalic().run() },
-      { label: 'ขีดเส้นใต้', run: () => chain().toggleUnderline().run() },
-      { label: 'จัดข้อความกึ่งกลาง', run: () => chain().setTextAlign('center').run() },
-      { label: 'ล้างรูปแบบ', run: () => chain().clearNodes().unsetAllMarks().run() },
+      { label: 'ตัวหนา', icon: <RiBold size={18} />, run: () => chain().toggleBold().run() },
+      { label: 'ตัวเอียง', icon: <RiItalic size={18} />, run: () => chain().toggleItalic().run() },
+      {
+        label: 'ขีดเส้นใต้',
+        icon: <RiUnderline size={18} />,
+        run: () => chain().toggleUnderline().run(),
+      },
+      {
+        label: 'จัดข้อความกึ่งกลาง',
+        icon: <RiAlignCenter size={18} />,
+        run: () => chain().setTextAlign('center').run(),
+      },
+      {
+        label: 'ล้างรูปแบบ',
+        icon: <RiFormatClear size={18} />,
+        run: () => chain().clearNodes().unsetAllMarks().run(),
+      },
     ],
-    tools: [{ label: 'นับคำและตัวอักษร', run: () => setDialog('count') }],
-    help: [{ label: 'แป้นพิมพ์ลัด', run: () => setDialog('shortcuts') }],
+    tools: [
+      { label: 'นับคำและตัวอักษร', icon: <RiText size={18} />, run: () => setDialog('count') },
+    ],
+    help: [
+      ...(documentPage?.onShowExample
+        ? [
+            {
+              label: 'เอกสารตัวอย่าง',
+              icon: <RiFileTextLine size={18} />,
+              run: documentPage.onShowExample,
+            },
+          ]
+        : []),
+      {
+        label: 'แป้นพิมพ์ลัด',
+        icon: <RiKeyboardLine size={18} />,
+        run: () => setDialog('shortcuts'),
+      },
+    ],
   };
   const text = dialog === 'count' ? editor.getText() : '';
   const wordCount =
@@ -227,7 +275,10 @@ export function DocumentMenuBar({
           list: {
             id,
             'aria-labelledby': activeMenu ? `${id}-${activeMenu.name}` : undefined,
-            sx: activeMenu?.name === 'edit' ? editMenuTextSx : undefined,
+            sx: {
+              ...menuTextSx,
+              ...(activeMenu?.name === 'edit' && { '& .MuiListItemIcon-root': { minWidth: 30 } }),
+            },
           },
         }}
       >

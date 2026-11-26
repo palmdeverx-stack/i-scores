@@ -1,10 +1,14 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import type { SchoolDocumentTemplate } from '../document-catalog';
+
+import { useId, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
+import Menu from '@mui/material/Menu';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
@@ -14,37 +18,84 @@ import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TextField from '@mui/material/TextField';
+import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ToggleButton from '@mui/material/ToggleButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import TableContainer from '@mui/material/TableContainer';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
-import { RemixIcon } from 'src/components/remix-icon';
 import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
+import {
+  RemixIcon,
+  RiMore2Line,
+  RiPencilLine,
+  RiFileAddLine,
+  RiFileTextLine,
+  RiFileSearchLine,
+} from 'src/components/remix-icon';
+
+import { getSchool } from 'src/sections/school/school-actions';
+
+import { useAuthContext } from 'src/auth/hooks';
 
 import { SCHOOL_DOCUMENT_TEMPLATES } from '../document-catalog';
+import { DocumentListCard, documentCardMenuButtonSx } from '../components/document-list-card';
 
 // ----------------------------------------------------------------------
 
+type TemplateListItem = SchoolDocumentTemplate & {
+  published?: boolean;
+  system?: boolean;
+  detailBasePath?: string;
+};
+
 type PaperFilter = 'all' | 'portrait' | 'landscape';
+type SourceFilter = 'all' | 'school' | 'system';
 
 export function DocumentListView({
   detailBasePath = paths.admin.documents.root,
+  createPath = `${detailBasePath}/new`,
+  createTemplatePath,
+  pageTitle = 'เอกสารเทมเพลต',
+  showMyDocuments = true,
   myDocumentsPath = paths.admin.documents.my,
+  templates = SCHOOL_DOCUMENT_TEMPLATES,
+  allowGrid = false,
+  filterBySource = false,
 }: {
   detailBasePath?: string;
+  createPath?: string;
+  createTemplatePath?: string;
+  pageTitle?: string;
+  showMyDocuments?: boolean;
   myDocumentsPath?: string;
+  templates?: TemplateListItem[];
+  allowGrid?: boolean;
+  filterBySource?: boolean;
 }) {
   const table = useTable({ defaultRowsPerPage: 10 });
   const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>(allowGrid ? 'grid' : 'table');
+  const grid = allowGrid && viewMode === 'grid';
+  const { user } = useAuthContext();
+  const schoolId = user?.school_id;
+  const { data: school } = useQuery({
+    queryKey: ['school', schoolId],
+    queryFn: () => getSchool(schoolId),
+    enabled: grid && Boolean(schoolId),
+  });
   const [paperFilter, setPaperFilter] = useState<PaperFilter>('all');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
 
   const documents = useMemo(() => {
     const keyword = search.trim().toLocaleLowerCase('th');
 
-    return SCHOOL_DOCUMENT_TEMPLATES.filter((item) => {
+    return templates.filter((item) => {
       const matchesPaper =
         paperFilter === 'all' ||
         (paperFilter === 'portrait' && item.paper === 'A4 แนวตั้ง') ||
@@ -56,14 +107,14 @@ export function DocumentListView({
           .toLocaleLowerCase('th')
           .includes(keyword);
 
-      return matchesPaper && matchesSearch;
+      const matchesSource =
+        sourceFilter === 'all' || (sourceFilter === 'system' ? item.system : !item.system);
+      return matchesPaper && matchesSearch && matchesSource;
     });
-  }, [paperFilter, search]);
+  }, [paperFilter, search, sourceFilter, templates]);
   const visibleDocuments = rowInPage(documents, table.page, table.rowsPerPage);
-  const portraitCount = SCHOOL_DOCUMENT_TEMPLATES.filter(
-    (item) => item.paper === 'A4 แนวตั้ง'
-  ).length;
-  const landscapeCount = SCHOOL_DOCUMENT_TEMPLATES.length - portraitCount;
+  const portraitCount = templates.filter((item) => item.paper === 'A4 แนวตั้ง').length;
+  const landscapeCount = templates.length - portraitCount;
 
   return (
     <>
@@ -79,60 +130,80 @@ export function DocumentListView({
       >
         <Box>
           <Typography component="h1" variant="h3">
-            ตัวอย่างเอกสาร
+            {pageTitle}
           </Typography>
           <Typography sx={{ mt: 1, color: 'text.secondary' }}>
             เลือกดูโครงสร้างและพรีวิว PDF ก่อนนำแม่แบบไปสร้างเป็นเอกสารของคุณ
           </Typography>
         </Box>
-        <Button
-          component={RouterLink}
-          href={myDocumentsPath}
-          variant="outlined"
-          startIcon={<RemixIcon icon="solar:documents-bold-duotone" />}
+        <Stack direction="row" spacing={1}>
+          {showMyDocuments && (
+            <Button
+              component={RouterLink}
+              href={myDocumentsPath}
+              variant="outlined"
+              startIcon={<RemixIcon icon="solar:documents-bold-duotone" />}
+            >
+              เอกสารของฉัน
+            </Button>
+          )}
+          {createTemplatePath && (
+            <Button
+              component={RouterLink}
+              href={createTemplatePath}
+              variant="contained"
+              startIcon={<RemixIcon icon="mingcute:add-line" />}
+            >
+              สร้างแม่แบบ
+            </Button>
+          )}
+        </Stack>
+      </Box>
+
+      {!allowGrid && (
+        <Box
+          sx={{
+            mb: 3,
+            gap: 2,
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' },
+          }}
         >
-          เอกสารของฉัน
-        </Button>
-      </Box>
+          <SummaryCard
+            label="แม่แบบทั้งหมด"
+            value={templates.length}
+            icon="solar:documents-bold-duotone"
+            color="primary"
+          />
+          <SummaryCard
+            label="A4 แนวตั้ง"
+            value={portraitCount}
+            icon="solar:file-text-bold-duotone"
+            color="success"
+          />
+          <SummaryCard
+            label="A4 แนวนอน"
+            value={landscapeCount}
+            icon="solar:album-bold-duotone"
+            color="warning"
+          />
+        </Box>
+      )}
 
-      <Box
-        sx={{
-          mb: 3,
-          gap: 2,
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' },
-        }}
+      <Card
+        variant="outlined"
+        sx={grid ? { bgcolor: 'transparent', border: 0, boxShadow: 'none' } : undefined}
       >
-        <SummaryCard
-          label="แม่แบบทั้งหมด"
-          value={SCHOOL_DOCUMENT_TEMPLATES.length}
-          icon="solar:documents-bold-duotone"
-          color="primary"
-        />
-        <SummaryCard
-          label="A4 แนวตั้ง"
-          value={portraitCount}
-          icon="solar:file-text-bold-duotone"
-          color="success"
-        />
-        <SummaryCard
-          label="A4 แนวนอน"
-          value={landscapeCount}
-          icon="solar:album-bold-duotone"
-          color="warning"
-        />
-      </Box>
-
-      <Card variant="outlined">
         <Box
           sx={{
             gap: 2,
-            p: 2.5,
+            py: 2.5,
+            px: grid ? 0 : 2.5,
             display: 'flex',
             alignItems: { xs: 'stretch', md: 'center' },
             flexDirection: { xs: 'column', md: 'row' },
             justifyContent: 'space-between',
-            borderBottom: '1px solid',
+            borderBottom: grid ? 0 : 1,
             borderColor: 'divider',
           }}
         >
@@ -150,6 +221,7 @@ export function DocumentListView({
               display: 'flex',
               alignItems: { xs: 'stretch', sm: 'center' },
               flexDirection: { xs: 'column', sm: 'row' },
+              flexWrap: 'wrap',
             }}
           >
             <TextField
@@ -159,7 +231,7 @@ export function DocumentListView({
                 setSearch(event.target.value);
                 table.onResetPage();
               }}
-              placeholder="ค้นหาชื่อ รหัส หรือข้อมูลที่ใช้"
+              placeholder={allowGrid ? 'ค้นหาแม่แบบ' : 'ค้นหาชื่อ รหัส หรือข้อมูลที่ใช้'}
               sx={{ width: { xs: 1, sm: 340 } }}
               slotProps={{
                 input: {
@@ -171,41 +243,132 @@ export function DocumentListView({
                 },
               }}
             />
-            <TextField
-              select
-              size="small"
-              label="รูปแบบกระดาษ"
-              value={paperFilter}
-              onChange={(event) => {
-                setPaperFilter(event.target.value as PaperFilter);
-                table.onResetPage();
-              }}
-              sx={{ minWidth: 170 }}
-            >
-              <MenuItem value="all">ทั้งหมด</MenuItem>
-              <MenuItem value="portrait">A4 แนวตั้ง</MenuItem>
-              <MenuItem value="landscape">A4 แนวนอน</MenuItem>
-            </TextField>
+            {filterBySource && (
+              <TextField
+                select
+                size="small"
+                label="แหล่งที่มาของแม่แบบ"
+                value={sourceFilter}
+                onChange={(event) => {
+                  setSourceFilter(event.target.value as SourceFilter);
+                  table.onResetPage();
+                }}
+                sx={{ minWidth: 180 }}
+              >
+                <MenuItem value="all">ทั้งหมด</MenuItem>
+                <MenuItem value="school">แม่แบบโรงเรียน</MenuItem>
+                <MenuItem value="system">แม่แบบกลาง</MenuItem>
+              </TextField>
+            )}
+            {allowGrid ? (
+              <ToggleButtonGroup
+                exclusive
+                size="small"
+                value={viewMode}
+                aria-label="รูปแบบการแสดงแม่แบบ"
+                onChange={(_, mode: 'table' | 'grid' | null) => {
+                  if (mode) setViewMode(mode);
+                }}
+              >
+                <ToggleButton value="table" sx={{ gap: 0.75, px: 1.25 }}>
+                  <RemixIcon icon="solar:list-bold" width={18} />
+                  ตาราง
+                </ToggleButton>
+                <ToggleButton value="grid" sx={{ gap: 0.75, px: 1.25 }}>
+                  <RemixIcon icon="solar:widget-bold" width={18} />
+                  กริด
+                </ToggleButton>
+              </ToggleButtonGroup>
+            ) : (
+              <TextField
+                select
+                size="small"
+                label="รูปแบบกระดาษ"
+                value={paperFilter}
+                onChange={(event) => {
+                  setPaperFilter(event.target.value as PaperFilter);
+                  table.onResetPage();
+                }}
+                sx={{ minWidth: 170 }}
+              >
+                <MenuItem value="all">ทั้งหมด</MenuItem>
+                <MenuItem value="portrait">A4 แนวตั้ง</MenuItem>
+                <MenuItem value="landscape">A4 แนวนอน</MenuItem>
+              </TextField>
+            )}
           </Box>
         </Box>
 
-        <TableContainer tabIndex={0} role="region" aria-label="รายการแม่แบบเอกสาร">
-          <Table aria-label="แม่แบบเอกสาร" sx={{ minWidth: 920 }}>
-            <TableHead>
-              <TableRow>
-                <TableCell>แม่แบบเอกสาร</TableCell>
-                <TableCell>รูปแบบกระดาษ</TableCell>
-                <TableCell>ข้อมูลที่ใช้</TableCell>
-                <TableCell align="right">การใช้งาน</TableCell>
-              </TableRow>
-            </TableHead>
+        {grid ? (
+          <Box
+            sx={{
+              display: 'grid',
+              gap: 2,
+              gridTemplateColumns: {
+                xs: 'minmax(0, 1fr)',
+                sm: 'repeat(2, minmax(0, 1fr))',
+                md: 'repeat(3, minmax(0, 1fr))',
+                lg: 'repeat(4, minmax(0, 1fr))',
+              },
+            }}
+          >
+            {visibleDocuments.map((document) => (
+              <DocumentListCard
+                key={`${document.system ? 'system:' : ''}${document.slug}`}
+                title={document.name}
+                href={`${document.detailBasePath ?? detailBasePath}/${document.slug}`}
+                logoUrl={school?.logo_url}
+                badge={
+                  <Chip
+                    size="small"
+                    variant="soft"
+                    color={document.published === false ? 'warning' : 'primary'}
+                    label={
+                      document.system && createPath
+                        ? 'แม่แบบติดระบบ'
+                        : document.published === undefined
+                          ? document.paper
+                          : document.published
+                            ? 'เผยแพร่แล้ว'
+                            : 'ฉบับร่าง'
+                    }
+                  />
+                }
+                actions={
+                  <TemplateActionMenu
+                    system={document.system}
+                    createPath={createPath}
+                    detailBasePath={document.detailBasePath ?? detailBasePath}
+                    template={document}
+                    card
+                  />
+                }
+              >
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                  {document.description}
+                </Typography>
+              </DocumentListCard>
+            ))}
+          </Box>
+        ) : (
+          <TableContainer tabIndex={0} role="region" aria-label="รายการแม่แบบเอกสาร">
+            <Table aria-label="แม่แบบเอกสาร" sx={{ minWidth: 920 }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>แม่แบบเอกสาร</TableCell>
+                  <TableCell>รูปแบบกระดาษ</TableCell>
+                  <TableCell>ข้อมูลที่ใช้</TableCell>
+                  <TableCell align="right">การใช้งาน</TableCell>
+                </TableRow>
+              </TableHead>
 
-            <TableBody>
-              {visibleDocuments.map((document) => {
-                const detailPath = `${detailBasePath}/${document.slug}`;
-
-                return (
-                  <TableRow key={document.slug} hover sx={{ '& > *': { verticalAlign: 'top' } }}>
+              <TableBody>
+                {visibleDocuments.map((document) => (
+                  <TableRow
+                    key={`${document.system ? 'system:' : ''}${document.slug}`}
+                    hover
+                    sx={{ '& > *': { verticalAlign: 'top' } }}
+                  >
                     <TableCell component="th" scope="row" sx={{ minWidth: 260 }}>
                       <Typography variant="subtitle2">{document.name}</Typography>
                       {document.code !== document.name && (
@@ -218,52 +381,50 @@ export function DocumentListView({
                       </Typography>
                     </TableCell>
                     <TableCell>
-                      <Chip size="small" variant="outlined" label={document.paper} />
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={document.system && createPath ? 'แม่แบบติดระบบ' : document.paper}
+                      />
                     </TableCell>
                     <TableCell sx={{ minWidth: 180, color: 'text.secondary' }}>
                       {document.source}
                     </TableCell>
                     <TableCell align="right">
-                      <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end' }}>
-                        <Button component={RouterLink} href={detailPath} size="small">
-                          รายละเอียด
-                        </Button>
-                        <Button
-                          component={RouterLink}
-                          href={`${detailPath}?preview=1`}
-                          size="small"
-                          variant="outlined"
-                          sx={{ whiteSpace: 'nowrap' }}
-                        >
-                          พรีวิว PDF
-                        </Button>
-                        <Button
-                          component={RouterLink}
-                          href={`${detailBasePath}/new?template=${document.slug}`}
-                          size="small"
-                          variant="contained"
-                          sx={{ whiteSpace: 'nowrap' }}
-                        >
-                          ใช้แม่แบบนี้
-                        </Button>
-                      </Stack>
+                      {allowGrid ? (
+                        <TemplateActionMenu
+                          system={document.system}
+                          createPath={createPath}
+                          detailBasePath={document.detailBasePath ?? detailBasePath}
+                          template={document}
+                        />
+                      ) : (
+                        <TemplateActions
+                          createPath={createPath}
+                          detailBasePath={document.detailBasePath ?? detailBasePath}
+                          slug={document.slug}
+                        />
+                      )}
                     </TableCell>
                   </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </TableContainer>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
 
         {!documents.length && (
           <Box sx={{ py: 9, px: 2, textAlign: 'center', color: 'text.secondary' }}>
             <RemixIcon icon="solar:file-search-bold-duotone" width={48} />
-            <Typography sx={{ mt: 1 }}>ไม่พบแม่แบบเอกสารที่ค้นหา</Typography>
+            <Typography sx={{ mt: 1 }}>
+              {search || sourceFilter !== 'all' ? 'ไม่พบแม่แบบตามตัวกรอง' : 'ยังไม่มีแม่แบบเอกสาร'}
+            </Typography>
             <Button
               color="inherit"
               onClick={() => {
                 setSearch('');
                 setPaperFilter('all');
+                setSourceFilter('all');
                 table.onResetPage();
               }}
               sx={{ mt: 1 }}
@@ -273,25 +434,151 @@ export function DocumentListView({
           </Box>
         )}
 
-        <TablePaginationCustom
-          page={table.page}
-          count={documents.length}
-          rowsPerPage={table.rowsPerPage}
-          rowsPerPageOptions={[10, 25, 50]}
-          onPageChange={table.onChangePage}
-          onRowsPerPageChange={table.onChangeRowsPerPage}
-          labelRowsPerPage="แสดงต่อหน้า"
-          labelDisplayedRows={({ from, to, count }) => `${from}–${to} จาก ${count}`}
-          getItemAriaLabel={(type) => {
-            if (type === 'first') return 'หน้าแรก';
-            if (type === 'last') return 'หน้าสุดท้าย';
-            if (type === 'next') return 'หน้าถัดไป';
-            return 'หน้าก่อนหน้า';
-          }}
-          sx={{ borderTop: '1px solid', borderColor: 'divider' }}
-        />
+        {(!allowGrid || templates.length > table.rowsPerPage) && (
+          <TablePaginationCustom
+            page={table.page}
+            count={documents.length}
+            rowsPerPage={table.rowsPerPage}
+            rowsPerPageOptions={[10, 25, 50]}
+            onPageChange={table.onChangePage}
+            onRowsPerPageChange={table.onChangeRowsPerPage}
+            labelRowsPerPage="แสดงต่อหน้า"
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} จาก ${count}`}
+            getItemAriaLabel={(type) => {
+              if (type === 'first') return 'หน้าแรก';
+              if (type === 'last') return 'หน้าสุดท้าย';
+              if (type === 'next') return 'หน้าถัดไป';
+              return 'หน้าก่อนหน้า';
+            }}
+            sx={{ borderTop: '1px solid', borderColor: 'divider' }}
+          />
+        )}
       </Card>
     </>
+  );
+}
+
+function TemplateActionMenu({
+  detailBasePath,
+  createPath,
+  template,
+  card = false,
+  system = false,
+}: {
+  detailBasePath: string;
+  createPath: string;
+  template: TemplateListItem;
+  card?: boolean;
+  system?: boolean;
+}) {
+  const id = useId();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const detailPath = `${detailBasePath}/${template.slug}`;
+  const canEdit = !system && template.published !== undefined;
+  const actions = [
+    {
+      label: canEdit ? 'แก้ไขแม่แบบ' : 'รายละเอียด',
+      icon: canEdit ? RiPencilLine : RiFileTextLine,
+      href: detailPath,
+    },
+    { label: 'พรีวิว PDF', href: `${detailPath}?preview=1`, icon: RiFileSearchLine },
+    ...(!createPath || template.published === false
+      ? []
+      : [
+          {
+            label: 'ใช้แม่แบบนี้',
+            icon: RiFileAddLine,
+            href: `${createPath}?${system ? 'systemTemplate' : 'template'}=${encodeURIComponent(template.slug)}`,
+          },
+        ]),
+  ];
+
+  return (
+    <>
+      <IconButton
+        id={`${id}-trigger`}
+        type="button"
+        size="small"
+        aria-label={`เมนูเพิ่มเติม ${template.name}`}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(anchor)}
+        aria-controls={anchor ? id : undefined}
+        onClick={(event) => setAnchor(event.currentTarget)}
+        sx={
+          card
+            ? documentCardMenuButtonSx
+            : { ...(anchor && { bgcolor: 'primary.lighter', color: 'primary.main' }) }
+        }
+      >
+        {card ? <RemixIcon icon="eva:more-vertical-fill" width={20} /> : <RiMore2Line size={18} />}
+      </IconButton>
+      <Menu
+        anchorEl={anchor}
+        open={Boolean(anchor)}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ list: { id, 'aria-labelledby': `${id}-trigger` } }}
+      >
+        {actions.map(({ label, href, icon: Icon }) => (
+          <MenuItem
+            key={label}
+            component={RouterLink}
+            href={href}
+            onClick={() => setAnchor(null)}
+            sx={{ fontWeight: 'fontWeightRegular' }}
+          >
+            <ListItemIcon sx={{ minWidth: '28px !important' }}>
+              <Icon size={18} aria-hidden />
+            </ListItemIcon>
+            {label}
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
+  );
+}
+
+function TemplateActions({
+  detailBasePath,
+  createPath,
+  slug,
+}: {
+  detailBasePath: string;
+  createPath: string;
+  slug: string;
+}) {
+  const detailPath = `${detailBasePath}/${slug}`;
+
+  return (
+    <Stack
+      direction="row"
+      useFlexGap
+      spacing={0.5}
+      sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}
+    >
+      <Button component={RouterLink} href={detailPath} size="small">
+        รายละเอียด
+      </Button>
+      <Button
+        component={RouterLink}
+        href={`${detailPath}?preview=1`}
+        size="small"
+        variant="outlined"
+        sx={{ whiteSpace: 'nowrap' }}
+      >
+        พรีวิว PDF
+      </Button>
+      <Button
+        component={RouterLink}
+        href={`${createPath}?template=${slug}`}
+        size="small"
+        variant="contained"
+        sx={{ whiteSpace: 'nowrap' }}
+      >
+        ใช้แม่แบบนี้
+      </Button>
+    </Stack>
   );
 }
 

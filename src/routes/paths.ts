@@ -120,6 +120,7 @@ export const paths = {
       work: `${ROOTS.TEACHER}/documents/work`,
       reserve: `${ROOTS.TEACHER}/documents/reserve`,
       templates: `${ROOTS.TEACHER}/documents/templates`,
+      systemTemplates: `${ROOTS.TEACHER}/documents/system-templates`,
       workflowGuide: `${ROOTS.TEACHER}/documents/workflow-guide`,
       pp5: `${ROOTS.TEACHER}/documents/pp5`,
       detail: (slug: string) => `${ROOTS.TEACHER}/documents/${slug}`,
@@ -144,6 +145,7 @@ export const paths = {
   // MASTER ADMIN
   master: {
     root: ROOTS.MASTER,
+    systemDocumentTemplates: `${ROOTS.MASTER}/documents/system-templates`,
     systemFlow: `${ROOTS.MASTER}/system-flow`,
     systemQuality: `${ROOTS.MASTER}/system-quality`,
     uiSettings: `${ROOTS.MASTER}/ui-settings`,
@@ -271,6 +273,7 @@ export const paths = {
       work: `${ROOTS.ADMIN}/documents/work`,
       reserve: `${ROOTS.ADMIN}/documents/reserve`,
       templates: `${ROOTS.ADMIN}/documents/templates`,
+      systemTemplates: `${ROOTS.ADMIN}/documents/system-templates`,
       workflowGuide: `${ROOTS.ADMIN}/documents/workflow-guide`,
       pp5: `${ROOTS.ADMIN}/documents/pp5`,
       detail: (slug: string) => `${ROOTS.ADMIN}/documents/${slug}`,

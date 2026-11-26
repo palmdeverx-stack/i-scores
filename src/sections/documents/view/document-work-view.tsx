@@ -105,7 +105,7 @@ function formatDueDate(date: string | null) {
   }).format(new Date(date));
 }
 
-export function DocumentWorkView() {
+export function DocumentWorkView({ fullWidth = false }: { fullWidth?: boolean }) {
   const { user } = useAuthContext();
   const client = useQueryClient();
   const [tab, setTab] = useState<WorkTab>('pending');
@@ -122,7 +122,11 @@ export function DocumentWorkView() {
   });
 
   return (
-    <Container maxWidth="lg" sx={{ pb: 5 }}>
+    <Container
+      maxWidth={fullWidth ? false : 'lg'}
+      disableGutters={fullWidth}
+      sx={{ pb: fullWidth ? 0 : 5 }}
+    >
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
         spacing={2}

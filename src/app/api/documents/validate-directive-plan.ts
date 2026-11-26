@@ -20,7 +20,15 @@ export async function validateDirectivePlan(
   for (const step of getDocumentDirectiveSteps(plan)) {
     const prior = previousSteps.get(step.id);
     const priorAssignees = new Set(getDocumentDirectiveAssigneeIds(prior));
-    for (const id of getDocumentDirectiveAssigneeIds(step)) {
+    const stepAssignees = getDocumentDirectiveAssigneeIds(step);
+    if (
+      step.directiveTypeId &&
+      !stepAssignees.length &&
+      (step.directiveTypeId !== prior?.directiveTypeId || priorAssignees.size > 0)
+    ) {
+      return NextResponse.json({ message: 'กรุณาเลือกผู้รับผิดชอบ' }, { status: 400 });
+    }
+    for (const id of stepAssignees) {
       if (!priorAssignees.has(id)) assignees.add(id);
     }
     if (step.directiveTypeId && step.directiveTypeId !== prior?.directiveTypeId) {

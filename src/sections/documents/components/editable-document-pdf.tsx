@@ -20,7 +20,11 @@ import {
   Text as PdfText,
 } from '@react-pdf/renderer';
 
-import { readDocumentImageSource, readDocumentImageDimension } from 'src/lib/document-image';
+import {
+  readDocumentImageSource,
+  readDocumentImageDimension,
+  DIRECTIVE_SIGNATURE_IMAGE_ALT,
+} from 'src/lib/document-image';
 import {
   readDocumentBulletStyle,
   DOCUMENT_BULLET_ATTRIBUTE,
@@ -547,6 +551,36 @@ export function EditableDocumentPdf({
     width: number,
     margins?: { left: number; right: number }
   ) {
+    if (
+      tree.isElementNode(node) &&
+      node.tagName === 'p' &&
+      node.attrs.some(({ name }) => name === DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE)
+    ) {
+      const imageIndex = node.childNodes.findIndex(
+        (child) =>
+          tree.isElementNode(child) &&
+          child.tagName === 'img' &&
+          child.attrs.some(
+            ({ name, value }) => name === 'alt' && value === DIRECTIVE_SIGNATURE_IMAGE_ALT
+          )
+      );
+      if (imageIndex >= 0) {
+        const before = node.childNodes.slice(0, imageIndex);
+        const after = node.childNodes.slice(imageIndex + 1);
+        const last = before.at(-1);
+        if (last && tree.isElementNode(last) && last.tagName === 'br') before.pop();
+        if (after[0] && tree.isElementNode(after[0]) && after[0].tagName === 'br') after.shift();
+        return (
+          <View key={index} wrap={false}>
+            {renderBlock({ ...node, childNodes: before }, 0, width, margins)}
+            <View style={{ alignItems: 'center' }}>
+              {renderBlock(node.childNodes[imageIndex], 1, width, margins)}
+            </View>
+            {after.length > 0 && renderBlock({ ...node, childNodes: after }, 2, width, margins)}
+          </View>
+        );
+      }
+    }
     const key =
       tree.isElementNode(node) && node.tagName === 'p'
         ? readDocumentSignatureSlot(

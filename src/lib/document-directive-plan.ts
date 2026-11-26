@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { readElectronicSignatureImage } from './document-electronic-signatures';
+
 const LEGACY_STEPS = [
   { id: 'departmentHead', label: 'หัวหน้าฝ่าย', role: 'ENDORSER' },
   { id: 'deputyDirector', label: 'รองผู้อำนวยการ', role: 'ENDORSER' },
@@ -7,6 +9,8 @@ const LEGACY_STEPS = [
 ] as const;
 
 export const MAX_DOCUMENT_DIRECTIVE_STEPS = 20;
+export const MAX_DOCUMENT_DIRECTIVE_ADDRESSEE_LENGTH = 200;
+export const MAX_DOCUMENT_DIRECTIVE_DETAILS_LENGTH = 1000;
 
 const SelectionSchema = z.object({
   assigneeId: z.union([z.uuid(), z.literal('')]),
@@ -21,6 +25,14 @@ const StepSchema = SelectionSchema.extend({
     .optional(),
   id: z.union([z.uuid(), z.enum(['departmentHead', 'deputyDirector', 'director'])]),
   label: z.string().trim().max(120),
+  addressee: z.string().trim().max(MAX_DOCUMENT_DIRECTIVE_ADDRESSEE_LENGTH).optional(),
+  details: z.string().trim().max(MAX_DOCUMENT_DIRECTIVE_DETAILS_LENGTH).optional(),
+  signatureDate: z.iso.date().optional(),
+  signedByName: z.string().trim().max(200).optional(),
+  signatureImage: z
+    .string()
+    .refine((image) => Boolean(readElectronicSignatureImage(image)))
+    .optional(),
   role: z.string().regex(/^$|^[A-Z][A-Z0-9_]{0,39}$/),
 });
 

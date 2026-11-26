@@ -38,6 +38,7 @@ function requiredApiFeatures(role: SessionRole, pathname: string): string[] {
     [
       '/api/documents/types',
       '/api/documents/type-options',
+      '/api/documents/system-templates',
       '/api/documents/directive-types',
       '/api/documents/external-organizations',
       '/api/documents/contact-groups',

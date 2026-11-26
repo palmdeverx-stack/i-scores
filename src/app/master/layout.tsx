@@ -2,6 +2,9 @@
 
 import { useMemo } from 'react';
 
+import { paths } from 'src/routes/paths';
+import { usePathname } from 'src/routes/hooks';
+
 import { DashboardLayout } from 'src/layouts/dashboard';
 import { navData as masterNavData } from 'src/layouts/nav-config-master';
 
@@ -24,6 +27,7 @@ type Props = {
 
 export default function Layout({ children }: Props) {
   const { user } = useAuthContext();
+  const pathname = usePathname();
   const uiSettingsQuery = useSystemUiSettings(Boolean(user));
   const navData = useMemo(
     () =>
@@ -39,7 +43,12 @@ export default function Layout({ children }: Props) {
       <RoleRedirectGuard currentRole={user?.role} allowedRoles={['master_admin']}>
         <MustChangePasswordGuard mustChangePassword={user?.must_change_password}>
           <AcceptLegalGuard acceptedLegalAt={user?.accepted_legal_at}>
-            <DashboardLayout slotProps={{ nav: { data: navData } }}>{children}</DashboardLayout>
+            <DashboardLayout
+              hideHeader={pathname.startsWith(`${paths.master.systemDocumentTemplates}/`)}
+              slotProps={{ nav: { data: navData } }}
+            >
+              {children}
+            </DashboardLayout>
           </AcceptLegalGuard>
         </MustChangePasswordGuard>
       </RoleRedirectGuard>

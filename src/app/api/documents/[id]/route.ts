@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { NextResponse } from 'next/server';
 
 import { requireRole } from 'src/lib/auth-token';
@@ -18,6 +19,9 @@ import {
   documentAttachmentPath,
   DocumentAttachmentSchema,
   INCOMING_DOCUMENT_BUCKET,
+  DOCUMENT_ATTACHMENT_LIMIT,
+  DOCUMENT_ATTACHMENT_TYPES,
+  INCOMING_DOCUMENT_MAX_BYTES,
 } from 'src/sections/documents/incoming-registration-schema';
 
 import { resolveDocumentType } from '../resolve-document-type';
@@ -62,7 +66,17 @@ export async function GET(request: Request, { params }: RouteParams) {
     }
     return NextResponse.redirect(signed.signedUrl, { headers: { 'Cache-Control': 'no-store' } });
   }
-  return NextResponse.json({ document: data });
+  const { data: workflow, error: workflowError } = await supabaseAdmin
+    .from('school_document_work')
+    .select(
+      'id, assignee_id, assignee_name, role_code, role_name, created_at, completed_at, result, note, due_date'
+    )
+    .eq('school_id', caller.schoolId)
+    .eq('document_id', data.id)
+    .order('created_at')
+    .order('id');
+
+  return NextResponse.json({ document: { ...data, workflow: workflowError ? null : workflow } });
 }
 
 export async function PATCH(request: Request, { params }: RouteParams) {
@@ -73,19 +87,43 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   }
 
   const { id } = await params;
-  const body = await request.json();
+  let body;
+  let files: FormDataEntryValue[] = [];
+  try {
+    if (request.headers.get('content-type')?.startsWith('multipart/form-data')) {
+      const form = await request.formData();
+      const payload = form.get('document');
+      body = typeof payload === 'string' ? JSON.parse(payload) : null;
+      files = form.getAll('attachments');
+    } else {
+      body = await request.json();
+    }
+  } catch {
+    return NextResponse.json({ message: 'ข้อมูลเอกสารไม่ถูกต้อง' }, { status: 400 });
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return NextResponse.json({ message: 'ข้อมูลเอกสารไม่ถูกต้อง' }, { status: 400 });
+  }
   const action =
     body.action === 'update' || body.action === 'submit' || body.action === 'cancel'
       ? body.action
       : null;
 
-  if (!action) {
+  const removed = z
+    .array(z.uuid())
+    .max(DOCUMENT_ATTACHMENT_LIMIT)
+    .safeParse(body.removeAttachmentIds ?? []);
+  if (
+    !action ||
+    !removed.success ||
+    (action !== 'update' && (files.length || removed.data.length))
+  ) {
     return NextResponse.json({ message: 'คำสั่งไม่ถูกต้อง' }, { status: 400 });
   }
 
   const { data: current, error: currentError } = await supabaseAdmin
     .from('school_user_documents')
-    .select('id, status, content, incoming_registration')
+    .select('id, status, content, incoming_registration, updated_at')
     .eq('id', id)
     .eq('school_id', caller.schoolId)
     .eq('created_by', caller.sub)
@@ -107,6 +145,18 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return NextResponse.json({ message: 'ไม่สามารถยกเลิกเอกสารสถานะนี้ได้' }, { status: 409 });
   }
 
+  const changingAttachments = files.length > 0 || removed.data.length > 0;
+  if (changingAttachments && (caller.role !== 'school_admin' || current.status !== 'draft')) {
+    return NextResponse.json(
+      { message: 'จัดการไฟล์แนบได้เฉพาะฉบับร่างของผู้ดูแลระบบ' },
+      { status: 403 }
+    );
+  }
+  const storage = supabaseAdmin.storage.from(INCOMING_DOCUMENT_BUCKET);
+  const attachmentPath = (fileId: string) =>
+    documentAttachmentPath(caller.schoolId!, caller.sub, id, fileId);
+  const uploadedPaths: string[] = [];
+  const removedPaths: string[] = [];
   let changes: Record<string, unknown>;
   if (action === 'update') {
     if (
@@ -150,6 +200,9 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     if (content === null && current.content?.attachmentFiles?.length) {
       return NextResponse.json({ message: 'เอกสารที่มีไฟล์แนบต้องมีเนื้อหา' }, { status: 400 });
     }
+    if (changingAttachments && !content?.success) {
+      return NextResponse.json({ message: 'กรุณาระบุเนื้อหาเอกสารสำหรับไฟล์แนบ' }, { status: 400 });
+    }
     if (content?.success) {
       const message = getDocumentSigningError(content.data);
       if (message) return NextResponse.json({ message }, { status: 400 });
@@ -162,6 +215,75 @@ export async function PATCH(request: Request, { params }: RouteParams) {
         current.content?.directivePlan
       );
       if (invalidPlan) return invalidPlan;
+      if (changingAttachments) {
+        const previous = DocumentContentSchema.shape.attachmentFiles.safeParse(
+          current.content?.attachmentFiles
+        );
+        if (!previous.success) {
+          return NextResponse.json({ message: 'ข้อมูลไฟล์แนบเดิมไม่ถูกต้อง' }, { status: 400 });
+        }
+        const existing = previous.data ?? [];
+        const removedIds = new Set(removed.data);
+        const retained = existing.filter((file) => !removedIds.has(file.id));
+        const attachments = files.filter((file): file is File => file instanceof File);
+        const incomingSize = attachments.reduce((sum, file) => sum + file.size, 0);
+        if (
+          attachments.length !== files.length ||
+          retained.length + attachments.length > DOCUMENT_ATTACHMENT_LIMIT ||
+          incomingSize > INCOMING_DOCUMENT_MAX_BYTES ||
+          attachments.some(
+            (file) =>
+              !file.size ||
+              !file.name.length ||
+              file.name.length > 255 ||
+              !Object.hasOwn(DOCUMENT_ATTACHMENT_TYPES, file.type)
+          )
+        ) {
+          return NextResponse.json(
+            { message: 'ไฟล์แนบไม่ถูกต้องหรือมีจำนวนหรือขนาดเกินกำหนด' },
+            { status: 400 }
+          );
+        }
+        if (attachments.length && retained.length) {
+          const retainedInfo = await Promise.all(
+            retained.map((file) => storage.info(attachmentPath(file.id)))
+          );
+          if (retainedInfo.some(({ data, error }) => error || typeof data?.size !== 'number')) {
+            return NextResponse.json(
+              { message: 'ตรวจสอบขนาดไฟล์แนบเดิมไม่สำเร็จ' },
+              { status: 500 }
+            );
+          }
+          const total = retainedInfo.reduce(
+            (sum, { data }) => sum + (data?.size ?? 0),
+            incomingSize
+          );
+          if (total > INCOMING_DOCUMENT_MAX_BYTES) {
+            return NextResponse.json({ message: 'ไฟล์แนบรวมกันต้องไม่เกิน 4 MB' }, { status: 400 });
+          }
+        }
+
+        for (const file of attachments) {
+          const fileId = crypto.randomUUID();
+          const path = attachmentPath(fileId);
+          const { error } = await storage.upload(path, file, {
+            contentType: file.type,
+            upsert: false,
+          });
+          if (error) {
+            if (uploadedPaths.length) await storage.remove(uploadedPaths);
+            return NextResponse.json({ message: 'อัปโหลดไฟล์แนบไม่สำเร็จ' }, { status: 500 });
+          }
+          uploadedPaths.push(path);
+          retained.push({ id: fileId, name: file.name });
+        }
+        content.data.attachmentFiles = retained;
+        removedPaths.push(
+          ...existing
+            .filter((file) => removedIds.has(file.id))
+            .map((file) => attachmentPath(file.id))
+        );
+      }
     }
     changes = {
       ...(current.status === 'reserved' && content?.success && { status: 'draft' }),
@@ -188,9 +310,11 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     .eq('school_id', caller.schoolId)
     .eq('created_by', caller.sub)
     .eq('status', current.status)
+    .eq('updated_at', current.updated_at)
     .select(DOCUMENT_FIELDS)
     .maybeSingle();
 
+  if ((error || !data) && uploadedPaths.length) await storage.remove(uploadedPaths);
   if (!error && !data)
     return NextResponse.json(
       { message: 'สถานะเอกสารเปลี่ยนแล้ว กรุณาโหลดข้อมูลใหม่' },
@@ -203,6 +327,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     );
   }
 
+  if (removedPaths.length) await storage.remove(removedPaths);
   return NextResponse.json({ document: data });
 }
 

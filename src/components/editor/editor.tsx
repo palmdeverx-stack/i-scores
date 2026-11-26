@@ -20,6 +20,7 @@ import Portal from '@mui/material/Portal';
 import Backdrop from '@mui/material/Backdrop';
 import FormHelperText from '@mui/material/FormHelperText';
 
+import { DIRECTIVE_SIGNATURE_IMAGE_ALT } from 'src/lib/document-image';
 import { DOCUMENT_HEADING_FONT_SIZES } from 'src/lib/document-text-format';
 import { readDocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 import { documentEditorText, sanitizeDocumentRichText } from 'src/lib/document-rich-text';
@@ -208,6 +209,19 @@ export function Editor({
             allowBase64: documentFormat,
             HTMLAttributes: { class: editorClasses.content.image },
           }),
+          ...(documentFormat
+            ? [
+                ImageExtension.extend({
+                  name: 'directiveSignatureImage',
+                  priority: 110,
+                  parseHTML() {
+                    return [
+                      { tag: `img[alt="${DIRECTIVE_SIGNATURE_IMAGE_ALT}"][src^="data:image/png"]` },
+                    ];
+                  },
+                }).configure({ inline: true, allowBase64: true }),
+              ]
+            : []),
         ]
       : []),
     PlaceholderExtension.configure({
@@ -439,7 +453,7 @@ export function Editor({
         <EditorRoot
           className={mergeClasses([editorClasses.root, className], {
             [editorClasses.state.error]: !!error,
-            [editorClasses.state.disabled]: !editable,
+            [editorClasses.state.disabled]: !editable && !documentSidebar,
             [editorClasses.state.fullscreen]: fullscreen,
           })}
           sx={[
@@ -707,25 +721,27 @@ export function Editor({
                   }
                 />
               )}
-              <Toolbar
-                editor={toolbarEditor ?? editor}
-                fullItem={fullItem}
-                allowMedia={allowMedia}
-                fullscreen={fullscreen}
-                onToggleFullscreen={handleToggleFullscreen}
-                formatControls={
-                  documentFormat &&
-                  editable && (
-                    <DocumentFormatToolbar
-                      editor={toolbarEditor ?? editor}
-                      zoom={documentZoom}
-                      onZoomChange={setDocumentZoom}
-                      rulerUnit={rulerUnit}
-                      onRulerUnitChange={setRulerUnit}
-                    />
-                  )
-                }
-              />
+              {(editable || !documentSidebar) && (
+                <Toolbar
+                  editor={toolbarEditor ?? editor}
+                  fullItem={fullItem}
+                  allowMedia={allowMedia}
+                  fullscreen={fullscreen}
+                  onToggleFullscreen={handleToggleFullscreen}
+                  formatControls={
+                    documentFormat &&
+                    editable && (
+                      <DocumentFormatToolbar
+                        editor={toolbarEditor ?? editor}
+                        zoom={documentZoom}
+                        onZoomChange={setDocumentZoom}
+                        rulerUnit={rulerUnit}
+                        onRulerUnitChange={setRulerUnit}
+                      />
+                    )
+                  }
+                />
+              )}
               <Box
                 sx={
                   documentSidebar
@@ -786,11 +802,13 @@ export function Editor({
                     />
                   )}
                   {documentFormat && editable && <DocumentSignatureActions editor={editor} />}
-                  <BubbleToolbar
-                    editor={toolbarEditor ?? editor}
-                    allowMedia={allowMedia}
-                    documentFormat={documentFormat}
-                  />
+                  {(editable || !documentSidebar) && (
+                    <BubbleToolbar
+                      editor={toolbarEditor ?? editor}
+                      allowMedia={allowMedia}
+                      documentFormat={documentFormat}
+                    />
+                  )}
                   <EditorContent
                     ref={contentRef}
                     spellCheck={false}
@@ -873,6 +891,7 @@ export function Editor({
                     sx={{
                       minWidth: 0,
                       p: 2,
+                      py: 4,
                       gap: 2,
                       display: 'grid',
                       alignContent: 'start',

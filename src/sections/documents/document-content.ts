@@ -128,9 +128,6 @@ export const DocumentContentSchema = z.object({
   authorPosition: text(200),
   signatureRole: SignatureRoleCode.optional(),
   signers: z.array(DocumentSignerSchema).max(MAX_DOCUMENT_SIGNERS).optional(),
-  reviewText: text(4000),
-  approverName: text(200),
-  approverPosition: text(200),
   sections: z.array(z.object({ title: text(200), text: text(6000) })).max(30),
 });
 export type DocumentContent = z.infer<typeof DocumentContentSchema> & {
@@ -163,9 +160,6 @@ export function templateDocumentContent(
       : '',
     authorName,
     authorPosition: 'ครู',
-    reviewText: '',
-    approverName: '',
-    approverPosition: 'ผู้อำนวยการโรงเรียน',
     sections:
       memo || !template
         ? []
@@ -194,27 +188,12 @@ export function documentSignatureSlotHtml(
   return slot ? signatureParagraph(signer.name, signer.position, slot, directive) : '';
 }
 
-export function documentSignatureHtml(content: DocumentContent, memo: boolean) {
-  return [
-    ...(content.signers
-      ? content.signers
-          .filter(({ name }) => name.trim())
-          .map(({ name, position }) => signatureParagraph(name, position))
-      : [signatureParagraph(content.authorName, content.authorPosition)]),
-    ...(memo
-      ? [
-          '<hr>',
-          '<p><strong>ความเห็น / ข้อสั่งการ</strong></p>',
-          documentEditorText(
-            content.reviewText ||
-              '........................................................................................................',
-            undefined,
-            true
-          ),
-          signatureParagraph(content.approverName, content.approverPosition),
-        ]
-      : []),
-  ].join('');
+function documentSignatureHtml(content: DocumentContent) {
+  if (!content.signers) return signatureParagraph(content.authorName, content.authorPosition);
+  return content.signers
+    .filter(({ name }) => name.trim())
+    .map(({ name, position }) => signatureParagraph(name, position))
+    .join('');
 }
 
 export function getDocumentSigningError(content: Pick<DocumentContent, 'bodyHtml' | 'signers'>) {
@@ -302,6 +281,6 @@ export function templateDocumentHtml(template: SchoolDocumentTemplate, content: 
       `<p><strong>${escapeHtml(title)}</strong></p>`,
       documentEditorText(sectionText, undefined, true),
     ]),
-    documentSignatureHtml(content, memo),
+    documentSignatureHtml(content),
   ].join('');
 }

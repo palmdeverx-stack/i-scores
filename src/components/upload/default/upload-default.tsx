@@ -40,8 +40,9 @@ export function Upload({
   ...dropzoneOptions
 }: UploadProps) {
   const { t } = useTranslation('common');
+  const canSelectMultiple = multiple && dropzoneOptions.maxFiles !== 1;
   const { getRootProps, getInputProps, isDragActive, isDragReject, fileRejections } = useDropzone({
-    multiple,
+    multiple: canSelectMultiple,
     disabled,
     ...dropzoneOptions,
   });
@@ -57,12 +58,14 @@ export function Upload({
         <UploadIllustration hideBackground sx={{ width: 200 }} />
         <div className={uploadClasses.placeholder.content}>
           <div className={uploadClasses.placeholder.title}>
-            {t(multiple ? 'upload.multipleTitle' : 'upload.singleTitle')}
+            {t(canSelectMultiple ? 'upload.multipleTitle' : 'upload.singleTitle')}
           </div>
           <div className={uploadClasses.placeholder.description}>
             <Trans
               t={t}
-              i18nKey={multiple ? 'upload.multipleDescription' : 'upload.singleDescription'}
+              i18nKey={
+                canSelectMultiple ? 'upload.multipleDescription' : 'upload.singleDescription'
+              }
               components={{ browse: <span /> }}
             />
           </div>
