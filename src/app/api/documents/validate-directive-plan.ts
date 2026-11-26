@@ -3,7 +3,10 @@ import type { DocumentDirectivePlan } from 'src/lib/document-directive-plan';
 import { NextResponse } from 'next/server';
 
 import { supabaseAdmin } from 'src/lib/supabase-admin';
-import { getDocumentDirectiveSteps } from 'src/lib/document-directive-plan';
+import {
+  getDocumentDirectiveSteps,
+  getDocumentDirectiveAssigneeIds,
+} from 'src/lib/document-directive-plan';
 
 export async function validateDirectivePlan(
   schoolId: string,
@@ -16,7 +19,10 @@ export async function validateDirectivePlan(
   const previousSteps = new Map(getDocumentDirectiveSteps(previous).map((step) => [step.id, step]));
   for (const step of getDocumentDirectiveSteps(plan)) {
     const prior = previousSteps.get(step.id);
-    if (step.assigneeId && step.assigneeId !== prior?.assigneeId) assignees.add(step.assigneeId);
+    const priorAssignees = new Set(getDocumentDirectiveAssigneeIds(prior));
+    for (const id of getDocumentDirectiveAssigneeIds(step)) {
+      if (!priorAssignees.has(id)) assignees.add(id);
+    }
     if (step.directiveTypeId && step.directiveTypeId !== prior?.directiveTypeId) {
       types.add(step.directiveTypeId);
     }

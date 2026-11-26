@@ -11,12 +11,6 @@ import {
   DOCUMENT_PAGE_NUMBER_FIELD_HTML,
 } from 'src/lib/document-paper';
 import {
-  readDocumentSignatureSlot,
-  readDocumentSignaturePosition,
-  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
-  DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
-} from 'src/lib/document-signature-slot';
-import {
   readTableEdge,
   readTableSpan,
   readTableRowHeight,
@@ -26,6 +20,16 @@ import {
   DOCUMENT_TABLE_CELL_ATTRIBUTES,
   DOCUMENT_TABLE_ROW_HEIGHT_ATTRIBUTE,
 } from 'src/lib/document-table';
+import {
+  readDocumentSignatureSlot,
+  readDocumentSignatureDate,
+  readDocumentDirectiveBlock,
+  readDocumentSignaturePosition,
+  DOCUMENT_SIGNATURE_DATE_ATTRIBUTE,
+  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
+  DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE,
+  DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
+} from 'src/lib/document-signature-slot';
 
 import {
   DOCUMENT_TAB_ATTRIBUTE,
@@ -165,6 +169,7 @@ export function sanitizeDocumentRichText(html: string, preserveSpacing = false):
       color,
       backgroundColor,
       fontFamily,
+      fontWeight,
       marginBefore,
       marginAfter,
     } = readDocumentTextStyles(style);
@@ -175,6 +180,7 @@ export function sanitizeDocumentRichText(html: string, preserveSpacing = false):
             color && `color:${color}`,
             backgroundColor && `background-color:${backgroundColor}`,
             fontFamily && `font-family:${fontFamily}`,
+            fontWeight && `font-weight:${fontWeight}`,
           ]
         : [
             textAlign && `text-align:${textAlign}`,
@@ -252,12 +258,27 @@ export function sanitizeDocumentRichText(html: string, preserveSpacing = false):
     const bulletAttribute = bulletStyle
       ? ` ${DOCUMENT_BULLET_ATTRIBUTE}="${bulletStyle.value}"`
       : '';
-    const signaturePosition = slot ? attribute(DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE) : undefined;
+    const directiveBlock =
+      tag === 'p' && !slot
+        ? readDocumentDirectiveBlock(attribute(DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE))
+        : undefined;
+    const directiveAttribute = directiveBlock
+      ? ` ${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}="${directiveBlock}"`
+      : '';
+    const signatureDate =
+      slot || directiveBlock
+        ? readDocumentSignatureDate(attribute(DOCUMENT_SIGNATURE_DATE_ATTRIBUTE))
+        : undefined;
+    const dateAttribute = signatureDate
+      ? ` ${DOCUMENT_SIGNATURE_DATE_ATTRIBUTE}="${signatureDate}"`
+      : '';
+    const signaturePosition =
+      slot || directiveBlock ? attribute(DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE) : undefined;
     const positionAttribute = readDocumentSignaturePosition(signaturePosition)
       ? ` ${DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE}="${signaturePosition}"`
       : '';
     const signatureAttribute = slot ? ` ${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}="${slot}"` : '';
-    return `<${tag}${attrs}${signatureAttribute}${positionAttribute}${bulletAttribute}${orderedListStart}${orderedListFormat}${orderedListIndent}${orderedListGap}${paragraphFlags}${tableAttributes}>${content}</${tag}>`;
+    return `<${tag}${attrs}${signatureAttribute}${directiveAttribute}${dateAttribute}${positionAttribute}${bulletAttribute}${orderedListStart}${orderedListFormat}${orderedListIndent}${orderedListGap}${paragraphFlags}${tableAttributes}>${content}</${tag}>`;
   }
 
   const result = tree

@@ -25,3 +25,26 @@ export function readDocumentSignaturePosition(
     ? { page, x, y, width }
     : undefined;
 }
+
+export const DOCUMENT_SIGNATURE_DATE_ATTRIBUTE = 'data-document-signature-date';
+
+export function readDocumentSignatureDate(value?: string | null) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+    ? value
+    : undefined;
+}
+
+export const DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE = 'data-document-directive-block';
+
+export function readDocumentDirectiveBlock(value?: string | null) {
+  return value && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value) ? value : undefined;
+}
+
+export function readDocumentBlockKey(attrs?: { signatureSlot?: string; directiveBlock?: string }) {
+  return (
+    readDocumentSignatureSlot(attrs?.signatureSlot) ??
+    readDocumentDirectiveBlock(attrs?.directiveBlock)
+  );
+}

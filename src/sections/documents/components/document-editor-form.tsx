@@ -7,31 +7,36 @@ import type { UserDocument } from '../document-actions';
 import type { SchoolProfile } from 'src/sections/school/school-actions';
 
 import { z } from 'zod';
-import { useState } from 'react';
 import dynamic from 'next/dynamic';
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, useWatch, useFieldArray, useFormContext } from 'react-hook-form';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Menu from '@mui/material/Menu';
 import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
+import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Tooltip from '@mui/material/Tooltip';
 import MenuItem from '@mui/material/MenuItem';
-import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
-import Autocomplete from '@mui/material/Autocomplete';
 import ListItemText from '@mui/material/ListItemText';
+import ListItemIcon from '@mui/material/ListItemIcon';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import ListItemButton from '@mui/material/ListItemButton';
 
+import { fData } from 'src/utils/format-number';
+
 import { documentEditorText } from 'src/lib/document-rich-text';
+import { getDocumentDirectiveSteps } from 'src/lib/document-directive-plan';
 import { DOCUMENT_SIGNATURE_ROLES_QUERY_KEY } from 'src/lib/document-signature-roles';
 import {
   DEFAULT_DOCUMENT_FONT_SIZE,
@@ -41,19 +46,23 @@ import {
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
-import { uploadClasses } from 'src/components/upload/classes';
 import { editorClasses } from 'src/components/editor/classes';
 import { RHFEditor } from 'src/components/hook-form/rhf-editor';
 import {
   RemixIcon,
   RiAddLine,
+  RiCloseLine,
+  RiMore2Line,
   RiPencilLine,
   RiArrowUpLine,
+  RiDownloadLine,
+  RiFileTextLine,
   RiArrowDownLine,
 } from 'src/components/remix-icon';
 
 import { listDocumentSignatureRoleOptions } from 'src/sections/document-master/document-signature-role-actions';
 
+import { DocumentSignerDialog } from './document-signer-dialog';
 import { DocumentDetailsDialog } from './document-details-dialog';
 import { DocumentDirectiveCard } from './document-directive-card';
 import { SCHOOL_DOCUMENT_TEMPLATES, getSchoolDocumentTemplate } from '../document-catalog';
@@ -78,37 +87,39 @@ const Preview = dynamic(() => import('./editable-document-preview'), {
   loading: () => <Typography role="status">กำลังเตรียมพรีวิว…</Typography>,
 });
 
-const Schema = z.object({
-  templateSlug: z.string(),
-  issueNumber: z.boolean(),
-  title: z
-    .string()
-    .trim()
-    .min(1, 'กรุณากรอกชื่อเอกสาร')
-    .max(200, 'ชื่อเอกสารต้องไม่เกิน 200 ตัวอักษร'),
-  purpose: z.string().trim().max(1000),
-  content: DocumentContentSchema.superRefine(({ signers }, context) => {
-    signers?.forEach(({ name, role }, index) => {
-      if (name.trim() && !role) {
-        context.addIssue({
-          code: 'custom',
-          path: ['signers', index, 'role'],
-          message: 'กรุณาเลือกหน้าที่ในการลงนาม',
-        });
-      }
-    });
-  }),
-  attachmentFiles: z
-    .array(z.instanceof(File))
-    .max(DOCUMENT_ATTACHMENT_LIMIT, 'แนบได้สูงสุด 5 ไฟล์')
-    .refine(
-      (files) => files.reduce((sum, file) => sum + file.size, 0) <= INCOMING_DOCUMENT_MAX_BYTES,
-      {
-        message: 'ไฟล์แนบรวมกันต้องไม่เกิน 4 MB',
-      }
-    ),
-});
-type Values = z.infer<typeof Schema>;
+const createDocumentEditorSchema = (tooManyAttachments: string, attachmentsTooLarge: string) =>
+  z.object({
+    templateSlug: z.string(),
+    issueNumber: z.boolean(),
+    title: z
+      .string()
+      .trim()
+      .min(1, 'กรุณากรอกชื่อเอกสาร')
+      .max(200, 'ชื่อเอกสารต้องไม่เกิน 200 ตัวอักษร'),
+    purpose: z.string().trim().max(1000),
+    content: DocumentContentSchema.superRefine(({ signers }, context) => {
+      signers?.forEach(({ name, role }, index) => {
+        if (name.trim() && !role) {
+          context.addIssue({
+            code: 'custom',
+            path: ['signers', index, 'role'],
+            message: 'กรุณาเลือกหน้าที่ในการลงนาม',
+          });
+        }
+      });
+    }),
+    attachmentFiles: z
+      .array(z.instanceof(File))
+      .max(DOCUMENT_ATTACHMENT_LIMIT, tooManyAttachments)
+      .refine(
+        (files) => files.reduce((sum, file) => sum + file.size, 0) <= INCOMING_DOCUMENT_MAX_BYTES,
+        {
+          message: attachmentsTooLarge,
+        }
+      ),
+  });
+type Values = z.infer<ReturnType<typeof createDocumentEditorSchema>>;
+type SignerValue = NonNullable<Values['content']['signers']>[number];
 
 const documentDetailsFields = [
   'title',
@@ -127,6 +138,13 @@ const documentDetailsFields = [
   'content.organizationLogoUrl',
 ] as const;
 
+const additionalDetailsFields = [
+  'content.dueDate',
+  'content.requireAcknowledgement',
+  'content.references',
+  'content.remark',
+] as const;
+
 function DocumentSigningWarning() {
   const { control } = useFormContext<Values>();
   const [bodyHtml, signers] = useWatch({
@@ -142,6 +160,43 @@ function DocumentSigningWarning() {
   ) : null;
 }
 
+const documentPersonCardSx = {
+  gridColumn: '1 / -1',
+  minWidth: 0,
+  p: 1,
+  border: 1,
+  borderColor: 'divider',
+  borderRadius: 1,
+} as const;
+
+function DocumentPerson({
+  name,
+  description,
+  avatarUrl,
+}: {
+  name: string;
+  description: string;
+  avatarUrl?: string | null;
+}) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+      <Avatar
+        src={avatarUrl || undefined}
+        alt=""
+        aria-hidden
+        slotProps={{ img: { loading: 'lazy', referrerPolicy: 'no-referrer' } }}
+        sx={{ width: 28, height: 28, '& .MuiAvatar-fallback': { width: 17, height: 17 } }}
+      />
+      <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        <Typography variant="subtitle2">{name}</Typography>
+        <Typography variant="caption" component="div" color="text.secondary">
+          {description}
+        </Typography>
+      </Box>
+    </Box>
+  );
+}
+
 export function DocumentEditorForm({
   heading,
   adminCreate,
@@ -151,6 +206,7 @@ export function DocumentEditorForm({
   initialDocumentType,
   school,
   authorName,
+  authorAvatarUrl,
   onSaved,
   onCancel,
 }: {
@@ -162,9 +218,19 @@ export function DocumentEditorForm({
   initialDocumentType?: string;
   school: SchoolProfile;
   authorName: string;
+  authorAvatarUrl?: string | null;
   onSaved: (id: string) => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation('common');
+  const schema = useMemo(
+    () =>
+      createDocumentEditorSchema(
+        t('documentAttachments.tooMany'),
+        t('documentAttachments.tooLarge')
+      ),
+    [t]
+  );
   const client = useQueryClient();
   const readOnly = Boolean(document && !['draft', 'reserved'].includes(document.status));
   const signers = useQuery({
@@ -210,9 +276,9 @@ export function DocumentEditorForm({
     ...(!document?.content && { pageMargin: 'normal' }),
     recipient,
     authorPosition: document?.content?.authorPosition ?? '',
-    signers:
+    signers: (
       defaults.content.signers ??
-      (defaults.content.authorName
+      (defaults.content.authorName.trim()
         ? [
             {
               personId: defaults.content.authorId,
@@ -221,9 +287,8 @@ export function DocumentEditorForm({
               role: defaults.content.signatureRole ?? '',
             },
           ]
-        : readOnly
-          ? []
-          : [{ name: '', position: '', role: '' }]),
+        : [])
+    ).filter(({ name }) => name.trim()),
     body: document?.content ? defaults.content.body : '',
     bodyHtml: document?.content
       ? documentEditorText(
@@ -251,7 +316,7 @@ export function DocumentEditorForm({
     documentNumber: document?.document_number ?? '',
   };
   const methods = useForm<Values>({
-    resolver: zodResolver(Schema),
+    resolver: zodResolver(schema),
     defaultValues: defaults,
     mode: 'onSubmit',
   });
@@ -265,6 +330,7 @@ export function DocumentEditorForm({
     name: 'content.signers',
   });
   const signerValues = useWatch({ control: methods.control, name: 'content.signers' }) ?? [];
+  const directivePlan = useWatch({ control: methods.control, name: 'content.directivePlan' });
   const availableSigners = signers.data ?? [];
   const documentTitle = useWatch({ control: methods.control, name: 'title' });
   const documentDescription = useWatch({ control: methods.control, name: 'purpose' });
@@ -296,7 +362,31 @@ export function DocumentEditorForm({
   > | null>(null);
   const [pendingTemplate, setPendingTemplate] = useState<string | null>(null);
   const [removeTemplateOpen, setRemoveTemplateOpen] = useState(false);
+  const pendingAttachments = useWatch({ control: methods.control, name: 'attachmentFiles' });
+  const additionalDetails = useWatch({ control: methods.control, name: additionalDetailsFields });
+  const [additionalDetailsSnapshot, setAdditionalDetailsSnapshot] = useState<FieldPathValues<
+    Values,
+    typeof additionalDetailsFields
+  > | null>(null);
+  const [dueDate, acknowledgement, references, remark] =
+    additionalDetailsSnapshot ?? additionalDetails;
+  const additionalDetailsSummary = [
+    { label: 'กำหนดดำเนินการ', value: dueDate?.split('-').reverse().join('/') },
+    { label: 'การรับทราบ', value: acknowledgement ? 'ต้องการให้รับทราบ' : '' },
+    { label: 'หนังสืออ้างถึง', value: references?.trim() },
+    { label: 'หมายเหตุ', value: remark?.trim() },
+  ].filter(({ value }) => value);
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [showSigningWarning, setShowSigningWarning] = useState(false);
+  const [signerMenu, setSignerMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
+  const [signerDialog, setSignerDialog] = useState<{
+    index: number | null;
+    value?: SignerValue;
+  } | null>(null);
+  function editSigner(index: number) {
+    const value = methods.getValues('content.signers')?.[index];
+    if (value) setSignerDialog({ index, value });
+  }
   const currentTemplate = getSchoolDocumentTemplate(slug);
 
   function confirmTemplateRemoval() {
@@ -387,6 +477,20 @@ export function DocumentEditorForm({
     setPreview((current) => (current && current.title !== title ? { ...current, title } : current));
   }
 
+  function openAdditionalDetails() {
+    setAdditionalDetailsSnapshot(methods.getValues(additionalDetailsFields));
+  }
+
+  function cancelAdditionalDetails() {
+    if (!additionalDetailsSnapshot) return;
+    additionalDetailsFields.forEach((name, index) => {
+      const value = additionalDetailsSnapshot[index];
+      if (methods.getValues(name) !== value) methods.setValue(name, value, { shouldDirty: true });
+    });
+    methods.clearErrors(additionalDetailsFields);
+    setAdditionalDetailsSnapshot(null);
+  }
+
   function onInvalid(errors: FieldErrors<Values>) {
     const content = errors.content;
     if (
@@ -403,7 +507,25 @@ export function DocumentEditorForm({
       content?.confidentialityLevel
     ) {
       openDetails();
+      return;
     }
+    if (
+      adminCreate &&
+      !readOnly &&
+      (content?.dueDate ||
+        content?.requireAcknowledgement ||
+        content?.references ||
+        content?.remark)
+    ) {
+      openAdditionalDetails();
+      return;
+    }
+    if (adminCreate && errors.attachmentFiles) {
+      setAttachmentsOpen(true);
+      return;
+    }
+    const invalidSigner = signerRows.findIndex((_, index) => content?.signers?.[index]);
+    if (!readOnly && invalidSigner >= 0) editSigner(invalidSigner);
   }
 
   const previewPdf = methods.handleSubmit(
@@ -411,7 +533,7 @@ export function DocumentEditorForm({
     (errors) => {
       const values = methods.getValues();
       if (errors.title && !values.title.trim()) {
-        const result = Schema.safeParse({ ...values, title: 'เอกสาร' });
+        const result = schema.safeParse({ ...values, title: 'เอกสาร' });
         if (result.success) {
           setPreview(result.data);
           return;
@@ -455,6 +577,584 @@ export function DocumentEditorForm({
       onSaved(saved.id);
     },
   });
+  const documentActions = (
+    <>
+      {!readOnly && (
+        <Button type="submit" variant="contained" color="primary" loading={mutation.isPending}>
+          {document?.status === 'reserved' ? 'บันทึกเนื้อหาโดยใช้เลขที่จอง' : 'บันทึกฉบับร่าง'}
+        </Button>
+      )}
+    </>
+  );
+
+  const templateAction = currentTemplate ? (
+    <Chip
+      label={currentTemplate.name}
+      variant="soft"
+      color="primary"
+      disabled={mutation.isPending}
+      aria-haspopup={readOnly ? undefined : 'dialog'}
+      onClick={readOnly ? undefined : () => setPendingTemplate(slug)}
+      onDelete={readOnly ? undefined : confirmTemplateRemoval}
+      sx={{ alignSelf: 'center', maxWidth: '100%' }}
+    />
+  ) : (
+    <Button
+      type="button"
+      variant="outlined"
+      aria-haspopup="dialog"
+      onClick={() => setPendingTemplate(slug)}
+      disabled={readOnly || mutation.isPending}
+      endIcon={<RemixIcon icon="eva:chevron-down-fill" />}
+    >
+      เลือกแม่แบบ
+    </Button>
+  );
+  const previewActions = (
+    <>
+      <Button type="button" variant="outlined" onClick={previewPdf}>
+        {preview ? 'อัปเดตพรีวิวเอกสาร' : 'พรีวิวเอกสาร'}
+      </Button>
+      {preview && (
+        <Button type="button" color="inherit" onClick={() => setPreview(null)}>
+          ปิดพรีวิว
+        </Button>
+      )}
+    </>
+  );
+
+  const dueDateField = (
+    <Field.DatePicker
+      name="content.dueDate"
+      label="กำหนดดำเนินการ"
+      format="DD/MM/YYYY"
+      disabled={readOnly || mutation.isPending}
+      onChange={(value) =>
+        methods.setValue('content.dueDate', value ? value.format('YYYY-MM-DD') : '', {
+          shouldDirty: true,
+          shouldValidate: true,
+        })
+      }
+      slotProps={{ textField: { fullWidth: true } }}
+    />
+  );
+
+  const acknowledgementField = (
+    <Field.Switch
+      name="content.requireAcknowledgement"
+      label="ต้องการให้รับทราบ"
+      labelPlacement="start"
+      disabled={readOnly || mutation.isPending}
+      sx={{ flex: 1, justifyContent: 'space-between', gap: 1 }}
+      slotProps={{
+        wrapper: {
+          sx: {
+            display: 'flex',
+            minHeight: 56,
+            px: adminCreate ? 0 : 1.5,
+            ...(!adminCreate && { border: 1, borderColor: 'divider', borderRadius: 1 }),
+          },
+        },
+      }}
+    />
+  );
+
+  const savedAttachments = document?.content?.attachmentFiles ?? [];
+  const attachmentUrl = (fileId: string) =>
+    `/api/documents/${encodeURIComponent(document?.id ?? '')}?attachment=${encodeURIComponent(fileId)}`;
+
+  function removePendingAttachment(file: File | string) {
+    methods.setValue(
+      'attachmentFiles',
+      methods.getValues('attachmentFiles').filter((item) => item !== file),
+      { shouldDirty: true, shouldValidate: true }
+    );
+  }
+
+  const documentCards = (
+    <>
+      <Card
+        component="fieldset"
+        aria-labelledby="document-additional-details-title"
+        disabled={readOnly || mutation.isPending}
+        variant="outlined"
+        sx={{ m: 0, p: 0, minWidth: 0 }}
+      >
+        {adminCreate ? (
+          <Box
+            sx={{
+              p: 2,
+              display: 'grid',
+              gap: 2.5,
+              gridTemplateColumns: 'minmax(0, 1fr)',
+            }}
+          >
+            <Box
+              sx={{
+                gridColumn: '1 / -1',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 1,
+              }}
+            >
+              <Typography id="document-additional-details-title" component="h2" variant="h6">
+                รายละเอียดอื่น ๆ
+              </Typography>
+              {!readOnly && (
+                <Button
+                  type="button"
+                  size="small"
+                  startIcon={
+                    additionalDetailsSummary.length ? (
+                      <RiPencilLine size={16} />
+                    ) : (
+                      <RiAddLine size={16} />
+                    )
+                  }
+                  aria-haspopup="dialog"
+                  disabled={mutation.isPending}
+                  onClick={openAdditionalDetails}
+                >
+                  {additionalDetailsSummary.length ? 'แก้ไข' : 'เพิ่ม'}
+                </Button>
+              )}
+            </Box>
+            {additionalDetailsSummary.length > 0 && (
+              <Box component="dl" sx={{ gridColumn: '1 / -1', m: 0, display: 'grid', gap: 1 }}>
+                {additionalDetailsSummary.map(({ label, value }) => (
+                  <Box key={label}>
+                    <Typography component="dt" variant="caption" color="text.secondary">
+                      {label}
+                    </Typography>
+                    <Typography
+                      component="dd"
+                      variant="body2"
+                      sx={{ m: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+                    >
+                      {value}
+                    </Typography>
+                  </Box>
+                ))}
+              </Box>
+            )}
+
+            <Box
+              component="section"
+              aria-labelledby="document-attachments-label"
+              sx={{
+                gridColumn: '1 / -1',
+                minWidth: 0,
+                pt: 1.5,
+                borderTop: 1,
+                borderColor: 'divider',
+              }}
+            >
+              <Box
+                sx={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 1,
+                }}
+              >
+                <Typography id="document-attachments-label" component="h3" variant="subtitle2">
+                  {t('documentAttachments.heading')}
+                </Typography>
+                <Button
+                  type="button"
+                  variant="text"
+                  size="small"
+                  startIcon={<RiAddLine size={16} />}
+                  aria-label={t('documentAttachments.add')}
+                  aria-haspopup="dialog"
+                  disabled={readOnly || mutation.isPending}
+                  onClick={() => setAttachmentsOpen(true)}
+                >
+                  เพิ่ม
+                </Button>
+              </Box>
+              {savedAttachments.length + pendingAttachments.length ? (
+                <Box
+                  component="ul"
+                  sx={{ m: 0, mt: 1, p: 0, display: 'grid', gap: 0.75, listStyle: 'none' }}
+                >
+                  {savedAttachments.map((file) => (
+                    <Box key={file.id} component="li">
+                      <ListItemButton
+                        component="a"
+                        href={attachmentUrl(file.id)}
+                        sx={{ gap: 1, borderRadius: 1, bgcolor: 'background.neutral' }}
+                      >
+                        <RiFileTextLine size={18} aria-hidden />
+                        <Typography variant="body2" sx={{ flex: 1, overflowWrap: 'anywhere' }}>
+                          {file.name}
+                        </Typography>
+                        <RiDownloadLine size={18} aria-hidden />
+                      </ListItemButton>
+                    </Box>
+                  ))}
+                  {pendingAttachments.map((file, index) => (
+                    <Box
+                      key={`${file.name}-${index}`}
+                      component="li"
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 1,
+                        pl: 1,
+                        pr: 0.5,
+                        py: 0.5,
+                        borderRadius: 1,
+                        bgcolor: 'background.neutral',
+                      }}
+                    >
+                      <RiFileTextLine size={18} aria-hidden />
+                      <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                        <Typography variant="body2">{file.name}</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {fData(file.size)} · {t('documentAttachments.pending')}
+                        </Typography>
+                      </Box>
+                      <IconButton
+                        type="button"
+                        size="small"
+                        aria-label={t('documentAttachments.remove', { name: file.name })}
+                        disabled={readOnly || mutation.isPending}
+                        onClick={() => removePendingAttachment(file)}
+                      >
+                        <RiCloseLine size={18} />
+                      </IconButton>
+                    </Box>
+                  ))}
+                </Box>
+              ) : (
+                <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
+                  {t('documentAttachments.empty')}
+                </Typography>
+              )}
+            </Box>
+          </Box>
+        ) : (
+          <>
+            <Box
+              sx={{
+                px: { xs: 2, sm: 3 },
+                py: 1.75,
+                display: 'flex',
+                gap: 1.25,
+                alignItems: 'center',
+                borderBottom: 1,
+                borderColor: 'divider',
+                bgcolor: 'background.neutral',
+              }}
+            >
+              <RemixIcon icon="solar:clipboard-text-linear" width={20} />
+              <Typography id="document-additional-details-title" component="h2" variant="h6">
+                รายละเอียดเพิ่มเติม
+              </Typography>
+            </Box>
+            <Box
+              sx={{
+                p: { xs: 2, sm: 3 },
+                display: 'grid',
+                gap: 2,
+                gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' },
+              }}
+            >
+              <Typography component="h2" variant="h6" sx={{ gridColumn: '1 / -1' }}>
+                รายละเอียดอื่น ๆ
+              </Typography>
+              <Field.Text
+                name="purpose"
+                label="รายละเอียดเอกสาร"
+                multiline
+                minRows={2}
+                sx={{ gridColumn: '1 / -1' }}
+              />
+              <Field.Text name="content.references" label="หนังสืออ้างถึง" multiline minRows={2} />
+              <Field.Text
+                name="content.attachments"
+                label="รายการเอกสารแนบ"
+                multiline
+                minRows={2}
+              />
+              {savedAttachments.map((file) => (
+                <Button
+                  key={file.id}
+                  href={attachmentUrl(file.id)}
+                  sx={{ gridColumn: '1 / -1', justifySelf: 'start' }}
+                >
+                  {file.name}
+                </Button>
+              ))}
+              {dueDateField}
+              {acknowledgementField}
+              <Field.Text
+                name="content.remark"
+                label="หมายเหตุ"
+                multiline
+                minRows={2}
+                sx={{ gridColumn: '1 / -1' }}
+              />
+            </Box>
+          </>
+        )}
+      </Card>
+      <Card
+        component="fieldset"
+        disabled={readOnly || mutation.isPending}
+        variant="outlined"
+        sx={{
+          m: 0,
+          p: adminCreate ? 2 : 3,
+          minWidth: 0,
+          display: 'grid',
+          gap: 2,
+          gridTemplateColumns: {
+            xs: 'minmax(0, 1fr)',
+            sm: adminCreate ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))',
+          },
+        }}
+      >
+        <Typography component="h2" variant="h6" sx={{ gridColumn: '1 / -1' }}>
+          การลงนาม
+        </Typography>
+        <Box sx={documentPersonCardSx}>
+          <DocumentPerson
+            name={authorName || '—'}
+            description="ผู้จัดทำหนังสือ"
+            avatarUrl={authorAvatarUrl}
+          />
+        </Box>
+        <Box
+          sx={{
+            gridColumn: '1 / -1',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+          }}
+        >
+          <Typography component="h3" variant="subtitle2">
+            ผู้ลงนาม
+          </Typography>
+          {!readOnly && (
+            <Button
+              type="button"
+              size="small"
+              startIcon={<RiAddLine size={18} />}
+              disabled={mutation.isPending || signerRows.length >= MAX_DOCUMENT_SIGNERS}
+              aria-haspopup="dialog"
+              onClick={() => setSignerDialog({ index: null })}
+            >
+              เพิ่ม
+            </Button>
+          )}
+        </Box>
+        {showSigningWarning && <DocumentSigningWarning />}
+        {signerRows.map((row, index) => {
+          const current = signerValues[index] ?? row;
+          const avatarUrl = availableSigners.find(({ id }) => id === current.personId)?.avatarUrl;
+          const signatureRole = current.role;
+          const roleName = signatureRoles.data?.find(({ code }) => code === signatureRole)?.name;
+          return (
+            <Box
+              key={row.id}
+              role="group"
+              aria-label={`ผู้ลงนามคนที่ ${index + 1}`}
+              sx={{
+                ...documentPersonCardSx,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: 1,
+              }}
+            >
+              <DocumentPerson
+                name={current.name || 'ยังไม่ได้ระบุชื่อผู้ลงนาม'}
+                description={[current.position, roleName || signatureRole || 'ยังไม่ได้ระบุหน้าที่']
+                  .filter(Boolean)
+                  .join(' · ')}
+                avatarUrl={avatarUrl}
+              />
+              {!readOnly && (
+                <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+                  <IconButton
+                    id={`document-signer-menu-button-${row.id}`}
+                    type="button"
+                    size="small"
+                    aria-label={`เมนูผู้ลงนามคนที่ ${index + 1}`}
+                    aria-haspopup="menu"
+                    aria-expanded={signerMenu?.id === row.id}
+                    aria-controls={
+                      signerMenu?.id === row.id ? `document-signer-menu-${row.id}` : undefined
+                    }
+                    disabled={mutation.isPending}
+                    onClick={(event) => setSignerMenu({ id: row.id, anchor: event.currentTarget })}
+                  >
+                    <RiMore2Line size={18} />
+                  </IconButton>
+                  <Menu
+                    anchorEl={signerMenu?.id === row.id ? signerMenu.anchor : null}
+                    open={signerMenu?.id === row.id}
+                    onClose={() => setSignerMenu(null)}
+                    anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                    transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                    slotProps={{
+                      list: {
+                        id: `document-signer-menu-${row.id}`,
+                        'aria-labelledby': `document-signer-menu-button-${row.id}`,
+                      },
+                    }}
+                  >
+                    <MenuItem
+                      onClick={() => {
+                        setSignerMenu(null);
+                        editSigner(index);
+                      }}
+                    >
+                      <ListItemIcon>
+                        <RiPencilLine size={18} />
+                      </ListItemIcon>
+                      แก้ไขผู้ลงนาม
+                    </MenuItem>
+                    <MenuItem
+                      disabled={
+                        !bodyEditor ||
+                        mutation.isPending ||
+                        !current.personId ||
+                        !current.name.trim() ||
+                        !signatureRole
+                      }
+                      onClick={() => {
+                        setSignerMenu(null);
+                        if (!bodyEditor || bodyEditor.isDestroyed) return;
+                        const block = documentSignatureSlotHtml(current, crypto.randomUUID());
+                        if (!block) return;
+                        const { $to } = bodyEditor.state.selection;
+                        const position = $to.depth ? $to.after(1) : $to.pos;
+                        bodyEditor.commands.insertContentAt(position, block, {
+                          updateSelection: true,
+                        });
+                      }}
+                    >
+                      <ListItemIcon>
+                        <RiAddLine size={18} />
+                      </ListItemIcon>
+                      แทรกบล็อกลงนาม
+                    </MenuItem>
+                    {signerRows.length > 1 && (
+                      <MenuItem
+                        disabled={mutation.isPending || index === 0}
+                        onClick={() => {
+                          setSignerMenu(null);
+                          moveSigner(index, index - 1);
+                        }}
+                      >
+                        <ListItemIcon>
+                          <RiArrowUpLine size={18} />
+                        </ListItemIcon>
+                        เลื่อนขึ้น
+                      </MenuItem>
+                    )}
+                    {signerRows.length > 1 && (
+                      <MenuItem
+                        disabled={mutation.isPending || index === signerRows.length - 1}
+                        onClick={() => {
+                          setSignerMenu(null);
+                          moveSigner(index, index + 1);
+                        }}
+                      >
+                        <ListItemIcon>
+                          <RiArrowDownLine size={18} />
+                        </ListItemIcon>
+                        เลื่อนลง
+                      </MenuItem>
+                    )}
+                    <MenuItem
+                      sx={{ color: 'error.main' }}
+                      onClick={() => {
+                        setSignerMenu(null);
+                        removeSigner(index);
+                      }}
+                    >
+                      <ListItemIcon sx={{ color: 'inherit' }}>
+                        <RemixIcon icon="solar:trash-bin-trash-linear" width={18} />
+                      </ListItemIcon>
+                      ลบผู้ลงนาม
+                    </MenuItem>
+                  </Menu>
+                </Box>
+              )}
+            </Box>
+          );
+        })}
+        {memo && (
+          <>
+            <Typography component="h3" variant="subtitle2" sx={{ gridColumn: '1 / -1' }}>
+              ผู้พิจารณา
+            </Typography>
+            <Field.Text
+              name="content.reviewText"
+              label="ความเห็น / ข้อสั่งการ"
+              multiline
+              minRows={3}
+              sx={{ gridColumn: '1 / -1' }}
+            />
+            <Field.Text name="content.approverName" label="ชื่อผู้พิจารณา (ถ้ามี)" />
+            <Field.Text name="content.approverPosition" label="ตำแหน่งผู้พิจารณา" />
+            {!readOnly && (
+              <Button
+                type="button"
+                size="small"
+                variant="outlined"
+                sx={{ gridColumn: '1 / -1', justifySelf: 'start' }}
+                disabled={!bodyEditor || mutation.isPending}
+                onClick={() => {
+                  if (!bodyEditor || bodyEditor.isDestroyed) return;
+                  bodyEditor.commands.insertContentAt(
+                    bodyEditor.state.doc.content.size,
+                    documentSignatureHtml({ ...methods.getValues('content'), signers: [] }, true)
+                  );
+                }}
+              >
+                แทรกส่วนผู้พิจารณาท้ายหนังสือ
+              </Button>
+            )}
+          </>
+        )}
+      </Card>
+      {!readOnly && (
+        <DocumentDirectiveCard
+          schoolId={school.id}
+          compact={adminCreate}
+          disabled={!bodyEditor || mutation.isPending}
+          steps={getDocumentDirectiveSteps(directivePlan)}
+          onChange={(steps) =>
+            methods.setValue('content.directivePlan', { steps }, { shouldDirty: true })
+          }
+          onInsert={(name, assignee) => {
+            if (!bodyEditor || bodyEditor.isDestroyed) return;
+            const { $to } = bodyEditor.state.selection;
+            const position = $to.depth ? $to.after(1) : $to.pos;
+            bodyEditor.commands.insertContentAt(position, {
+              type: 'paragraph',
+              attrs: { directiveBlock: crypto.randomUUID(), textAlign: 'center' },
+              content: [
+                { type: 'text', text: name },
+                { type: 'hardBreak' },
+                { type: 'text', text: `ผู้รับผิดชอบ ${assignee}` },
+              ],
+            });
+          }}
+        />
+      )}
+    </>
+  );
+
   return (
     <Form
       methods={methods}
@@ -508,42 +1208,14 @@ export function DocumentEditorForm({
               gap: 1,
             }}
           >
-            {currentTemplate ? (
-              <Chip
-                label={currentTemplate.name}
-                variant="soft"
-                color="primary"
-                disabled={mutation.isPending}
-                aria-haspopup={readOnly ? undefined : 'dialog'}
-                onClick={readOnly ? undefined : () => setPendingTemplate(slug)}
-                onDelete={readOnly ? undefined : confirmTemplateRemoval}
-                sx={{ alignSelf: 'center', maxWidth: '100%' }}
-              />
-            ) : (
-              <Button
-                type="button"
-                variant="outlined"
-                aria-haspopup="dialog"
-                onClick={() => setPendingTemplate(slug)}
-                disabled={readOnly || mutation.isPending}
-                endIcon={<RemixIcon icon="eva:chevron-down-fill" />}
-              >
-                เลือกแม่แบบ
-              </Button>
-            )}
+            {templateAction}
             {readOnly && (
               <Button type="button" variant="outlined" aria-haspopup="dialog" onClick={openDetails}>
                 ดูข้อมูลเอกสาร
               </Button>
             )}
-            <Button type="button" variant="outlined" onClick={previewPdf}>
-              {preview ? 'อัปเดตพรีวิวเอกสาร' : 'พรีวิวเอกสาร'}
-            </Button>
-            {preview && (
-              <Button type="button" color="inherit" onClick={() => setPreview(null)}>
-                ปิดพรีวิว
-              </Button>
-            )}
+            {previewActions}
+            {adminCreate && documentActions}
           </Box>
         </Box>
 
@@ -570,12 +1242,30 @@ export function DocumentEditorForm({
               />
             </Box>
           )}
-          <Box sx={{ minWidth: 0, display: 'grid', gap: 3 }}>
+          <Box
+            sx={{
+              minWidth: 0,
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1fr)',
+              gap: 3,
+              alignItems: 'start',
+            }}
+          >
             <Card
               component="fieldset"
               disabled={readOnly || mutation.isPending}
               variant="outlined"
-              sx={{ m: 0, minWidth: 0, display: 'grid' }}
+              sx={{
+                m: 0,
+                minWidth: 0,
+                display: 'grid',
+                ...(adminCreate && {
+                  p: 0,
+                  border: 1,
+                  borderColor: 'divider',
+                  overflow: 'clip',
+                }),
+              }}
             >
               <RHFEditor
                 key={bodyEditorVersion}
@@ -588,6 +1278,10 @@ export function DocumentEditorForm({
                 changeDelay={0}
                 fullItem
                 documentFormat
+                slotProps={
+                  adminCreate ? { wrapper: { sx: { borderRadius: 'inherit' } } } : undefined
+                }
+                documentSidebar={adminCreate ? documentCards : undefined}
                 documentSignatures={document?.content?.electronicSignatures}
                 documentPage={{
                   landscape: pageOrientation
@@ -630,6 +1324,10 @@ export function DocumentEditorForm({
                 editorProps={{ attributes: { 'aria-label': 'เนื้อหาเอกสาร' } }}
                 sx={{
                   ...(adminCreate && {
+                    [`&:not(.${editorClasses.state.fullscreen})`]: {
+                      border: 0,
+                      borderRadius: 'inherit',
+                    },
                     [`& .${editorClasses.toolbar.root}`]: {
                       width: '100%',
                       minWidth: 0,
@@ -670,493 +1368,119 @@ export function DocumentEditorForm({
                   </Box>
                 ))}
             </Card>
-            <Card
-              component="fieldset"
-              aria-label={adminCreate ? 'รายละเอียดเพิ่มเติม' : undefined}
-              aria-labelledby={adminCreate ? undefined : 'document-additional-details-title'}
-              disabled={readOnly || mutation.isPending}
-              variant="outlined"
-              sx={{
-                m: 0,
-                p: 0,
-                minWidth: 0,
-                containerType: adminCreate ? 'inline-size' : undefined,
-              }}
-            >
-              {!adminCreate && (
-                <Box
-                  sx={{
-                    px: { xs: 2, sm: 3 },
-                    py: 1.75,
-                    display: 'flex',
-                    gap: 1.25,
-                    alignItems: 'center',
-                    borderBottom: 1,
-                    borderColor: 'divider',
-                    bgcolor: 'background.neutral',
-                  }}
-                >
-                  <RemixIcon icon="solar:clipboard-text-linear" width={20} />
-                  <Typography id="document-additional-details-title" component="h2" variant="h6">
-                    รายละเอียดเพิ่มเติม
-                  </Typography>
-                </Box>
-              )}
-              <Box
-                sx={{
-                  p: adminCreate ? { xs: 1.5, sm: 2 } : { xs: 2, sm: 3 },
-                  display: 'grid',
-                  gap: adminCreate ? 1.5 : 2,
-                  gridTemplateColumns: {
-                    xs: 'minmax(0, 1fr)',
-                    sm: adminCreate ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))',
-                  },
-                  ...(adminCreate && {
-                    alignItems: 'start',
-                    '@container (min-width: 720px)': {
-                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                    },
-                  }),
-                }}
-              >
-                <Typography component="h2" variant="h6" sx={{ gridColumn: '1 / -1' }}>
-                  รายละเอียดอื่นๆ
-                </Typography>
-
-                {!adminCreate && (
-                  <Field.Text
-                    name="purpose"
-                    label="รายละเอียดเอกสาร"
-                    multiline
-                    minRows={2}
-                    sx={{ gridColumn: '1 / -1' }}
-                  />
-                )}
-                <Field.Text
-                  name="content.references"
-                  label="หนังสืออ้างถึง"
-                  multiline
-                  minRows={adminCreate ? 1 : 2}
-                />
-                {!adminCreate && (
-                  <Field.Text
-                    name="content.attachments"
-                    label="รายการเอกสารแนบ"
-                    multiline
-                    minRows={2}
-                  />
-                )}
-                {document &&
-                  document.content?.attachmentFiles?.map((file) => (
-                    <Button
-                      key={file.id}
-                      href={`/api/documents/${encodeURIComponent(document.id)}?attachment=${file.id}`}
-                      sx={{ gridColumn: '1 / -1', justifySelf: 'start' }}
-                    >
-                      {file.name}
-                    </Button>
-                  ))}
-                <Field.DatePicker
-                  name="content.dueDate"
-                  label="กำหนดดำเนินการ"
-                  format="DD/MM/YYYY"
-                  disabled={readOnly || mutation.isPending}
-                  onChange={(value) =>
-                    methods.setValue('content.dueDate', value ? value.format('YYYY-MM-DD') : '', {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    })
-                  }
-                  slotProps={{ textField: { fullWidth: true } }}
-                />
-                <Field.Switch
-                  name="content.requireAcknowledgement"
-                  label="ต้องการให้รับทราบ"
-                  labelPlacement="start"
-                  disabled={readOnly || mutation.isPending}
-                  sx={{ flex: 1, justifyContent: 'space-between', gap: 1 }}
-                  slotProps={{
-                    wrapper: {
-                      sx: {
-                        display: 'flex',
-                        minHeight: 56,
-                        px: 1.5,
-                        border: 1,
-                        borderColor: 'divider',
-                        borderRadius: 1,
-                      },
-                    },
-                  }}
-                />
-                <Field.Text
-                  name="content.remark"
-                  label="หมายเหตุ"
-                  multiline
-                  minRows={adminCreate ? 1 : 2}
-                  sx={adminCreate ? undefined : { gridColumn: '1 / -1' }}
-                />
-                {adminCreate && (
-                  <Box sx={{ gridColumn: '1 / -1', minWidth: 0 }}>
-                    <Typography
-                      id="document-attachments-label"
-                      variant="subtitle2"
-                      sx={{ mb: 0.5 }}
-                    >
-                      รายการเอกสารแนบ
-                    </Typography>
-                    <Field.Upload
-                      name="attachmentFiles"
-                      multiple
-                      accept={DOCUMENT_ATTACHMENT_TYPES}
-                      maxSize={INCOMING_DOCUMENT_MAX_BYTES}
-                      maxFiles={DOCUMENT_ATTACHMENT_LIMIT}
-                      disabled={mutation.isPending}
-                      aria-labelledby="document-attachments-label"
-                      helperText="PDF, JPG หรือ PNG สูงสุด 5 ไฟล์ รวมไม่เกิน 4 MB"
-                      sx={{
-                        minHeight: 96,
-                        p: 1.5,
-                        [`& .${uploadClasses.placeholder.root}`]: {
-                          flexDirection: 'row',
-                          gap: 1,
-                          '& > svg': { width: 72, maxWidth: '26%' },
-                        },
-                        [`& .${uploadClasses.placeholder.content}`]: {
-                          gap: 0.25,
-                          textAlign: 'start',
-                        },
-                        [`& .${uploadClasses.placeholder.title}`]: { typography: 'subtitle2' },
-                        [`& .${uploadClasses.placeholder.description}`]: { typography: 'caption' },
-                      }}
-                      onRemove={(file) =>
-                        methods.setValue(
-                          'attachmentFiles',
-                          methods.getValues('attachmentFiles').filter((item) => item !== file),
-                          { shouldDirty: true, shouldValidate: true }
-                        )
-                      }
-                    />
-                  </Box>
-                )}
-              </Box>
-            </Card>
-            <Card
-              component="fieldset"
-              disabled={readOnly || mutation.isPending}
-              variant="outlined"
-              sx={{
-                m: 0,
-                p: 3,
-                minWidth: 0,
-                containerType: 'inline-size',
-                display: 'grid',
-                gap: 2,
-                gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' },
-              }}
-            >
-              <Typography component="h2" variant="h6" sx={{ gridColumn: '1 / -1' }}>
-                การลงนาม
-              </Typography>
-              <Box component="dl" sx={{ gridColumn: '1 / -1', m: 0, display: 'grid', gap: 0.5 }}>
-                <Typography component="dt" variant="subtitle2">
-                  ผู้จัดทำหนังสือ
-                </Typography>
-                <Typography
-                  component="dd"
-                  variant="body2"
-                  color="text.secondary"
-                  sx={{ m: 0, overflowWrap: 'anywhere' }}
-                >
-                  {authorName || '—'}
-                </Typography>
-              </Box>
-              <Box
-                sx={{
-                  gridColumn: '1 / -1',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 1,
-                }}
-              >
-                <Typography component="h3" variant="subtitle2">
-                  ผู้ลงนาม
-                </Typography>
-                {!readOnly && (
-                  <Button
-                    type="button"
-                    size="small"
-                    startIcon={<RiAddLine size={18} />}
-                    disabled={mutation.isPending || signerRows.length >= MAX_DOCUMENT_SIGNERS}
-                    onClick={() =>
-                      appendSigner({ name: '', position: '', role: '' }, { shouldFocus: false })
-                    }
-                  >
-                    เพิ่มผู้ลงนาม
-                  </Button>
-                )}
-              </Box>
-              {showSigningWarning && <DocumentSigningWarning />}
-              {!signerRows.length && (
-                <Typography variant="body2" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>
-                  ยังไม่มีผู้ลงนาม
-                </Typography>
-              )}
-              {signerRows.map((row, index) => {
-                const current = signerValues[index] ?? row;
-                const selectedSigner = availableSigners.find(
-                  (person) =>
-                    person.id === current.personId &&
-                    person.name === current.name &&
-                    person.position === current.position
-                );
-                const savedSigner =
-                  !selectedSigner && current.name
-                    ? { id: '', name: current.name, position: current.position }
-                    : null;
-                const signatureRole = current.role;
-                return (
-                  <Box
-                    key={row.id}
-                    role="group"
-                    aria-label={`ผู้ลงนามคนที่ ${index + 1}`}
-                    sx={{
-                      gridColumn: '1 / -1',
-                      display: 'grid',
-                      alignItems: 'start',
-                      gap: 1.5,
-                      minWidth: 0,
-                      gridTemplateColumns: 'minmax(0, 1fr)',
-                      '@container (min-width: 680px)': {
-                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr)) auto',
-                      },
-                    }}
-                  >
-                    <Autocomplete
-                      options={savedSigner ? [savedSigner, ...availableSigners] : availableSigners}
-                      value={selectedSigner ?? savedSigner}
-                      getOptionKey={(person) => person.id}
-                      getOptionLabel={(person) => person.name}
-                      renderOption={({ key, ...props }, person) => (
-                        <Box component="li" key={key} {...props}>
-                          <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                            <Typography variant="body2">{person.name}</Typography>
-                            {person.position && (
-                              <Typography variant="caption" color="text.secondary">
-                                {person.position}
-                              </Typography>
-                            )}
-                          </Box>
-                        </Box>
-                      )}
-                      isOptionEqualToValue={(option, value) => option.id === value.id}
-                      getOptionDisabled={(person) => person === savedSigner}
-                      disabled={readOnly || mutation.isPending}
-                      loading={signers.isFetching}
-                      loadingText="กำลังโหลดรายชื่อบุคลากร…"
-                      noOptionsText="ไม่พบรายชื่อบุคลากร"
-                      onChange={(_, person) => {
-                        methods.setValue(
-                          `content.signers.${index}.personId`,
-                          person?.id || undefined,
-                          {
-                            shouldDirty: true,
-                          }
-                        );
-                        methods.setValue(
-                          `content.signers.${index}.position`,
-                          person?.position ?? '',
-                          {
-                            shouldDirty: true,
-                          }
-                        );
-                        methods.setValue(`content.signers.${index}.name`, person?.name ?? '', {
-                          shouldDirty: true,
-                          shouldValidate: true,
-                        });
-                      }}
-                      renderInput={(params) => (
-                        <TextField
-                          {...params}
-                          label="ชื่อผู้ลงนาม"
-                          slotProps={{
-                            htmlInput: {
-                              ...params.inputProps,
-                              'aria-label': `ชื่อผู้ลงนามคนที่ ${index + 1}`,
-                            },
-                          }}
-                          error={
-                            Boolean(methods.formState.errors.content?.signers?.[index]?.name) ||
-                            signers.isError
-                          }
-                          helperText={
-                            methods.formState.errors.content?.signers?.[index]?.name?.message ??
-                            undefined
-                          }
-                        />
-                      )}
-                    />
-                    <Field.Select
-                      name={`content.signers.${index}.role`}
-                      label="หน้าที่ในการลงนาม"
-                      required={Boolean(current.name.trim())}
-                      disabled={
-                        !current.name ||
-                        readOnly ||
-                        mutation.isPending ||
-                        signatureRoles.isPending ||
-                        signatureRoles.isError
-                      }
-                      helperText={
-                        signatureRoles.isError ? 'โหลดหน้าที่ในการลงนามไม่สำเร็จ' : undefined
-                      }
-                    >
-                      <MenuItem value="" disabled>
-                        เลือกหน้าที่ในการลงนาม
-                      </MenuItem>
-                      {signatureRole &&
-                        !signatureRoles.data?.some(({ code }) => code === signatureRole) && (
-                          <MenuItem value={signatureRole} disabled>
-                            {signatureRole}
-                          </MenuItem>
-                        )}
-                      {signatureRoles.data?.map(({ code, name }) => (
-                        <MenuItem key={code} value={code}>
-                          {name}
-                        </MenuItem>
-                      ))}
-                    </Field.Select>
-                    {!readOnly && (
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'stretch',
-                          gap: 0.5,
-                          minHeight: 56,
-                          flexWrap: 'wrap',
-                          '@container (min-width: 680px)': { flexWrap: 'nowrap' },
-                        }}
-                      >
-                        <Button
-                          type="button"
-                          size="large"
-                          variant="outlined"
-                          sx={{ whiteSpace: 'nowrap', minHeight: 56, flexGrow: 1 }}
-                          disabled={
-                            !bodyEditor ||
-                            mutation.isPending ||
-                            !current.personId ||
-                            !current.name.trim() ||
-                            !signatureRole
-                          }
-                          onClick={() => {
-                            if (!bodyEditor || bodyEditor.isDestroyed) return;
-                            const block = documentSignatureSlotHtml(current, crypto.randomUUID());
-                            if (!block) return;
-                            const { $to } = bodyEditor.state.selection;
-                            const position = $to.depth ? $to.after(1) : $to.pos;
-                            bodyEditor.commands.insertContentAt(position, block, {
-                              updateSelection: true,
-                            });
-                          }}
-                        >
-                          แทรกบล็อกลงนาม
-                        </Button>
-                        {signerRows.length > 1 && (
-                          <Box
-                            sx={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              minHeight: 56,
-                              '& > .MuiIconButton-root': { width: 40, height: 40 },
-                            }}
-                          >
-                            <IconButton
-                              type="button"
-                              aria-label={`เลื่อนผู้ลงนามคนที่ ${index + 1} ขึ้น`}
-                              disabled={mutation.isPending || index === 0}
-                              onClick={() => moveSigner(index, index - 1)}
-                            >
-                              <RiArrowUpLine size={18} />
-                            </IconButton>
-                            <IconButton
-                              type="button"
-                              aria-label={`เลื่อนผู้ลงนามคนที่ ${index + 1} ลง`}
-                              disabled={mutation.isPending || index === signerRows.length - 1}
-                              onClick={() => moveSigner(index, index + 1)}
-                            >
-                              <RiArrowDownLine size={18} />
-                            </IconButton>
-                          </Box>
-                        )}
-                        <IconButton
-                          type="button"
-                          aria-label={`ลบผู้ลงนามคนที่ ${index + 1}`}
-                          disabled={mutation.isPending}
-                          onClick={() => removeSigner(index)}
-                          sx={{ width: 56, minHeight: 56, flexShrink: 0 }}
-                        >
-                          <RemixIcon icon="solar:trash-bin-trash-linear" />
-                        </IconButton>
-                      </Box>
-                    )}
-                  </Box>
-                );
-              })}
-              {memo && (
-                <>
-                  <Typography component="h3" variant="subtitle2" sx={{ gridColumn: '1 / -1' }}>
-                    ผู้พิจารณา
-                  </Typography>
-                  <Field.Text
-                    name="content.reviewText"
-                    label="ความเห็น / ข้อสั่งการ"
-                    multiline
-                    minRows={3}
-                    sx={{ gridColumn: '1 / -1' }}
-                  />
-                  <Field.Text name="content.approverName" label="ชื่อผู้พิจารณา (ถ้ามี)" />
-                  <Field.Text name="content.approverPosition" label="ตำแหน่งผู้พิจารณา" />
-                  {!readOnly && (
-                    <Button
-                      type="button"
-                      size="small"
-                      variant="outlined"
-                      sx={{ gridColumn: '1 / -1', justifySelf: 'start' }}
-                      disabled={!bodyEditor || mutation.isPending}
-                      onClick={() => {
-                        if (!bodyEditor || bodyEditor.isDestroyed) return;
-                        bodyEditor.commands.insertContentAt(
-                          bodyEditor.state.doc.content.size,
-                          documentSignatureHtml(
-                            { ...methods.getValues('content'), signers: [] },
-                            true
-                          )
-                        );
-                      }}
-                    >
-                      แทรกส่วนผู้พิจารณาท้ายหนังสือ
-                    </Button>
-                  )}
-                </>
-              )}
-            </Card>
-            {!readOnly && (
-              <DocumentDirectiveCard
-                schoolId={school.id}
-                disabled={!bodyEditor || mutation.isPending}
-                onInsert={(name) => {
-                  if (!bodyEditor || bodyEditor.isDestroyed) return;
-                  bodyEditor.commands.insertContentAt(bodyEditor.state.doc.content.size, {
-                    type: 'paragraph',
-                    content: [{ type: 'text', text: name }],
-                  });
-                }}
-              />
-            )}
+            {!adminCreate && documentCards}
           </Box>
         </Box>
+
+        {signerDialog && (
+          <DocumentSignerDialog
+            initialValue={signerDialog.value}
+            people={availableSigners}
+            roles={signatureRoles.data ?? []}
+            loadingPeople={signers.isFetching}
+            loadingRoles={signatureRoles.isPending}
+            peopleError={signers.isError}
+            rolesError={signatureRoles.isError}
+            disabled={readOnly || mutation.isPending}
+            onClose={() => setSignerDialog(null)}
+            onSave={(value) => {
+              if (signerDialog.index === null) {
+                appendSigner(value, { shouldFocus: false });
+              } else {
+                methods.setValue(`content.signers.${signerDialog.index}`, value, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                });
+              }
+              setSignerDialog(null);
+            }}
+          />
+        )}
+
+        <Dialog
+          open={additionalDetailsSnapshot !== null}
+          onClose={cancelAdditionalDetails}
+          aria-labelledby="document-additional-details-dialog-title"
+          fullWidth
+          maxWidth="sm"
+        >
+          <DialogTitle id="document-additional-details-dialog-title">รายละเอียดอื่น ๆ</DialogTitle>
+          <DialogContent dividers sx={{ display: 'grid', gap: 2 }}>
+            <Box
+              component="section"
+              aria-labelledby="document-tracking-label"
+              sx={{ display: 'grid', gap: 1.5 }}
+            >
+              <Typography id="document-tracking-label" component="h3" variant="subtitle2">
+                การติดตามเอกสาร
+              </Typography>
+              <Box sx={{ p: 1.5, pb: 0, borderRadius: 1, bgcolor: 'background.neutral' }}>
+                {dueDateField}
+                {acknowledgementField}
+              </Box>
+            </Box>
+            <Box
+              component="section"
+              aria-labelledby="document-context-label"
+              sx={{ display: 'grid', gap: 1.5 }}
+            >
+              <Typography id="document-context-label" component="h3" variant="subtitle2">
+                ข้อมูลประกอบ
+              </Typography>
+              <Field.Text name="content.references" label="หนังสืออ้างถึง" multiline minRows={1} />
+              <Field.Text name="content.remark" label="หมายเหตุ" multiline minRows={2} />
+            </Box>
+          </DialogContent>
+          <DialogActions>
+            <Button type="button" color="inherit" onClick={cancelAdditionalDetails}>
+              ยกเลิก
+            </Button>
+            <Button
+              type="button"
+              variant="contained"
+              onClick={async () => {
+                if (await methods.trigger(additionalDetailsFields))
+                  setAdditionalDetailsSnapshot(null);
+              }}
+            >
+              เสร็จสิ้น
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog
+          open={attachmentsOpen}
+          onClose={() => setAttachmentsOpen(false)}
+          aria-labelledby="document-attachments-title"
+          fullWidth
+          maxWidth="sm"
+        >
+          <DialogTitle id="document-attachments-title">{t('documentAttachments.add')}</DialogTitle>
+          <DialogContent dividers>
+            <Field.Upload
+              name="attachmentFiles"
+              multiple
+              accept={DOCUMENT_ATTACHMENT_TYPES}
+              maxSize={INCOMING_DOCUMENT_MAX_BYTES}
+              maxFiles={DOCUMENT_ATTACHMENT_LIMIT}
+              disabled={mutation.isPending || readOnly}
+              aria-labelledby="document-attachments-title"
+              helperText={t('documentAttachments.hint')}
+              onRemove={removePendingAttachment}
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button
+              type="button"
+              variant="contained"
+              onClick={async () => {
+                if (await methods.trigger('attachmentFiles')) setAttachmentsOpen(false);
+              }}
+            >
+              {t('documentAttachments.done')}
+            </Button>
+          </DialogActions>
+        </Dialog>
 
         <DocumentDetailsDialog
           open={detailsSnapshot !== null}
@@ -1239,29 +1563,22 @@ export function DocumentEditorForm({
           </DialogActions>
         </Dialog>
 
-        <Card
-          variant="outlined"
-          sx={{
-            p: 2,
-            position: 'sticky',
-            bottom: 16,
-            zIndex: 5,
-            boxShadow: (theme) => theme.vars.customShadows.z8,
-          }}
-        >
-          <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
-            <Button color="inherit" disabled={mutation.isPending} onClick={onCancel}>
-              กลับหน้ารายการ
-            </Button>
-            {!readOnly && (
-              <Button type="submit" variant="contained" loading={mutation.isPending}>
-                {document?.status === 'reserved'
-                  ? 'บันทึกเนื้อหาโดยใช้เลขที่จอง'
-                  : 'บันทึกฉบับร่าง'}
-              </Button>
-            )}
-          </Box>
-        </Card>
+        {!adminCreate && (
+          <Card
+            variant="outlined"
+            sx={{
+              p: 2,
+              position: 'sticky',
+              bottom: 16,
+              zIndex: 5,
+              boxShadow: (theme) => theme.vars.customShadows.z8,
+            }}
+          >
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              {documentActions}
+            </Box>
+          </Card>
+        )}
       </Box>
     </Form>
   );

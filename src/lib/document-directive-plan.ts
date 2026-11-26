@@ -14,6 +14,11 @@ const SelectionSchema = z.object({
 });
 
 const StepSchema = SelectionSchema.extend({
+  assigneeIds: z
+    .array(z.uuid())
+    .nonempty()
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional(),
   id: z.union([z.uuid(), z.enum(['departmentHead', 'deputyDirector', 'director'])]),
   label: z.string().trim().max(120),
   role: z.string().regex(/^$|^[A-Z][A-Z0-9_]{0,39}$/),
@@ -35,6 +40,10 @@ export const DocumentDirectivePlanSchema = z.union([
 
 export type DocumentDirectivePlan = z.infer<typeof DocumentDirectivePlanSchema>;
 export type DocumentDirectiveStep = z.infer<typeof StepSchema>;
+
+export function getDocumentDirectiveAssigneeIds(step?: DocumentDirectiveStep): string[] {
+  return step?.assigneeIds ?? (step?.assigneeId ? [step.assigneeId] : []);
+}
 
 export function getDocumentDirectiveSteps(
   plan?: DocumentDirectivePlan | null

@@ -32,9 +32,12 @@ import TablePagination from '@mui/material/TablePagination';
 
 import { toThaiDigits } from 'src/lib/document-numbering';
 import { documentEditorText } from 'src/lib/document-rich-text';
-import { getDocumentDirectiveSteps } from 'src/lib/document-directive-plan';
 import { DOCUMENT_DIRECTIVE_TYPES_QUERY_KEY } from 'src/lib/document-directive-types';
 import { renderDocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
+import {
+  getDocumentDirectiveSteps,
+  getDocumentDirectiveAssigneeIds,
+} from 'src/lib/document-directive-plan';
 
 import { SignaturePad } from 'src/sections/schedule-approvals/components/signature-pad';
 
@@ -273,9 +276,15 @@ function AssignmentDialog({ onClose, onSaved }: DialogProps) {
       }),
   });
   const plan = documents.data?.find(({ id }) => id === documentId)?.content?.directivePlan;
-  const plannedSteps = getDocumentDirectiveSteps(plan)
-    .map((step, index) => ({ ...step, label: step.label || `ขั้นที่ ${index + 1}` }))
-    .filter((step) => Boolean(step.assigneeId));
+  const plannedSteps = getDocumentDirectiveSteps(plan).flatMap((step, index) =>
+    getDocumentDirectiveAssigneeIds(step).map((id) => ({
+      key: `${step.id}:${id}`,
+      label: step.label || `ขั้นที่ ${index + 1}`,
+      directiveTypeId: step.directiveTypeId,
+      assigneeId: id,
+      role: step.role,
+    }))
+  );
   const directiveTypes = useQuery({
     queryKey: [DOCUMENT_DIRECTIVE_TYPES_QUERY_KEY, user?.school_id, 'options'],
     queryFn: ({ signal }) => listDocumentDirectiveTypes(signal),
@@ -347,8 +356,8 @@ function AssignmentDialog({ onClose, onSaved }: DialogProps) {
                 value={directiveStep}
                 disabled={loading || assign.isPending}
                 onChange={(event) => {
-                  const step = plannedSteps.find(({ id }) => id === event.target.value);
-                  setDirectiveStep(step?.id ?? '');
+                  const step = plannedSteps.find(({ key }) => key === event.target.value);
+                  setDirectiveStep(step?.key ?? '');
                   const personId = step?.assigneeId ?? '';
                   setAssigneeId(
                     people.data?.some(({ id }) => id === personId) ? (personId ?? '') : ''
@@ -361,12 +370,14 @@ function AssignmentDialog({ onClose, onSaved }: DialogProps) {
                 }}
               >
                 <MenuItem value="">กำหนดเอง</MenuItem>
-                {plannedSteps.map(({ id: stepId, label, directiveTypeId }) => {
+                {plannedSteps.map(({ key, label, directiveTypeId, assigneeId: stepAssigneeId }) => {
                   const name = directiveTypes.data?.find(({ id }) => id === directiveTypeId)?.name;
+                  const person = people.data?.find(({ id }) => id === stepAssigneeId);
                   return (
-                    <MenuItem key={stepId} value={stepId}>
-                      {label}
-                      {name ? ` · ${name}` : ''}
+                    <MenuItem key={key} value={key}>
+                      {[label, name !== label && name, person?.name || 'ผู้รับผิดชอบเดิม']
+                        .filter(Boolean)
+                        .join(' · ')}
                     </MenuItem>
                   );
                 })}

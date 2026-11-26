@@ -176,10 +176,10 @@ export function templateDocumentContent(
   };
 }
 
-function signatureParagraph(name: string, position: string, slot?: string) {
+function signatureParagraph(name: string, position: string, slot?: string, directive?: string) {
   const lines = [name && `(${name})`, position].filter(Boolean);
   const attribute = slot ? ` ${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}="${slot}"` : '';
-  const space = slot ? '<br><br>' : '';
+  const space = directive ? `${escapeHtml(directive)}<br><br><br>` : slot ? '<br><br>' : '';
   const alignment = slot ? 'center' : 'right';
   const signatureLine = '.'.repeat(slot ? 28 : 48);
   return `<p style="text-align:${alignment}"${attribute}>${space}ลงชื่อ ${signatureLine}${lines.map((value) => `<br>${escapeHtml(value)}`).join('')}</p>`;
@@ -187,10 +187,11 @@ function signatureParagraph(name: string, position: string, slot?: string) {
 
 export function documentSignatureSlotHtml(
   signer: Pick<z.infer<typeof DocumentSignerSchema>, 'name' | 'position' | 'personId'>,
-  slotId: string
+  slotId: string,
+  directive?: string
 ) {
   const slot = readDocumentSignatureSlot(`${slotId}:${signer.personId ?? ''}`);
-  return slot ? signatureParagraph(signer.name, signer.position, slot) : '';
+  return slot ? signatureParagraph(signer.name, signer.position, slot, directive) : '';
 }
 
 export function documentSignatureHtml(content: DocumentContent, memo: boolean) {

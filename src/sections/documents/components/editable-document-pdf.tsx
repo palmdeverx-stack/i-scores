@@ -22,21 +22,15 @@ import {
 
 import { readDocumentImageSource, readDocumentImageDimension } from 'src/lib/document-image';
 import {
-  formatElectronicSignatureDate,
-  readDocumentElectronicSignatures,
-} from 'src/lib/document-electronic-signatures';
-import {
   readDocumentBulletStyle,
   DOCUMENT_BULLET_ATTRIBUTE,
   DOCUMENT_BULLET_MARKER_PATHS,
 } from 'src/lib/document-bullets';
 import {
-  readDocumentSignatureSlot,
-  readDocumentSignaturePosition,
-  DOCUMENT_SIGNATURE_LINE_HEIGHT,
-  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
-  DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
-} from 'src/lib/document-signature-slot';
+  splitDocumentSignatureLines,
+  formatElectronicSignatureDate,
+  readDocumentElectronicSignatures,
+} from 'src/lib/document-electronic-signatures';
 import {
   readDocumentListGap,
   readDocumentNumbering,
@@ -57,12 +51,26 @@ import {
   DOCUMENT_TABLE_ROW_HEIGHT_ATTRIBUTE,
 } from 'src/lib/document-table';
 import {
+  readDocumentSignatureSlot,
+  readDocumentDirectiveBlock,
+  readDocumentSignaturePosition,
+  DOCUMENT_SIGNATURE_LINE_HEIGHT,
+  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
+  DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE,
+  DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
+} from 'src/lib/document-signature-slot';
+import {
   CSS_PX_TO_POINTS,
+  DOCUMENT_FONT_FACES,
   DOCUMENT_TAB_WIDTH_CM,
+  DOCUMENT_FONT_WEIGHTS,
   readDocumentTextStyles,
+  DOCUMENT_FONT_FAMILIES,
   DOCUMENT_TAB_ATTRIBUTE,
   DOCUMENT_PARAGRAPH_FLAGS,
   DEFAULT_DOCUMENT_FONT_SIZE,
+  DOCUMENT_HEADING_FONT_SIZES,
+  DEFAULT_DOCUMENT_FONT_FAMILY,
   DEFAULT_DOCUMENT_LINE_HEIGHT,
   DEFAULT_DOCUMENT_PARAGRAPH_AFTER,
 } from 'src/lib/document-text-format';
@@ -86,24 +94,25 @@ import {
   resolveDocumentHorizontalMargins,
 } from 'src/lib/document-paper';
 
-Font.register({
-  family: 'EditableDocumentThai',
-  fonts: [
-    { src: '/fonts/Sarabun-Regular.ttf', fontWeight: 400 },
-    { src: '/fonts/Sarabun-Bold.ttf', fontWeight: 700 },
-    { src: '/fonts/Sarabun-Italic.ttf', fontWeight: 400, fontStyle: 'italic' },
-    { src: '/fonts/Sarabun-BoldItalic.ttf', fontWeight: 700, fontStyle: 'italic' },
-  ],
-});
-Font.register({
-  family: 'EditableDocumentLineSeed',
-  fonts: [
-    { src: '/fonts/LINESeedSansTH-Regular.ttf', fontWeight: 400 },
-    { src: '/fonts/LINESeedSansTH-Bold.ttf', fontWeight: 700 },
-    { src: '/fonts/Sarabun-Italic.ttf', fontWeight: 400, fontStyle: 'italic' },
-    { src: '/fonts/Sarabun-BoldItalic.ttf', fontWeight: 700, fontStyle: 'italic' },
-  ],
-});
+for (const family of DOCUMENT_FONT_FAMILIES) {
+  const { file, weights } = DOCUMENT_FONT_FACES[family];
+  const italicFamily = family === 'LINE Seed Sans TH' ? 'Sarabun' : file;
+
+  Font.register({
+    family,
+    fonts: weights.flatMap((fontWeight) => {
+      const face = DOCUMENT_FONT_WEIGHTS[fontWeight].file;
+      return [
+        { src: `/fonts/${file}-${face}.ttf`, fontWeight },
+        {
+          src: `/fonts/${italicFamily}-${fontWeight === 400 ? '' : face}Italic.ttf`,
+          fontWeight,
+          fontStyle: 'italic' as const,
+        },
+      ];
+    }),
+  });
+}
 
 type RichNode = DefaultTreeAdapterTypes.ChildNode;
 
@@ -131,7 +140,7 @@ function renderInline(node: RichNode, key: number): ReactNode {
       <Text
         key={key}
         style={{
-          fontFamily: 'EditableDocumentLineSeed',
+          fontFamily: 'LINE Seed Sans TH',
           fontSize,
           fontWeight: 400,
           fontStyle: 'normal',
@@ -144,13 +153,12 @@ function renderInline(node: RichNode, key: number): ReactNode {
   }
 
   const children = tree.getChildNodes(node).map(renderInline);
-  const { fontSize, color, backgroundColor, fontFamily } = readDocumentTextStyles(
+  const { fontSize, color, backgroundColor, fontFamily, fontWeight } = readDocumentTextStyles(
     tree.getAttrList(node).find((attr) => attr.name === 'style')?.value
   );
   const style: TextProps['style'] = {
-    ...(fontFamily && {
-      fontFamily: fontFamily === 'Sarabun' ? 'EditableDocumentThai' : 'EditableDocumentLineSeed',
-    }),
+    ...(fontFamily && { fontFamily }),
+    ...(fontWeight && { fontWeight }),
     ...(fontSize && { fontSize: fontSize * CSS_PX_TO_POINTS }),
     ...(color && { color }),
     ...(backgroundColor && { backgroundColor }),
@@ -422,7 +430,9 @@ function renderBlock(
       attrs.find(({ name }) => name === DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE)?.value
     );
   const minimumLines = hasFlag('allowOrphans') ? 1 : 2;
-  const heading = /^h[1-6]$/.test(tag);
+  const headingSize = /^h[1-6]$/.test(tag)
+    ? DOCUMENT_HEADING_FONT_SIZES[Number(tag[1]) - 1]
+    : undefined;
   return (
     <Text
       key={key}
@@ -439,7 +449,7 @@ function renderBlock(
         marginTop: (marginBefore ?? 0) * CSS_PX_TO_POINTS,
         marginBottom: (marginAfter ?? DEFAULT_DOCUMENT_PARAGRAPH_AFTER) * CSS_PX_TO_POINTS,
         ...styles.richBody,
-        ...(heading && { fontWeight: 700, fontSize: Math.max(15, 24 - Number(tag[1]) * 2) }),
+        ...(headingSize && { fontWeight: 700, fontSize: headingSize * CSS_PX_TO_POINTS }),
       }}
     >
       {/^(p|pre|h[1-6])$/.test(tag) ? children.map(renderInline) : renderInline(node, 0)}
@@ -465,7 +475,7 @@ function Text({ children, ...props }: PropsWithChildren<TextProps>) {
 }
 const styles = StyleSheet.create({
   page: {
-    fontFamily: 'EditableDocumentThai',
+    fontFamily: DEFAULT_DOCUMENT_FONT_FAMILY,
     fontSize: 14,
     lineHeight: 1.5,
     backgroundColor: '#FFFFFF',
@@ -512,7 +522,7 @@ export function EditableDocumentPdf({
   const paper = DOCUMENT_PAPER_SIZES[size];
   const paperWidth = landscape ? paper.height : paper.width;
   const paperHeight = landscape ? paper.width : paper.height;
-  const positionedSignatures = (bodyNodes ?? []).flatMap((node, index) => {
+  const positionedBlocks = (bodyNodes ?? []).flatMap((node, index) => {
     if (!tree.isElementNode(node) || node.tagName !== 'p') return [];
     const attributes = tree.getAttrList(node);
     const slot = readDocumentSignatureSlot(
@@ -521,9 +531,14 @@ export function EditableDocumentPdf({
     const position = readDocumentSignaturePosition(
       attributes.find(({ name }) => name === DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE)?.value
     );
-    return slot && position ? [{ node, index, position }] : [];
+    const directive = readDocumentDirectiveBlock(
+      attributes.find(({ name }) => name === DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE)?.value
+    );
+    return (slot || directive) && position
+      ? [{ node, index, position, isSignature: Boolean(slot) }]
+      : [];
   });
-  const positionedSignatureIndices = new Set(positionedSignatures.map(({ index }) => index));
+  const positionedBlockIndices = new Set(positionedBlocks.map(({ index }) => index));
   const signatures = readDocumentElectronicSignatures(content.electronicSignatures);
 
   function renderBodyBlock(
@@ -542,15 +557,13 @@ export function EditableDocumentPdf({
     const signature = key ? signatures[key] : undefined;
     if (!signature || !tree.isElementNode(node)) return renderBlock(node, index, width, margins);
 
-    const textNode = { ...node, childNodes: [...node.childNodes] };
-    for (let count = 0; count < 2; count += 1) {
-      const first = textNode.childNodes[0];
-      if (!first || !tree.isElementNode(first) || first.tagName !== 'br') break;
-      textNode.childNodes.shift();
-    }
+    const lines = splitDocumentSignatureLines(node);
+    const textNode = { ...node, childNodes: lines.signature };
     const imageWidth = Math.min(135, width);
     return (
       <View key={index} wrap={false}>
+        {lines.prefix.length > 0 &&
+          renderBlock({ ...node, childNodes: lines.prefix }, -index - 1, width, margins)}
         <Image
           src={signature.image}
           style={{
@@ -811,7 +824,7 @@ export function EditableDocumentPdf({
             เลขที่ {documentNumber}
           </Text>
         )}
-        {positionedSignatures.map(({ node, index, position }) => (
+        {positionedBlocks.map(({ node, index, position, isSignature }) => (
           <View
             key={`signature-${index}`}
             fixed
@@ -835,7 +848,9 @@ export function EditableDocumentPdf({
                     top: Math.min(position.y, paperHeight - 2.5) * CM_TO_POINTS,
                     left: Math.min(position.x, paperWidth - width) * CM_TO_POINTS,
                     width: width * CM_TO_POINTS,
-                    backgroundColor: content.pageColor ?? styles.page.backgroundColor,
+                    ...(isSignature && {
+                      backgroundColor: content.pageColor ?? styles.page.backgroundColor,
+                    }),
                   }}
                 >
                   {renderBodyBlock(node, index, width * CM_TO_POINTS)}
@@ -846,7 +861,7 @@ export function EditableDocumentPdf({
         ))}
         {bodyNodes
           ? bodyNodes.map((node, index) =>
-              positionedSignatureIndices.has(index)
+              positionedBlockIndices.has(index)
                 ? null
                 : renderBodyBlock(node, index, availableWidth, {
                     left: horizontal.left * CM_TO_POINTS,

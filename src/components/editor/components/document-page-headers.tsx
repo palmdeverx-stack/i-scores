@@ -452,7 +452,7 @@ export function DocumentPageHeaders({
                   height: '100%',
                   ...(isFooter &&
                     editable && {
-                      '&:hover, &:focus-visible': { bgcolor: 'action.hover' },
+                      '&:focus-visible': { bgcolor: 'action.hover' },
                     }),
                   overflow: 'hidden',
                   cursor: editable ? 'text' : 'default',

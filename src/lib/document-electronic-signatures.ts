@@ -55,12 +55,45 @@ export function documentSignatureBlocks(html?: string) {
   return { root, blocks };
 }
 
-export function removeSignatureSpacer(node: DefaultTreeAdapterTypes.Element) {
-  for (let index = 0; index < 2; index += 1) {
-    const child = node.childNodes[0];
-    if (!child || !tree.isElementNode(child) || child.tagName !== 'br') break;
-    tree.detachNode(child);
+function isSignatureBreak(node: DefaultTreeAdapterTypes.ChildNode | undefined) {
+  return node && tree.isElementNode(node) && node.tagName === 'br';
+}
+
+function signatureNodeText(node: DefaultTreeAdapterTypes.ChildNode): string {
+  if (tree.isTextNode(node)) return node.value;
+  return tree.isElementNode(node) ? node.childNodes.map(signatureNodeText).join('') : '';
+}
+
+export function splitDocumentSignatureLines(node: DefaultTreeAdapterTypes.Element) {
+  let lineStart = 0;
+  let lineText = '';
+  let signatureStart = 0;
+  let hasSignatureLine = false;
+
+  for (const [index, child] of node.childNodes.entries()) {
+    if (isSignatureBreak(child)) {
+      lineStart = index + 1;
+      lineText = '';
+      continue;
+    }
+    lineText += signatureNodeText(child);
+    if (lineText.trimStart().startsWith('ลงชื่อ')) {
+      signatureStart = lineStart;
+      hasSignatureLine = true;
+      break;
+    }
   }
+  if (!hasSignatureLine) {
+    while (signatureStart < 2 && isSignatureBreak(node.childNodes[signatureStart]))
+      signatureStart += 1;
+  }
+  let prefixEnd = signatureStart;
+  while (prefixEnd > 0 && isSignatureBreak(node.childNodes[prefixEnd - 1])) prefixEnd -= 1;
+  return {
+    prefix: node.childNodes.slice(0, prefixEnd),
+    spacer: node.childNodes.slice(prefixEnd, signatureStart),
+    signature: node.childNodes.slice(signatureStart),
+  };
 }
 
 export function renderDocumentElectronicSignatures(
@@ -71,7 +104,8 @@ export function renderDocumentElectronicSignatures(
   for (const { key, node } of blocks) {
     const signature = signatures[key];
     if (!signature) continue;
-    removeSignatureSpacer(node);
+    const lines = splitDocumentSignatureLines(node);
+    for (const spacer of lines.spacer) tree.detachNode(spacer);
     const image = parseFragment(
       '<span style="display:block;text-align:center"><img alt="ลายเซ็น" style="width:180px;max-width:100%;height:44px;object-fit:contain" src="' +
         signature.image +
@@ -80,7 +114,7 @@ export function renderDocumentElectronicSignatures(
     const date = parseFragment(
       '<br>' + escapeHtml(formatElectronicSignatureDate(signature.signedAt))
     );
-    if (node.childNodes[0]) tree.insertBefore(node, image, node.childNodes[0]);
+    if (lines.signature[0]) tree.insertBefore(node, image, lines.signature[0]);
     else tree.appendChild(node, image);
     for (const child of [...date.childNodes]) tree.appendChild(node, child);
   }

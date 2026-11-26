@@ -29,7 +29,12 @@ export type UserDocument = {
   updated_at: string;
 };
 
-export type DocumentSigner = { id: string; name: string; position: string };
+export type DocumentSigner = {
+  id: string;
+  name: string;
+  position: string;
+  avatarUrl: string | null;
+};
 
 export async function listDocumentSigners(
   signal?: AbortSignal,

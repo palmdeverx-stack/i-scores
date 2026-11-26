@@ -2,6 +2,9 @@
 
 import { useMemo } from 'react';
 
+import { paths } from 'src/routes/paths';
+import { usePathname } from 'src/routes/hooks';
+
 import { DashboardLayout } from 'src/layouts/dashboard';
 import { navData as adminNavData } from 'src/layouts/nav-config-dashboard';
 
@@ -29,6 +32,7 @@ type Props = {
 
 export default function Layout({ children }: Props) {
   const { user } = useAuthContext();
+  const pathname = usePathname();
 
   const subscriptionQuery = useSchoolSubscription(user?.school_id);
   const uiSettingsQuery = useSystemUiSettings(Boolean(user));
@@ -52,7 +56,10 @@ export default function Layout({ children }: Props) {
       <RoleRedirectGuard currentRole={user?.role} allowedRoles={['school_admin']}>
         <MustChangePasswordGuard mustChangePassword={user?.must_change_password}>
           <AcceptLegalGuard acceptedLegalAt={user?.accepted_legal_at}>
-            <DashboardLayout slotProps={{ nav: { data: navData } }}>
+            <DashboardLayout
+              hideHeader={pathname === paths.admin.documents.detail('new')}
+              slotProps={{ nav: { data: navData } }}
+            >
               <SchoolSubscriptionGuard>{children}</SchoolSubscriptionGuard>
             </DashboardLayout>
           </AcceptLegalGuard>

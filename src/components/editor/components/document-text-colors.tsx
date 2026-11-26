@@ -43,12 +43,14 @@ export function setDocumentTextFormat(
     color?: string | null;
     backgroundColor?: string | null;
     fontFamily?: DocumentFontFamily | null;
+    fontWeight?: number | null;
   }
 ) {
   if (editor.isDestroyed) return;
   const next = { ...editor.getAttributes('documentTextFormat'), ...format };
   const chain = editor.chain().focus();
-  if (next.fontSize || next.color || next.backgroundColor || next.fontFamily) {
+  if (format.fontWeight) chain.unsetBold();
+  if (next.fontSize || next.color || next.backgroundColor || next.fontFamily || next.fontWeight) {
     chain.setMark('documentTextFormat', next).run();
   } else chain.unsetMark('documentTextFormat').run();
 }

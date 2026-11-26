@@ -15,7 +15,7 @@ export async function GET(request: Request) {
 
   const { data, error } = await supabaseAdmin
     .from('app_users')
-    .select('id, name_prefix, first_name, last_name, position_title')
+    .select('id, name_prefix, first_name, last_name, position_title, avatar_url')
     .eq('school_id', caller.schoolId)
     .in('role', roles)
     .eq('is_active', true)
@@ -34,7 +34,14 @@ export async function GET(request: Request) {
       .join(' ');
     if (!fullName) return [];
     const name = [person.name_prefix?.trim(), fullName].filter(Boolean).join(' ');
-    return [{ id: person.id, name, position: person.position_title?.trim() ?? '' }];
+    return [
+      {
+        id: person.id,
+        name,
+        position: person.position_title?.trim() ?? '',
+        avatarUrl: person.avatar_url,
+      },
+    ];
   });
 
   return NextResponse.json({ items }, { headers: { 'Cache-Control': 'private, no-store' } });

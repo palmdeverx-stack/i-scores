@@ -133,6 +133,7 @@ export function DocumentEditorView({ id }: { id?: string }) {
                 : undefined
             }
             authorName={[user?.first_name, user?.last_name].filter(Boolean).join(' ')}
+            authorAvatarUrl={user?.avatar_url ?? user?.photoURL}
             onSaved={(savedId) =>
               router.replace(
                 `${documents.my}/${savedId}${fromExternalCorrespondence ? `?from=external-correspondence${outgoingTab ? '&direction=outgoing' : ''}` : ''}`

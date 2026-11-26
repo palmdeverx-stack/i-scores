@@ -13,6 +13,7 @@ import { toolbarIcons } from './toolbar-icons';
 import { useToolbarState } from './use-toolbar-state';
 import { DocumentTextColors } from './document-text-colors';
 import { TextAlignmentControls } from './text-alignment-controls';
+import { DocumentFontSizeSelect } from './document-font-size-select';
 
 // ----------------------------------------------------------------------
 
@@ -42,6 +43,9 @@ export function BubbleToolbar({
       }}
     >
       <ToolbarRoot ref={toolbarRef} sx={sx} {...other}>
+        {documentFormat && (
+          <DocumentFontSizeSelect editor={editor} container={() => toolbarRef.current} />
+        )}
         <ToolbarItem
           aria-label="Bold"
           active={toolbarState.isBold}

@@ -46,5 +46,32 @@
     "version": "เวอร์ชัน",
     "languages": "รองรับภาษาไทยและ English",
     "educationManagementSystem": "ระบบบริหารจัดการการศึกษา"
+  },
+  "upload": {
+    "multipleTitle": "ลากหรือเลือกไฟล์",
+    "singleTitle": "ลากหรือเลือกไฟล์",
+    "multipleDescription": "ลากไฟล์มาที่นี่ หรือ <browse>เลือกไฟล์</browse>จากอุปกรณ์",
+    "singleDescription": "ลากไฟล์มาที่นี่ หรือ <browse>เลือกไฟล์</browse>จากอุปกรณ์",
+    "removeAll": "นำไฟล์ออกทั้งหมด",
+    "upload": "อัปโหลด",
+    "uploading": "กำลังอัปโหลด…",
+    "rejected": {
+      "file-invalid-type": "ไม่รองรับไฟล์ประเภทนี้",
+      "file-too-large": "ไฟล์มีขนาดเกินกำหนด",
+      "file-too-small": "ไฟล์มีขนาดต่ำกว่าที่กำหนด",
+      "too-many-files": "เลือกไฟล์เกินจำนวนที่กำหนด"
+    }
+  },
+  "documentAttachments": {
+    "heading": "เอกสารแนบ",
+    "add": "เพิ่มเอกสารแนบ",
+    "addFiles": "เพิ่มไฟล์",
+    "empty": "ยังไม่มีไฟล์แนบ",
+    "pending": "รอบันทึก",
+    "remove": "นำไฟล์ {{name}} ออก",
+    "done": "เสร็จสิ้น",
+    "hint": "PDF, JPG หรือ PNG สูงสุด 5 ไฟล์ รวมไม่เกิน 4 MB",
+    "tooMany": "แนบได้สูงสุด 5 ไฟล์",
+    "tooLarge": "ไฟล์แนบรวมกันต้องไม่เกิน 4 MB"
   }
 }

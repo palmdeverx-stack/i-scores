@@ -1,5 +1,6 @@
 import type { FileRejection } from 'react-dropzone';
 
+import { useTranslation } from 'react-i18next';
 import { varAlpha, mergeClasses } from 'minimal-shared/utils';
 
 import { styled } from '@mui/material/styles';
@@ -16,6 +17,8 @@ export type RejectedFilesProps = React.ComponentProps<typeof RejectedList> & {
 };
 
 export function RejectedFiles({ files = [], sx, className, ...other }: RejectedFilesProps) {
+  const { t } = useTranslation('common');
+
   return (
     <RejectedList className={mergeClasses([uploadClasses.rejected, className])} sx={sx} {...other}>
       {files.map(({ file, errors }) => {
@@ -27,7 +30,9 @@ export function RejectedFiles({ files = [], sx, className, ...other }: RejectedF
               {fileMeta.name} - {fileMeta.size ? fData(fileMeta.size) : ''}
             </RejectedTitle>
             {errors.map((error) => (
-              <RejectedMsg key={error.code}>- {error.message}</RejectedMsg>
+              <RejectedMsg key={error.code}>
+                - {t(`upload.rejected.${error.code}`, { defaultValue: error.message })}
+              </RejectedMsg>
             ))}
           </RejectedItem>
         );

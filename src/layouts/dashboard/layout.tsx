@@ -44,6 +44,7 @@ import { ExperimentalFeedbackButton } from '../components/experimental-feedback-
 type LayoutBaseProps = Pick<LayoutSectionProps, 'sx' | 'children' | 'cssVars'>;
 
 export type DashboardLayoutProps = LayoutBaseProps & {
+  hideHeader?: boolean;
   layoutQuery?: Breakpoint;
   compactMobileHeader?: boolean;
   tabletHorizontalNav?: boolean;
@@ -64,6 +65,7 @@ export function DashboardLayout({
   cssVars,
   children,
   slotProps,
+  hideHeader = false,
   layoutQuery = 'lg',
   compactMobileHeader = false,
   tabletQuery = 'sm',
@@ -311,7 +313,7 @@ export function DashboardLayout({
       /** **************************************
        * @Header
        *************************************** */
-      headerSection={renderHeader()}
+      headerSection={hideHeader ? <ImpersonationBanner /> : renderHeader()}
       /** **************************************
        * @Sidebar
        *************************************** */

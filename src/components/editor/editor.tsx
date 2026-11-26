@@ -20,11 +20,13 @@ import Portal from '@mui/material/Portal';
 import Backdrop from '@mui/material/Backdrop';
 import FormHelperText from '@mui/material/FormHelperText';
 
+import { DOCUMENT_HEADING_FONT_SIZES } from 'src/lib/document-text-format';
 import { readDocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 import { documentEditorText, sanitizeDocumentRichText } from 'src/lib/document-rich-text';
 import {
   DOCUMENT_SIGNATURE_LINE_HEIGHT,
   DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
+  DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE,
   DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
 } from 'src/lib/document-signature-slot';
 import {
@@ -53,6 +55,7 @@ import { DocumentVerticalRuler } from './components/document-vertical-ruler';
 import { DocumentFormatToolbar } from './components/document-format-toolbar';
 import { DocumentTab, DocumentKeyboard } from './extension/document-keyboard';
 import { ClearFormat as ClearFormatExtension } from './extension/clear-format';
+import { DocumentSignatureActions } from './components/document-signature-actions';
 import { DocumentTableView, DocumentTableEdges } from './extension/document-table';
 import { DocumentTableContextMenu } from './components/document-table-context-menu';
 import { TextTransform as TextTransformExtension } from './extension/text-transform';
@@ -67,6 +70,16 @@ import {
   DOCUMENT_SIGNATURE_CONTROLS_CLASS,
   DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS,
 } from './extension/document-signature-drag';
+
+const documentSidebarQuery = '@container (min-width: 1240px)';
+
+const documentHeadingStyles: Record<string, { fontFamily: string; fontSize: number }> =
+  Object.fromEntries(
+    DOCUMENT_HEADING_FONT_SIZES.map((fontSize, index) => [
+      `& h${index + 1}`,
+      { fontFamily: 'inherit', fontSize },
+    ])
+  );
 
 // ----------------------------------------------------------------------
 
@@ -83,6 +96,7 @@ export function Editor({
   fullItem = false,
   allowMedia = true,
   documentFormat = false,
+  documentSidebar,
   documentSignatures,
   documentPage,
   immediatelyRender = false,
@@ -371,6 +385,44 @@ export function Editor({
         }
       : undefined;
 
+  const fitPaperToViewport = Boolean(documentFormat && documentSidebar);
+
+  useEffect(() => {
+    if (!fitPaperToViewport || !editor || editor.isDestroyed) return undefined;
+
+    const viewport = editor.view.dom.parentElement;
+    const ruler = rulerRef.current;
+    if (!viewport || !ruler) return undefined;
+
+    const fitPaper = () => {
+      const screenHeight = window.visualViewport?.height ?? window.innerHeight;
+      const top = viewport.getBoundingClientRect().top + (fullscreen ? 0 : window.scrollY);
+      const bottom = screenHeight - (fullscreen ? 16 : 0);
+      const height = Math.max(160, Math.floor(bottom - top));
+      const next = `${height}px`;
+      if (viewport.style.getPropertyValue('--document-paper-viewport-height') !== next) {
+        viewport.style.setProperty('--document-paper-viewport-height', next);
+      }
+    };
+
+    const resize = new ResizeObserver(fitPaper);
+    resize.observe(ruler);
+    const form = viewport.closest('form');
+    if (form) resize.observe(form);
+    const root = viewport.closest(`.${editorClasses.root}`);
+    if (root) resize.observe(root);
+    window.addEventListener('resize', fitPaper);
+    window.visualViewport?.addEventListener('resize', fitPaper);
+    fitPaper();
+
+    return () => {
+      resize.disconnect();
+      window.removeEventListener('resize', fitPaper);
+      window.visualViewport?.removeEventListener('resize', fitPaper);
+      viewport.style.removeProperty('--document-paper-viewport-height');
+    };
+  }, [editor, fitPaperToViewport, fullscreen]);
+
   return (
     <Portal disablePortal={!fullscreen}>
       {fullscreen && <Backdrop open sx={[(theme) => ({ zIndex: theme.zIndex.modal - 1 })]} />}
@@ -392,6 +444,7 @@ export function Editor({
           })}
           sx={[
             ...(Array.isArray(sx) ? sx : sx ? [sx] : []),
+            Boolean(documentSidebar) && { containerType: 'inline-size' },
             documentFormat && {
               [`& .${editorClasses.content.root}`]: {
                 px: '36px',
@@ -400,12 +453,20 @@ export function Editor({
                 overflowX: 'auto',
                 position: 'relative',
                 bgcolor: 'background.neutral',
+                ...(fitPaperToViewport && {
+                  height: 'var(--document-paper-viewport-height, 65dvh)',
+                  flex: '1 0 auto',
+                  boxSizing: 'border-box',
+                  overflowY: 'auto',
+                  overscrollBehaviorY: 'contain',
+                }),
               },
               '& [data-document-header-rich] .tiptap': {
                 '& p': { font: 'inherit', margin: 0 },
               },
               [`& .${editorClasses.content.root} > .tiptap.ProseMirror, & [data-document-header-rich]`]:
                 {
+                  ...documentHeadingStyles,
                   '& table': {
                     width: '100%',
                     tableLayout: 'fixed',
@@ -535,20 +596,24 @@ export function Editor({
                 [`&[contenteditable="false"] .${DOCUMENT_SIGNATURE_CONTROLS_CLASS}`]: {
                   display: 'none',
                 },
-                [`& p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]`]: {
-                  position: 'relative',
-                  boxSizing: 'border-box',
-                  width: 'max-content',
-                  maxWidth: '100%',
-                  lineHeight: DOCUMENT_SIGNATURE_LINE_HEIGHT,
-                  px: 1.5,
-                  pt: editable ? 4 : 1,
-                  pb: 1,
-                  border: '1px dashed',
-                  borderColor: 'divider',
-                  borderRadius: 1,
-                  overflowWrap: 'anywhere',
-                  '&:hover, &:focus-within': { borderColor: 'primary.main' },
+                [`& p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}], & p[${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}]`]:
+                  {
+                    position: 'relative',
+                    boxSizing: 'border-box',
+                    width: 'max-content',
+                    maxWidth: '100%',
+                    lineHeight: DOCUMENT_SIGNATURE_LINE_HEIGHT,
+                    px: 1.5,
+                    pt: editable ? 4 : 1,
+                    pb: 1,
+                    border: '1px dashed',
+                    borderColor: 'divider',
+                    borderRadius: 1,
+                    overflowWrap: 'anywhere',
+                    '&:hover, &:focus-within': { borderColor: 'primary.main' },
+                  },
+                [`& p[${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}]`]: {
+                  pt: editable ? 4.5 : 1,
                 },
                 [`& .${DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS}`]: {
                   position: 'relative',
@@ -586,7 +651,9 @@ export function Editor({
                     'calc(100% - max(0px, min(var(--signature-x), calc(100% - var(--signature-width, 3cm)))))',
                   top: 'calc((min(var(--signature-page), var(--document-page-count, 1)) - 1) * (var(--document-page-height) + var(--document-page-gap)) + min(var(--signature-y), calc(var(--document-page-height) - 2.5cm)))',
                   m: 0,
-                  bgcolor: documentPage?.color ?? 'background.paper',
+                  [`&[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]`]: {
+                    bgcolor: documentPage?.color ?? 'background.paper',
+                  },
                 },
                 '& .document-page-spacer': {
                   position: 'relative',
@@ -659,118 +726,169 @@ export function Editor({
                   )
                 }
               />
-              {documentFormat && (
-                <DocumentRuler
-                  ref={rulerRef}
-                  paperWidthCm={paperWidthCm}
-                  unit={rulerUnit}
-                  zoom={documentZoom}
-                  margins={editingRegion ? activeMargins : horizontalMargins}
-                  onChange={
-                    editable && editingRegion && onRegionChange
-                      ? (margins) => onRegionChange({ ...activeRegion, horizontalMargins: margins })
-                      : editable
-                        ? documentPage?.onHorizontalMarginsChange
-                        : undefined
+              <Box
+                sx={
+                  documentSidebar
+                    ? {
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(0, 1fr)',
+                        flex: '1 1 auto',
+                        minHeight: 0,
+                        overflowY: fullscreen ? 'auto' : undefined,
+                        [documentSidebarQuery]: {
+                          gridTemplateColumns: 'minmax(0, 1fr) 352px',
+                        },
+                      }
+                    : { display: 'contents' }
+                }
+              >
+                <Box
+                  sx={
+                    documentSidebar
+                      ? { display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }
+                      : { display: 'contents' }
                   }
-                  editor={editor}
-                  editingHeader={editingRegion}
-                  listSpacing={editingRegion ? null : listSpacing}
-                  guidePosition={guidePosition}
-                  onGuideChange={setGuidePosition}
-                  onListSpacingChange={
-                    editable
-                      ? (attribute, value) =>
-                          editor.commands.updateAttributes('orderedList', { [attribute]: value })
-                      : undefined
-                  }
-                />
-              )}
-              {documentFormat && editable && (
-                <DocumentTableContextMenu
-                  key={toolbarEditor === headerEditor ? headerSession : 'body'}
-                  editor={toolbarEditor ?? editor}
-                />
-              )}
-              <BubbleToolbar
-                editor={toolbarEditor ?? editor}
-                allowMedia={allowMedia}
-                documentFormat={documentFormat}
-              />
-              <EditorContent
-                ref={contentRef}
-                spellCheck={false}
-                autoComplete="off"
-                autoCapitalize="off"
-                editor={editor}
-                onScroll={(event) => {
-                  if (rulerRef.current)
-                    rulerRef.current.scrollLeft = event.currentTarget.scrollLeft;
-                }}
-                className={editorClasses.content.root}
-              />
-              {documentFormat && (
-                <DocumentVerticalRuler
-                  editor={editor}
-                  zoom={documentZoom}
-                  unit={rulerUnit}
-                  activeHeaderPage={activeHeaderPage}
-                  activeFooterPage={activeFooterPage}
-                  footerBottomMarginCm={footerBottomMarginCm}
-                  onFooterMarginChange={
-                    editable && onFooterChange
-                      ? (bottomMarginCm) => updateFooter({ ...footer, bottomMarginCm })
-                      : undefined
-                  }
-                  headerTopMarginCm={header.topMarginCm}
-                  onHeaderMarginChange={
-                    editable && onHeaderChange
-                      ? (topMarginCm) => onHeaderChange({ ...header, topMarginCm })
-                      : undefined
-                  }
-                  pageHeightCm={paperHeightCm}
-                  margins={verticalMargins}
-                  onMarginsChange={editable ? documentPage?.onVerticalMarginsChange : undefined}
-                />
-              )}
-              {documentFormat && documentPage?.onHeaderChange && (
-                <DocumentPageHeaders
-                  editor={editor}
-                  header={header}
-                  paperColor={documentPage?.color}
-                  headerEditor={headerEditor}
-                  margins={headerMargins}
-                  onHeightsChange={updateHeaderHeights}
-                  editable={editable}
-                  activePage={activeHeaderPage}
-                  onActivePage={(page) => {
-                    if (page !== null) setActiveFooterPage(null);
-                    setActiveHeaderPage(page);
-                  }}
-                  onChange={documentPage.onHeaderChange}
-                  zoom={documentZoom}
-                />
-              )}
-              {documentFormat && onFooterChange && (
-                <DocumentPageHeaders
-                  editor={editor}
-                  position="footer"
-                  footerBottomMarginCm={footerBottomMarginCm}
-                  header={footer}
-                  paperColor={documentPage?.color}
-                  headerEditor={headerEditor}
-                  margins={footerMargins}
-                  onHeightsChange={updateFooterHeight}
-                  editable={editable}
-                  activePage={activeFooterPage}
-                  onActivePage={(page) => {
-                    if (page !== null) setActiveHeaderPage(null);
-                    setActiveFooterPage(page);
-                  }}
-                  onChange={updateFooter}
-                  zoom={documentZoom}
-                />
-              )}
+                >
+                  {documentFormat && (
+                    <DocumentRuler
+                      ref={rulerRef}
+                      paperWidthCm={paperWidthCm}
+                      unit={rulerUnit}
+                      zoom={documentZoom}
+                      margins={editingRegion ? activeMargins : horizontalMargins}
+                      onChange={
+                        editable && editingRegion && onRegionChange
+                          ? (margins) =>
+                              onRegionChange({ ...activeRegion, horizontalMargins: margins })
+                          : editable
+                            ? documentPage?.onHorizontalMarginsChange
+                            : undefined
+                      }
+                      editor={editor}
+                      editingHeader={editingRegion}
+                      listSpacing={editingRegion ? null : listSpacing}
+                      guidePosition={guidePosition}
+                      onGuideChange={setGuidePosition}
+                      onListSpacingChange={
+                        editable
+                          ? (attribute, value) =>
+                              editor.commands.updateAttributes('orderedList', {
+                                [attribute]: value,
+                              })
+                          : undefined
+                      }
+                    />
+                  )}
+                  {documentFormat && editable && (
+                    <DocumentTableContextMenu
+                      key={toolbarEditor === headerEditor ? headerSession : 'body'}
+                      editor={toolbarEditor ?? editor}
+                    />
+                  )}
+                  {documentFormat && editable && <DocumentSignatureActions editor={editor} />}
+                  <BubbleToolbar
+                    editor={toolbarEditor ?? editor}
+                    allowMedia={allowMedia}
+                    documentFormat={documentFormat}
+                  />
+                  <EditorContent
+                    ref={contentRef}
+                    spellCheck={false}
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    editor={editor}
+                    onScroll={(event) => {
+                      if (rulerRef.current)
+                        rulerRef.current.scrollLeft = event.currentTarget.scrollLeft;
+                    }}
+                    className={editorClasses.content.root}
+                  />
+                  {documentFormat && (
+                    <DocumentVerticalRuler
+                      editor={editor}
+                      zoom={documentZoom}
+                      unit={rulerUnit}
+                      activeHeaderPage={activeHeaderPage}
+                      activeFooterPage={activeFooterPage}
+                      footerBottomMarginCm={footerBottomMarginCm}
+                      onFooterMarginChange={
+                        editable && onFooterChange
+                          ? (bottomMarginCm) => updateFooter({ ...footer, bottomMarginCm })
+                          : undefined
+                      }
+                      headerTopMarginCm={header.topMarginCm}
+                      onHeaderMarginChange={
+                        editable && onHeaderChange
+                          ? (topMarginCm) => onHeaderChange({ ...header, topMarginCm })
+                          : undefined
+                      }
+                      pageHeightCm={paperHeightCm}
+                      margins={verticalMargins}
+                      onMarginsChange={editable ? documentPage?.onVerticalMarginsChange : undefined}
+                    />
+                  )}
+                  {documentFormat && documentPage?.onHeaderChange && (
+                    <DocumentPageHeaders
+                      editor={editor}
+                      header={header}
+                      paperColor={documentPage?.color}
+                      headerEditor={headerEditor}
+                      margins={headerMargins}
+                      onHeightsChange={updateHeaderHeights}
+                      editable={editable}
+                      activePage={activeHeaderPage}
+                      onActivePage={(page) => {
+                        if (page !== null) setActiveFooterPage(null);
+                        setActiveHeaderPage(page);
+                      }}
+                      onChange={documentPage.onHeaderChange}
+                      zoom={documentZoom}
+                    />
+                  )}
+                  {documentFormat && onFooterChange && (
+                    <DocumentPageHeaders
+                      editor={editor}
+                      position="footer"
+                      footerBottomMarginCm={footerBottomMarginCm}
+                      header={footer}
+                      paperColor={documentPage?.color}
+                      headerEditor={headerEditor}
+                      margins={footerMargins}
+                      onHeightsChange={updateFooterHeight}
+                      editable={editable}
+                      activePage={activeFooterPage}
+                      onActivePage={(page) => {
+                        if (page !== null) setActiveHeaderPage(null);
+                        setActiveFooterPage(page);
+                      }}
+                      onChange={updateFooter}
+                      zoom={documentZoom}
+                    />
+                  )}
+                </Box>
+                {documentSidebar && (
+                  <Box
+                    component="aside"
+                    aria-label="จัดการเอกสาร"
+                    sx={{
+                      minWidth: 0,
+                      p: 2,
+                      gap: 2,
+                      display: 'grid',
+                      alignContent: 'start',
+                      borderTop: 1,
+                      borderColor: 'divider',
+                      bgcolor: 'background.paper',
+                      [documentSidebarQuery]: {
+                        borderTop: 0,
+                        borderInlineStart: 1,
+                      },
+                    }}
+                  >
+                    {documentSidebar}
+                  </Box>
+                )}
+              </Box>
             </>
           )}
         </EditorRoot>

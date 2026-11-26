@@ -1,7 +1,32 @@
 export const DOCUMENT_FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 24, 30, 36, 48, 60, 72, 96];
 export const DEFAULT_DOCUMENT_FONT_SIZE = 16;
-export const DOCUMENT_FONT_FAMILIES = ['Sarabun', 'LINE Seed Sans TH'] as const;
+export const DOCUMENT_HEADING_FONT_SIZES = [40, 32, 24, 20, 18, 17] as const;
+export const DEFAULT_DOCUMENT_FONT_FAMILY = 'Sarabun';
+export const DOCUMENT_FONT_FAMILIES = [
+  'TH Sarabun New',
+  'TH Sarabun PSK',
+  DEFAULT_DOCUMENT_FONT_FAMILY,
+  'LINE Seed Sans TH',
+] as const;
 export type DocumentFontFamily = (typeof DOCUMENT_FONT_FAMILIES)[number];
+export const DOCUMENT_FONT_FACES = {
+  'TH Sarabun New': { file: 'THSarabunNew', weights: [400, 700] },
+  'TH Sarabun PSK': { file: 'THSarabunPSK', weights: [400, 700] },
+  Sarabun: { file: 'Sarabun', weights: [100, 200, 300, 400, 500, 600, 700, 800] },
+  'LINE Seed Sans TH': { file: 'LINESeedSansTH', weights: [100, 400, 700] },
+} satisfies Record<DocumentFontFamily, { file: string; weights: number[] }>;
+
+export const DOCUMENT_FONT_WEIGHTS: Record<number, { file: string; label: string }> = {
+  100: { file: 'Thin', label: 'บางที่สุด' },
+  200: { file: 'ExtraLight', label: 'บางพิเศษ' },
+  300: { file: 'Light', label: 'บาง' },
+  400: { file: 'Regular', label: 'ปกติ' },
+  500: { file: 'Medium', label: 'ปานกลาง' },
+  600: { file: 'SemiBold', label: 'กึ่งหนา' },
+  700: { file: 'Bold', label: 'หนา' },
+  800: { file: 'ExtraBold', label: 'หนาพิเศษ' },
+};
+
 export const DOCUMENT_LINE_HEIGHTS = [1, 1.15, 1.5, 2];
 export const DEFAULT_DOCUMENT_LINE_HEIGHT = 1.15;
 export const DEFAULT_DOCUMENT_PARAGRAPH_AFTER = 0;
@@ -47,6 +72,12 @@ export function readDocumentTextStyles(style = '') {
   const backgroundColor = readDocumentColor(values.get('background-color'));
   const family = values.get('font-family')?.replace(/^['"]|['"]$/g, '');
   const fontFamily = DOCUMENT_FONT_FAMILIES.find((name) => name.toLowerCase() === family);
+  const weight = Number(values.get('font-weight'));
+  const fontWeight = DOCUMENT_FONT_FACES[
+    fontFamily ?? DEFAULT_DOCUMENT_FONT_FAMILY
+  ].weights.includes(weight)
+    ? weight
+    : undefined;
   const align = values.get('text-align');
   const lineHeight = Number(values.get('line-height'));
   const readSpacing = (property: string) => {
@@ -66,6 +97,7 @@ export function readDocumentTextStyles(style = '') {
     color,
     backgroundColor,
     fontFamily,
+    fontWeight,
     textAlign,
     lineHeight: isDocumentLineHeight(lineHeight) ? Number(lineHeight.toFixed(2)) : undefined,
     marginBefore: readSpacing('margin-top'),

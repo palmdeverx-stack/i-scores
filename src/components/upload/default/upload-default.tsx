@@ -2,6 +2,7 @@ import type { UploadProps } from '../types';
 
 import { useDropzone } from 'react-dropzone';
 import { mergeClasses } from 'minimal-shared/utils';
+import { Trans, useTranslation } from 'react-i18next';
 
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -38,6 +39,7 @@ export function Upload({
   previewOrientation = 'horizontal',
   ...dropzoneOptions
 }: UploadProps) {
+  const { t } = useTranslation('common');
   const { getRootProps, getInputProps, isDragActive, isDragReject, fileRejections } = useDropzone({
     multiple,
     disabled,
@@ -55,10 +57,14 @@ export function Upload({
         <UploadIllustration hideBackground sx={{ width: 200 }} />
         <div className={uploadClasses.placeholder.content}>
           <div className={uploadClasses.placeholder.title}>
-            {multiple ? 'Drop or select files' : 'Drop or select a file'}
+            {t(multiple ? 'upload.multipleTitle' : 'upload.singleTitle')}
           </div>
           <div className={uploadClasses.placeholder.description}>
-            {multiple ? 'Drag files here' : 'Drag a file here'}, or <span>browse</span> your device.
+            <Trans
+              t={t}
+              i18nKey={multiple ? 'upload.multipleDescription' : 'upload.singleDescription'}
+              components={{ browse: <span /> }}
+            />
           </div>
         </div>
       </PlaceholderContainer>
@@ -92,7 +98,7 @@ export function Upload({
           <Box sx={{ gap: 1.5, display: 'flex', justifyContent: 'flex-end' }}>
             {onRemoveAll && (
               <Button size="small" variant="outlined" color="inherit" onClick={onRemoveAll}>
-                Remove All
+                {t('upload.removeAll')}
               </Button>
             )}
             {onUpload && (
@@ -104,7 +110,7 @@ export function Upload({
                 loading={loading && multiple}
                 loadingPosition="start"
               >
-                {loading && multiple ? 'Uploading...' : 'Upload'}
+                {t(loading && multiple ? 'upload.uploading' : 'upload.upload')}
               </Button>
             )}
           </Box>

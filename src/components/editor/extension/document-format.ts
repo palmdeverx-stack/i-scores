@@ -3,12 +3,6 @@ import { Mark, Extension } from '@tiptap/react';
 import { readDocumentBulletStyle, DOCUMENT_BULLET_ATTRIBUTE } from 'src/lib/document-bullets';
 import { readDocumentTextStyles, DOCUMENT_PARAGRAPH_FLAGS } from 'src/lib/document-text-format';
 import {
-  readDocumentSignatureSlot,
-  readDocumentSignaturePosition,
-  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
-  DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
-} from 'src/lib/document-signature-slot';
-import {
   readDocumentListGap,
   readDocumentNumbering,
   readDocumentListIndent,
@@ -16,15 +10,28 @@ import {
   DOCUMENT_NUMBERING_ATTRIBUTE,
   DOCUMENT_LIST_INDENT_ATTRIBUTE,
 } from 'src/lib/document-numbering';
+import {
+  readDocumentBlockKey,
+  readDocumentSignatureSlot,
+  readDocumentSignatureDate,
+  readDocumentDirectiveBlock,
+  readDocumentSignaturePosition,
+  DOCUMENT_SIGNATURE_DATE_ATTRIBUTE,
+  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
+  DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE,
+  DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
+} from 'src/lib/document-signature-slot';
 
 export const DocumentTextFormat = Mark.create({
   name: 'documentTextFormat',
+  priority: 101,
   addAttributes() {
     return {
       fontSize: { default: null, rendered: false },
       color: { default: null, rendered: false },
       backgroundColor: { default: null, rendered: false },
       fontFamily: { default: null, rendered: false },
+      fontWeight: { default: null, rendered: false },
     };
   },
   parseHTML() {
@@ -32,23 +39,24 @@ export const DocumentTextFormat = Mark.create({
       {
         tag: 'span[style]',
         getAttrs: (element) => {
-          const { fontSize, color, backgroundColor, fontFamily } = readDocumentTextStyles(
+          const { fontSize, color, backgroundColor, fontFamily, fontWeight } = readDocumentTextStyles(
             element.getAttribute('style') ?? ''
           );
-          return fontSize || color || backgroundColor || fontFamily
-            ? { fontSize, color, backgroundColor, fontFamily }
+          return fontSize || color || backgroundColor || fontFamily || fontWeight
+            ? { fontSize, color, backgroundColor, fontFamily, fontWeight }
             : false;
         },
       },
     ];
   },
   renderHTML({ mark }) {
-    const { fontSize, color, backgroundColor, fontFamily } = mark.attrs;
+    const { fontSize, color, backgroundColor, fontFamily, fontWeight } = mark.attrs;
     const style = [
       fontSize && `font-size:${fontSize}px`,
       color && `color:${color}`,
       backgroundColor && `background-color:${backgroundColor}`,
       fontFamily && `font-family:${fontFamily}`,
+      fontWeight && `font-weight:${fontWeight}`,
     ]
       .filter(Boolean)
       .join(';');
@@ -93,6 +101,33 @@ export const DocumentParagraphFormat = Extension.create({
       {
         types: ['paragraph'],
         attributes: {
+          directiveBlock: {
+            default: null,
+            keepOnSplit: false,
+            parseHTML: (element: HTMLElement) =>
+              readDocumentDirectiveBlock(
+                element.getAttribute(DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE)
+              ) ?? null,
+            renderHTML: ({ directiveBlock, signatureSlot }) => {
+              const key =
+                !readDocumentSignatureSlot(signatureSlot) &&
+                readDocumentDirectiveBlock(directiveBlock);
+              return key ? { [DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE]: key } : {};
+            },
+          },
+          signatureDate: {
+            default: null,
+            keepOnSplit: false,
+            parseHTML: (element: HTMLElement) =>
+              readDocumentSignatureDate(element.getAttribute(DOCUMENT_SIGNATURE_DATE_ATTRIBUTE)) ??
+              null,
+            renderHTML: ({ signatureDate, signatureSlot, directiveBlock }) => {
+              const date =
+                readDocumentBlockKey({ signatureSlot, directiveBlock }) &&
+                readDocumentSignatureDate(signatureDate);
+              return date ? { [DOCUMENT_SIGNATURE_DATE_ATTRIBUTE]: date } : {};
+            },
+          },
           signaturePosition: {
             default: null,
             keepOnSplit: false,
@@ -100,8 +135,8 @@ export const DocumentParagraphFormat = Extension.create({
               const value = element.getAttribute(DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE);
               return readDocumentSignaturePosition(value) ? value : null;
             },
-            renderHTML: ({ signaturePosition, signatureSlot }) => {
-              const position = readDocumentSignatureSlot(signatureSlot)
+            renderHTML: ({ signaturePosition, signatureSlot, directiveBlock }) => {
+              const position = readDocumentBlockKey({ signatureSlot, directiveBlock })
                 ? readDocumentSignaturePosition(signaturePosition)
                 : undefined;
               if (!position) return {};

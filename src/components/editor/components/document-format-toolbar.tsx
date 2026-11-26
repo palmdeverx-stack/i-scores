@@ -1,24 +1,36 @@
+import type { KeyboardEvent } from 'react';
 import type { Editor } from '@tiptap/react';
 
+import { useId, useState } from 'react';
 import { useEditorState } from '@tiptap/react';
 
+import Menu from '@mui/material/Menu';
 import Stack from '@mui/material/Stack';
-import Select from '@mui/material/Select';
+import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
+import ListItemIcon from '@mui/material/ListItemIcon';
 import NativeSelect from '@mui/material/NativeSelect';
 import OutlinedInput from '@mui/material/OutlinedInput';
 
 import {
-  DOCUMENT_FONT_SIZES,
+  DOCUMENT_FONT_FACES,
+  DOCUMENT_FONT_WEIGHTS,
   DOCUMENT_FONT_FAMILIES,
-  DEFAULT_DOCUMENT_FONT_SIZE,
+  DEFAULT_DOCUMENT_FONT_FAMILY,
 } from 'src/lib/document-text-format';
 
-import { RiAddLine, RiSubtractLine } from 'src/components/remix-icon';
+import {
+  RiAddLine,
+  RiCheckLine,
+  RiSubtractLine,
+  RiArrowDownSLine,
+  RiArrowRightSLine,
+} from 'src/components/remix-icon';
 
 import { DocumentParagraphMenu } from './document-paragraph-menu';
+import { DocumentFontSizeSelect } from './document-font-size-select';
 import { DocumentTextColors, setDocumentTextFormat } from './document-text-colors';
 
 export function DocumentFormatToolbar({
@@ -34,14 +46,6 @@ export function DocumentFormatToolbar({
   rulerUnit: 'cm' | 'in';
   onRulerUnitChange: (unit: 'cm' | 'in') => void;
 }) {
-  const selection = useEditorState({
-    editor,
-    selector: ({ editor: current }) => ({
-      fontSize: current.getAttributes('documentTextFormat').fontSize ?? DEFAULT_DOCUMENT_FONT_SIZE,
-      fontFamily: current.getAttributes('documentTextFormat').fontFamily ?? '',
-    }),
-  });
-
   return (
     <Stack
       direction="row"
@@ -60,43 +64,8 @@ export function DocumentFormatToolbar({
         '& .MuiNativeSelect-icon': { right: 4 },
       }}
     >
-      <Select
-        size="small"
-        displayEmpty
-        value={selection.fontFamily}
-        inputProps={{ 'aria-label': 'ฟอนต์' }}
-        onChange={(event) =>
-          setDocumentTextFormat(editor, {
-            fontFamily: DOCUMENT_FONT_FAMILIES.find((font) => font === event.target.value) ?? null,
-          })
-        }
-        sx={{ minWidth: 105 }}
-      >
-        <MenuItem value="">Default</MenuItem>
-        {DOCUMENT_FONT_FAMILIES.map((font) => (
-          <MenuItem key={font} value={font} sx={{ fontFamily: font }}>
-            {font}
-          </MenuItem>
-        ))}
-      </Select>
-      <Select
-        size="small"
-        displayEmpty
-        value={selection.fontSize}
-        inputProps={{ 'aria-label': 'ขนาดตัวอักษร' }}
-        onChange={(event) =>
-          setDocumentTextFormat(editor, { fontSize: Number(event.target.value) || null })
-        }
-      >
-        {!DOCUMENT_FONT_SIZES.includes(selection.fontSize) && (
-          <MenuItem value={selection.fontSize}>{selection.fontSize}</MenuItem>
-        )}
-        {DOCUMENT_FONT_SIZES.map((size) => (
-          <MenuItem value={size} key={size}>
-            {size}
-          </MenuItem>
-        ))}
-      </Select>
+      <DocumentFontMenu editor={editor} />
+      <DocumentFontSizeSelect editor={editor} />
       <DocumentParagraphMenu editor={editor} />
       <Stack
         direction="row"
@@ -143,5 +112,127 @@ export function DocumentFormatToolbar({
       </NativeSelect>
       <DocumentTextColors editor={editor} />
     </Stack>
+  );
+}
+
+function DocumentFontMenu({ editor }: { editor: Editor }) {
+  const menuId = useId();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [submenu, setSubmenu] = useState<{
+    font: (typeof DOCUMENT_FONT_FAMILIES)[number];
+    anchor: HTMLElement;
+  } | null>(null);
+  const { family, weight } = useEditorState({
+    editor,
+    selector: ({ editor: current }) => {
+      const format = current.getAttributes('documentTextFormat');
+      return {
+        family:
+          DOCUMENT_FONT_FAMILIES.find((font) => font === format.fontFamily) ??
+          DEFAULT_DOCUMENT_FONT_FAMILY,
+        weight: current.isActive('bold') ? 700 : (format.fontWeight ?? 400),
+      };
+    },
+  });
+
+  const close = () => {
+    setSubmenu(null);
+    setAnchor(null);
+  };
+
+  return (
+    <>
+      <Button
+        size="small"
+        variant="outlined"
+        color="inherit"
+        aria-label={`ฟอนต์ ${family}`}
+        aria-haspopup="menu"
+        aria-expanded={!!anchor}
+        aria-controls={anchor ? menuId : undefined}
+        endIcon={<RiArrowDownSLine size={16} />}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={(event) => setAnchor(event.currentTarget)}
+        sx={{
+          height: 32,
+          minWidth: 105,
+          justifyContent: 'space-between',
+          borderColor: 'divider',
+          borderRadius: 0.75,
+          px: 1,
+          fontSize: '0.8125rem',
+          fontWeight: 400,
+          textTransform: 'none',
+        }}
+      >
+        {family}
+      </Button>
+      <Menu
+        anchorEl={anchor}
+        open={!!anchor}
+        onClose={close}
+        disableRestoreFocus
+        slotProps={{ list: { id: menuId, 'aria-label': 'ตระกูลฟอนต์' } }}
+      >
+        {DOCUMENT_FONT_FAMILIES.map((font) => (
+          <MenuItem
+            key={font}
+            selected={family === font}
+            aria-haspopup="menu"
+            aria-expanded={submenu?.font === font}
+            onClick={(event) => setSubmenu({ font, anchor: event.currentTarget })}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowRight') {
+                event.preventDefault();
+                setSubmenu({ font, anchor: event.currentTarget });
+              }
+            }}
+            sx={{ gap: 1, fontFamily: font, fontWeight: 400 }}
+          >
+            <ListItemIcon sx={{ minWidth: '20px !important' }}>
+              {family === font && <RiCheckLine size={16} />}
+            </ListItemIcon>
+            {font}
+            <RiArrowRightSLine size={16} style={{ marginInlineStart: 'auto' }} />
+          </MenuItem>
+        ))}
+      </Menu>
+      <Menu
+        anchorEl={submenu?.anchor}
+        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+        open={!!submenu}
+        onClose={(_, reason) => (reason === 'escapeKeyDown' ? setSubmenu(null) : close())}
+        slotProps={{
+          list: {
+            'aria-label': 'น้ำหนักฟอนต์',
+            onKeyDown: (event: KeyboardEvent) => {
+              if (event.key === 'ArrowLeft') setSubmenu(null);
+            },
+          },
+        }}
+      >
+        {submenu &&
+          DOCUMENT_FONT_FACES[submenu.font].weights.map((value) => {
+            const selected = family === submenu.font && weight === value;
+            return (
+              <MenuItem
+                key={value}
+                selected={selected}
+                sx={{ fontFamily: submenu.font, fontWeight: value }}
+                onClick={() => {
+                  setDocumentTextFormat(editor, { fontFamily: submenu.font, fontWeight: value });
+                  close();
+                }}
+              >
+                <ListItemIcon sx={{ minWidth: '24px !important' }}>
+                  {selected && <RiCheckLine size={16} />}
+                </ListItemIcon>
+                {DOCUMENT_FONT_WEIGHTS[value].label}
+              </MenuItem>
+            );
+          })}
+      </Menu>
+    </>
   );
 }

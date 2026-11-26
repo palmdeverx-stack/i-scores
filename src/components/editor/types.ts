@@ -30,6 +30,7 @@ export type EditorProps = UseEditorOptions & {
   fullItem?: boolean;
   allowMedia?: boolean;
   documentFormat?: boolean;
+  documentSidebar?: React.ReactNode;
   documentSignatures?: DocumentElectronicSignatures;
   documentPage?: {
     landscape: boolean;

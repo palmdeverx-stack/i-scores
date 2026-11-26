@@ -2,12 +2,20 @@ import type { EditorView } from '@tiptap/pm/view';
 import type { DocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 
 import { Extension } from '@tiptap/react';
-import { closeHistory } from '@tiptap/pm/history';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Plugin, PluginKey, NodeSelection } from '@tiptap/pm/state';
 
-import { readDocumentSignatureSlot } from 'src/lib/document-signature-slot';
 import { formatElectronicSignatureDate } from 'src/lib/document-electronic-signatures';
+import { readDocumentBlockKey, readDocumentSignatureSlot } from 'src/lib/document-signature-slot';
+
+export const DOCUMENT_SIGNATURE_ACTION_EVENT = 'document-signature-actions';
+
+export type DocumentSignatureActionTarget = {
+  anchor: HTMLElement;
+  getPos: () => number | undefined;
+  slot: string;
+  kind: 'signature' | 'directive';
+};
 
 export const DOCUMENT_SIGNATURE_CONTROLS_CLASS = 'document-signature-controls';
 export const DOCUMENT_SIGNATURE_HANDLE_CLASS = 'document-signature-drag-handle';
@@ -22,6 +30,26 @@ export const DOCUMENT_SIGNATURE_DATE_CLASS = 'document-signature-date';
 const PX_PER_CM = 96 / 2.54;
 const CENTER_SNAP_DISTANCE_PX = 8;
 
+const DRAG_DROP_ICON =
+  'M16 13l6.96 4.06-2.97.85 2.13 3.68-1.74 1-2.12-3.68-2.22 2.15L16 13zM14 6h2v2h5a1 1 0 0 1 1 1v4h-2v-3H10v10h4v2H9a1 1 0 0 1-1-1v-5H6v-2h2V9a1 1 0 0 1 1-1h5V6zM2 14h2v2H2zm0-4h2v2H2zm0-4h2v2H2zm0-4h2v2H2zm4 0h2v2H6zm4 0h2v2h-2zm4 0h2v2h-2z';
+
+const MORE_ICON =
+  'M12 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm0 7.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm0 7.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z';
+
+function createControlIcon(document: Document, shape: string) {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(namespace, 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('width', '16');
+  icon.setAttribute('height', '16');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('fill', 'currentColor');
+  const path = document.createElementNS(namespace, 'path');
+  path.setAttribute('d', shape);
+  icon.append(path);
+  return icon;
+}
+
 function getPlacement(
   view: EditorView,
   source: number,
@@ -34,7 +62,7 @@ function getPlacement(
   if (
     !view.editable ||
     !node ||
-    !readDocumentSignatureSlot(node.attrs.signatureSlot) ||
+    !readDocumentBlockKey(node.attrs) ||
     !(block instanceof HTMLElement)
   )
     return undefined;
@@ -188,68 +216,73 @@ export const DocumentSignatureDrag = Extension.create({
             const widgets: Decoration[] = [];
             const signatures = documentSignatureDisplayKey.getState(state) ?? {};
             state.doc.forEach((node, position) => {
-              const slot = readDocumentSignatureSlot(node.attrs.signatureSlot);
+              const slot = readDocumentBlockKey(node.attrs);
               if (!slot) return;
-              const signature = signatures[slot];
-              let leadingBreaks = 0;
-              let lineStart = 0;
-              let lineText = '';
-              let signatureLine: number | undefined;
-              node.forEach((child, offset) => {
-                if (signatureLine !== undefined) return;
-                if (child.type.name === 'hardBreak') {
-                  if (offset === leadingBreaks) leadingBreaks += child.nodeSize;
-                  lineStart = offset + child.nodeSize;
-                  lineText = '';
-                  return;
-                }
-                lineText += child.textContent;
-                if (lineText.trimStart().startsWith('ลงชื่อ')) signatureLine = lineStart;
-              });
-              widgets.push(
-                Decoration.widget(
-                  position + 1 + (signatureLine ?? leadingBreaks),
-                  (view) => {
-                    const document = view.dom.ownerDocument;
-                    const anchor = document.createElement('span');
-                    anchor.className = DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS;
-                    const preview = document.createElement('span');
-                    preview.className = DOCUMENT_SIGNATURE_PREVIEW_CLASS;
-                    if (signature) {
-                      const image = document.createElement('img');
-                      image.src = signature.image;
-                      image.alt = 'ลายเซ็น';
-                      preview.append(image);
-                    } else {
-                      preview.textContent = 'รอลงนาม';
-                    }
-                    anchor.append(preview);
-                    return anchor;
-                  },
-                  {
-                    key: `signature-preview-${slot}-${signature?.signedAt ?? 'pending'}`,
-                    side: -1,
-                    stopEvent: () => true,
+              const isSignature = Boolean(readDocumentSignatureSlot(node.attrs.signatureSlot));
+              const kind = isSignature ? 'signature' : 'directive';
+              const blockLabel = isSignature ? 'บล็อกลงนาม' : 'บล็อกเกษียน';
+              const signature = isSignature ? signatures[slot] : undefined;
+              if (isSignature) {
+                let leadingBreaks = 0;
+                let lineStart = 0;
+                let lineText = '';
+                let signatureLine: number | undefined;
+                node.forEach((child, offset) => {
+                  if (signatureLine !== undefined) return;
+                  if (child.type.name === 'hardBreak') {
+                    if (offset === leadingBreaks) leadingBreaks += child.nodeSize;
+                    lineStart = offset + child.nodeSize;
+                    lineText = '';
+                    return;
                   }
-                )
-              );
-              if (signature) {
+                  lineText += child.textContent;
+                  if (lineText.trimStart().startsWith('ลงชื่อ')) signatureLine = lineStart;
+                });
                 widgets.push(
                   Decoration.widget(
-                    position + node.nodeSize - 1,
+                    position + 1 + (signatureLine ?? leadingBreaks),
                     (view) => {
-                      const date = view.dom.ownerDocument.createElement('span');
-                      date.className = DOCUMENT_SIGNATURE_DATE_CLASS;
-                      date.textContent = formatElectronicSignatureDate(signature.signedAt);
-                      return date;
+                      const document = view.dom.ownerDocument;
+                      const anchor = document.createElement('span');
+                      anchor.className = DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS;
+                      const preview = document.createElement('span');
+                      preview.className = DOCUMENT_SIGNATURE_PREVIEW_CLASS;
+                      if (signature) {
+                        const image = document.createElement('img');
+                        image.src = signature.image;
+                        image.alt = 'ลายเซ็น';
+                        preview.append(image);
+                      } else {
+                        preview.textContent = 'รอลงนาม';
+                      }
+                      anchor.append(preview);
+                      return anchor;
                     },
                     {
-                      key: `signature-date-${slot}-${signature.signedAt}`,
-                      side: 1,
+                      key: `signature-preview-${slot}-${signature?.signedAt ?? 'pending'}`,
+                      side: -1,
                       stopEvent: () => true,
                     }
                   )
                 );
+                if (signature) {
+                  widgets.push(
+                    Decoration.widget(
+                      position + node.nodeSize - 1,
+                      (view) => {
+                        const date = view.dom.ownerDocument.createElement('span');
+                        date.className = DOCUMENT_SIGNATURE_DATE_CLASS;
+                        date.textContent = formatElectronicSignatureDate(signature.signedAt);
+                        return date;
+                      },
+                      {
+                        key: `signature-date-${slot}-${signature.signedAt}`,
+                        side: 1,
+                        stopEvent: () => true,
+                      }
+                    )
+                  );
+                }
               }
               widgets.push(
                 Decoration.widget(
@@ -263,10 +296,10 @@ export const DocumentSignatureDrag = Extension.create({
                     handle.type = 'button';
                     handle.className = DOCUMENT_SIGNATURE_HANDLE_CLASS;
                     handle.draggable = true;
-                    handle.textContent = '⠿';
+                    handle.append(createControlIcon(document, DRAG_DROP_ICON));
                     handle.setAttribute(
                       'aria-label',
-                      'ลากเพื่อวางบล็อกลงนามบนหน้ากระดาษ หรือใช้ปุ่มลูกศร'
+                      `ลากเพื่อวาง${blockLabel}บนหน้ากระดาษ หรือใช้ปุ่มลูกศร`
                     );
                     handle.addEventListener('dragstart', (event) => {
                       event.stopPropagation();
@@ -314,37 +347,22 @@ export const DocumentSignatureDrag = Extension.create({
                       event.preventDefault();
                       placeBlock(view, source - 1, bounds.left + x, bounds.top + y);
                     });
-                    const remove = document.createElement('button');
-                    remove.type = 'button';
-                    remove.setAttribute('aria-label', 'ลบบล็อกลงนาม');
-                    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-                    svg.setAttribute('viewBox', '0 0 24 24');
-                    svg.setAttribute('width', '16');
-                    svg.setAttribute('height', '16');
-                    svg.setAttribute('aria-hidden', 'true');
-                    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-                    path.setAttribute('d', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5');
-                    path.setAttribute('fill', 'none');
-                    path.setAttribute('stroke', 'currentColor');
-                    path.setAttribute('stroke-width', '1.75');
-                    path.setAttribute('stroke-linecap', 'round');
-                    path.setAttribute('stroke-linejoin', 'round');
-                    svg.append(path);
-                    remove.append(svg);
-                    remove.addEventListener('click', () => {
-                      const positionInBlock = getPos();
-                      if (!view.editable || positionInBlock === undefined) return;
-                      const source = positionInBlock - 1;
-                      const block = view.state.doc.nodeAt(source);
-                      if (!block || block.attrs.signatureSlot !== slot) return;
-                      const transaction = closeHistory(
-                        view.state.tr.delete(source, source + block.nodeSize)
+                    const actions = document.createElement('button');
+                    actions.type = 'button';
+                    actions.append(createControlIcon(document, MORE_ICON));
+                    actions.setAttribute('aria-label', `ตัวเลือก${blockLabel}`);
+                    actions.setAttribute('aria-haspopup', 'menu');
+                    actions.addEventListener('click', () => {
+                      if (!view.editable) return;
+                      view.dom.dispatchEvent(
+                        new CustomEvent<DocumentSignatureActionTarget>(
+                          DOCUMENT_SIGNATURE_ACTION_EVENT,
+                          { detail: { anchor: actions, getPos, slot, kind } }
+                        )
                       );
-                      view.dispatch(transaction.scrollIntoView());
-                      view.focus();
                     });
 
-                    controls.append(handle, remove);
+                    controls.append(handle, actions);
                     return controls;
                   },
                   { key: `signature-drag-${slot}`, side: -1, stopEvent: () => true }
@@ -393,7 +411,7 @@ export const DocumentSignatureDrag = Extension.create({
               const source = getPos();
               if (
                 source === undefined ||
-                view.state.doc.nodeAt(source - 1)?.attrs.signatureSlot !== slot
+                readDocumentBlockKey(view.state.doc.nodeAt(source - 1)?.attrs) !== slot
               )
                 return true;
               placeBlock(view, source - 1, event.clientX - offsetX, event.clientY - offsetY, true);
