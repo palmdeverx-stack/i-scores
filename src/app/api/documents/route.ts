@@ -24,6 +24,7 @@ import {
 
 import { resolveDocumentType } from './resolve-document-type';
 import { validateDirectivePlan } from './validate-directive-plan';
+import { validateDocumentDepartments } from './validate-document-department';
 
 // ----------------------------------------------------------------------
 
@@ -104,6 +105,10 @@ export async function POST(request: Request) {
   const reserve = body.action === 'reserve';
   if (body.action !== undefined && !reserve)
     return NextResponse.json({ message: 'คำสั่งไม่ถูกต้อง' }, { status: 400 });
+  const issueDepartmentId = body.issueDepartmentId || null;
+  if (issueDepartmentId && (reserve || body.issueNumber !== true || !z.uuid().safeParse(issueDepartmentId).success)) {
+    return NextResponse.json({ message: 'ฝ่ายที่ใช้ออกเลขไม่ถูกต้อง' }, { status: 400 });
+  }
   if ((reserve || body.issueNumber === true) && !(await canIssueDocumentNumber(caller))) {
     return NextResponse.json({ message: DOCUMENT_NUMBER_PERMISSION_DENIED }, { status: 403 });
   }
@@ -186,6 +191,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์แนบไฟล์กับเอกสาร' }, { status: 403 });
   }
   const documentId = attachments.length ? crypto.randomUUID() : undefined;
+  if (!(await validateDocumentDepartments(caller.schoolId, issueDepartmentId, (content?.success ? content.data.departmentId : undefined)))) {
+    return NextResponse.json({ message: 'ไม่พบหน่วยงานที่เลือกในโรงเรียนนี้' }, { status: 400 });
+  }
   const uploaded: { id: string; name: string }[] = [];
   const uploadedPaths: string[] = [];
   if (content?.success) delete content.data.attachmentFiles;
@@ -224,7 +232,10 @@ export async function POST(request: Request) {
       purpose: purpose || null,
       content: reserve ? null : content ? content.data : null,
       status: reserve ? 'reserved' : 'draft',
-      ...(body.issueNumber === true && { issue_document_number: true }),
+      ...(body.issueNumber === true && {
+        issue_document_number: true,
+        document_number_department_id: issueDepartmentId,
+      }),
     })
     .select(DOCUMENT_FIELDS)
     .single();

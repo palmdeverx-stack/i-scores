@@ -44,6 +44,21 @@ import {
   DOCUMENT_NUMBERING_ATTRIBUTE,
   DOCUMENT_LIST_INDENT_ATTRIBUTE,
 } from './document-numbering';
+import {
+  readDocumentField,
+  isMultiDocumentField,
+  DOCUMENT_FIELD_ATTRIBUTE,
+  readDocumentFieldDateValue,
+  readDocumentFieldSelections,
+  DOCUMENT_FIELD_KIND_ATTRIBUTE,
+  DOCUMENT_FIELD_LABEL_ATTRIBUTE,
+  DOCUMENT_FIELD_PROMPT_ATTRIBUTE,
+  DOCUMENT_FIELD_SELECTIONS_ATTRIBUTE,
+  DOCUMENT_FIELD_DATE_VALUE_ATTRIBUTE,
+  DOCUMENT_FIELD_PRESENTATION_ATTRIBUTE,
+  DOCUMENT_FIELD_DATE_DISPLAY_ATTRIBUTE,
+  DOCUMENT_FIELD_OPTION_SOURCE_ATTRIBUTE,
+} from './document-fields';
 
 const allowedTags = new Set([
   'p',
@@ -191,7 +206,25 @@ export function sanitizeDocumentRichText(html: string, preserveSpacing = false):
     )
       .filter(Boolean)
       .join(';');
-    if (tag === 'span' && !formatting) return content;
+    const field = tag === 'span' ? readDocumentField(
+      attributes.find(({ name }) => name === DOCUMENT_FIELD_ATTRIBUTE)?.value,
+      attributes.find(({ name }) => name === DOCUMENT_FIELD_LABEL_ATTRIBUTE)?.value,
+      attributes.find(({ name }) => name === DOCUMENT_FIELD_KIND_ATTRIBUTE)?.value,
+      attributes.find(({ name }) => name === DOCUMENT_FIELD_PRESENTATION_ATTRIBUTE)?.value,
+      attributes.find(({ name }) => name === DOCUMENT_FIELD_PROMPT_ATTRIBUTE)?.value,
+      attributes.find(({ name }) => name === DOCUMENT_FIELD_DATE_DISPLAY_ATTRIBUTE)?.value,
+      attributes.find(({ name }) => name === DOCUMENT_FIELD_OPTION_SOURCE_ATTRIBUTE)?.value
+    ) : undefined;
+    if (tag === 'span' && !formatting && !field) return content;
+    const fieldDateValue = field?.kind === 'date'
+      ? readDocumentFieldDateValue(attributes.find(({ name }) => name === DOCUMENT_FIELD_DATE_VALUE_ATTRIBUTE)?.value)
+      : undefined;
+    const fieldSelections = field && isMultiDocumentField(field.kind)
+      ? readDocumentFieldSelections(attributes.find(({ name }) => name === DOCUMENT_FIELD_SELECTIONS_ATTRIBUTE)?.value)
+      : [];
+    const fieldAttrs = field
+      ? ` ${DOCUMENT_FIELD_ATTRIBUTE}="${field.key}" ${DOCUMENT_FIELD_KIND_ATTRIBUTE}="${field.kind}" ${DOCUMENT_FIELD_LABEL_ATTRIBUTE}="${escapeHtml(field.label)}"${field.presentation ? ` ${DOCUMENT_FIELD_PRESENTATION_ATTRIBUTE}="${field.presentation}"` : ''}${field.prompt ? ` ${DOCUMENT_FIELD_PROMPT_ATTRIBUTE}="${escapeHtml(field.prompt)}"` : ''}${field.dateDisplay ? ` ${DOCUMENT_FIELD_DATE_DISPLAY_ATTRIBUTE}="${field.dateDisplay}"` : ''}${fieldDateValue ? ` ${DOCUMENT_FIELD_DATE_VALUE_ATTRIBUTE}="${fieldDateValue}"` : ''}${field.optionSource ? ` ${DOCUMENT_FIELD_OPTION_SOURCE_ATTRIBUTE}="${field.optionSource}"` : ''}${fieldSelections.length ? ` ${DOCUMENT_FIELD_SELECTIONS_ATTRIBUTE}="${escapeHtml(JSON.stringify(fieldSelections))}"` : ''}`
+      : '';
     const attrs = formatting ? ` style="${formatting}"` : '';
     const start =
       tag === 'ol'
@@ -278,7 +311,7 @@ export function sanitizeDocumentRichText(html: string, preserveSpacing = false):
       ? ` ${DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE}="${signaturePosition}"`
       : '';
     const signatureAttribute = slot ? ` ${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}="${slot}"` : '';
-    return `<${tag}${attrs}${signatureAttribute}${directiveAttribute}${dateAttribute}${positionAttribute}${bulletAttribute}${orderedListStart}${orderedListFormat}${orderedListIndent}${orderedListGap}${paragraphFlags}${tableAttributes}>${content}</${tag}>`;
+    return `<${tag}${attrs}${fieldAttrs}${signatureAttribute}${directiveAttribute}${dateAttribute}${positionAttribute}${bulletAttribute}${orderedListStart}${orderedListFormat}${orderedListIndent}${orderedListGap}${paragraphFlags}${tableAttributes}>${content}</${tag}>`;
   }
 
   const result = tree

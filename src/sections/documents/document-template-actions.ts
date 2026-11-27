@@ -1,5 +1,7 @@
 import type { DocumentTemplate } from './document-template-schema';
 
+import { DOCUMENT_ATTACHMENT_TYPES } from './incoming-registration-schema';
+
 const ENDPOINT = '/api/documents/templates';
 
 export const DOCUMENT_TEMPLATES_QUERY_KEY = 'school-document-templates';
@@ -42,15 +44,64 @@ export function saveDocumentTemplate(
   create: boolean,
   mode: 'draft' | 'publish',
   template: DocumentTemplate,
-  system = false
+  system = false,
+  files: File[] = []
 ) {
   return request<{ template: DocumentTemplate }>(
     '',
     {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slug, create, mode, template }),
+      ...templateSaveBody({ slug, create, mode, template }, files),
     },
+    system
+  );
+}
+
+function templateSaveBody(payload: object, files: File[]): RequestInit {
+  if (!files.length) {
+    return { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) };
+  }
+  const body = new FormData();
+  body.set('template', JSON.stringify(payload));
+  files.forEach((file) => body.append('attachments', file));
+  return { body };
+}
+
+export function templateAttachmentUrl(
+  slug: string,
+  id: string,
+  version: 'draft' | 'published' = 'draft'
+) {
+  return `${ENDPOINT}?${new URLSearchParams({ slug, attachment: id, version })}`;
+}
+
+export function copyTemplateAttachments(
+  slug: string,
+  files: NonNullable<DocumentTemplate['content']['attachmentFiles']>,
+  version: 'draft' | 'published',
+  signal?: AbortSignal
+) {
+  return Promise.all(
+    files.map(async ({ id, name }) => {
+      const response = await fetch(templateAttachmentUrl(slug, id, version), {
+        cache: 'no-store',
+        signal,
+      });
+      if (!response.ok) throw new Error(`คัดลอกไฟล์แนบ ${name} ไม่สำเร็จ`);
+      const blob = await response.blob();
+      const type =
+        Object.entries(DOCUMENT_ATTACHMENT_TYPES).find(([, extensions]) =>
+          extensions.some((extension) => name.toLowerCase().endsWith(extension))
+        )?.[0] ?? blob.type;
+      return new File([blob], name, { type });
+    })
+  );
+}
+
+export function deleteDocumentTemplate(slug: string, system = false) {
+  return request<{ deleted: true }>(
+    `?slug=${encodeURIComponent(slug)}`,
+    { method: 'DELETE' },
     system
   );
 }

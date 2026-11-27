@@ -99,8 +99,15 @@ const rawNavData: NavSectionProps['data'] = [
     subheader: 'เอกสารระบบ',
     items: [
       {
-        title: 'แม่แบบติดระบบ',
+        title: 'แม่แบบกลาง',
         path: paths.master.systemDocumentTemplates,
+        icon: <RiFileTextLine />,
+        allowedRoles: ['master_admin'],
+      },
+
+      {
+        title: 'ช่องข้อมูลเอกสาร',
+        path: paths.master.documentFields,
         icon: <RiFileTextLine />,
         allowedRoles: ['master_admin'],
       },

@@ -6,7 +6,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Plugin, PluginKey, NodeSelection } from '@tiptap/pm/state';
 
 import { formatElectronicSignatureDate } from 'src/lib/document-electronic-signatures';
-import { readDocumentBlockKey, readDocumentSignatureSlot } from 'src/lib/document-signature-slot';
+import { readDocumentBlockKey, readDocumentSignatureSlot, DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER } from 'src/lib/document-signature-slot';
 
 export const DOCUMENT_SIGNATURE_ACTION_EVENT = 'document-signature-actions';
 
@@ -215,10 +215,11 @@ export const DocumentSignatureDrag = Extension.create({
           decorations(state) {
             const widgets: Decoration[] = [];
             const signatures = documentSignatureDisplayKey.getState(state) ?? {};
-            state.doc.forEach((node, position) => {
+            state.doc.descendants((node, position, parent) => {
               const slot = readDocumentBlockKey(node.attrs);
-              if (!slot) return;
+              if (!slot) return true;
               const isSignature = Boolean(readDocumentSignatureSlot(node.attrs.signatureSlot));
+              if (parent !== state.doc && !isSignature) return false;
               const kind = isSignature ? 'signature' : 'directive';
               const blockLabel = isSignature ? 'บล็อกลงนาม' : 'บล็อกเกษียน';
               const signature = isSignature ? signatures[slot] : undefined;
@@ -362,12 +363,27 @@ export const DocumentSignatureDrag = Extension.create({
                       );
                     });
 
-                    controls.append(handle, actions);
+                    if (parent === state.doc) controls.append(handle);
+                    controls.append(actions);
                     return controls;
                   },
                   { key: `signature-drag-${slot}`, side: -1, stopEvent: () => true }
                 )
               );
+              return false;
+            });
+            state.doc.descendants((node, position) => {
+              if (node.type.name !== 'paragraph') return true;
+              if (node.textContent.trim() === DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER) {
+                widgets.push(Decoration.widget(position + 1, (view) => {
+                  const preview = view.dom.ownerDocument.createElement('span');
+                  preview.className = DOCUMENT_SIGNATURE_PREVIEW_CLASS;
+                  preview.style.position = 'static';
+                  preview.textContent = 'ตำแหน่งลงนาม';
+                  return preview;
+                }, { key: 'memo-signature-placeholder', side: -1 }));
+              }
+              return false;
             });
             return DecorationSet.create(state.doc, widgets);
           },

@@ -22,9 +22,9 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
-import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 
+import { ThaiDateAdapter } from 'src/locales/thai-date-adapter';
 import { readDocumentImageSource } from 'src/lib/document-image';
 import { DOCUMENT_DIRECTIVE_TYPES_QUERY_KEY } from 'src/lib/document-directive-types';
 import { readElectronicSignatureImage } from 'src/lib/document-electronic-signatures';
@@ -52,34 +52,11 @@ import { listDocumentSigners, listDocumentDirectiveTypes } from '../document-act
 
 type DirectiveType = Awaited<ReturnType<typeof listDocumentDirectiveTypes>>[number];
 
-class ThaiSignatureDateAdapter extends AdapterDayjs {
-  constructor(...args: ConstructorParameters<typeof AdapterDayjs>) {
-    super(...args);
-
-    const formatDate = this.formatByString;
-    const parseDate = this.parse;
-    this.formatByString = (value, format) =>
-      formatDate(
-        value,
-        format.replace(/\[[^\]]*\]|YYYY/g, (token) =>
-          token === 'YYYY' ? `[${value.year() + 543}]` : token
-        )
-      );
-    this.parse = (value, format) => {
-      const gregorianValue = format.includes('YYYY')
-        ? value.replace(/\b\d{4}\b/, (year) =>
-            Number(year) >= 2400 ? String(Number(year) - 543) : year
-          )
-        : value;
-      return parseDate(gregorianValue, format);
-    };
-  }
-}
-
 export function DocumentDirectiveCard({
   schoolId,
   authorName,
   compact = false,
+  allowSignature = true,
   disabled,
   steps,
   onChange,
@@ -90,6 +67,7 @@ export function DocumentDirectiveCard({
   schoolId: string;
   authorName: string;
   compact?: boolean;
+  allowSignature?: boolean;
   disabled: boolean;
   steps: DocumentDirectiveStep[];
   insertedIds: string[];
@@ -355,6 +333,7 @@ export function DocumentDirectiveCard({
                   </ListItemIcon>
                   แก้ไขการเกษียน
                 </MenuItem>
+                {allowSignature && (
                 <MenuItem
                   disabled={disabled || !authorName.trim() || Boolean(step.signatureImage)}
                   onClick={() => {
@@ -371,6 +350,7 @@ export function DocumentDirectiveCard({
                   </ListItemIcon>
                   ลงชื่อกำกับการเกษียน
                 </MenuItem>
+                )}
                 <MenuItem
                   disabled={
                     disabled ||
@@ -431,7 +411,7 @@ export function DocumentDirectiveCard({
               disabled={disabled}
               showInkControls
             />
-            <LocalizationProvider dateAdapter={ThaiSignatureDateAdapter} adapterLocale="th">
+            <LocalizationProvider dateAdapter={ThaiDateAdapter} adapterLocale="th">
               <DatePicker
                 label="วันที่ลงนาม (พ.ศ.)"
                 format="D MMMM YYYY"

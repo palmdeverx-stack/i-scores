@@ -27,6 +27,35 @@ export const DocumentKeyboard = Extension.create({
   priority: 110,
   addKeyboardShortcuts() {
     return {
+      Backspace: () => {
+        const { editor } = this;
+        const { selection, doc } = editor.state;
+        const { $from } = selection;
+        if (!selection.empty || $from.parentOffset !== 0) return false;
+
+        for (let depth = $from.depth - 1; depth > 0; depth -= 1) {
+          if ($from.index(depth) !== 0) return false;
+          if ($from.node(depth).type.name !== 'table') continue;
+
+          const tableStart = $from.before(depth);
+          const previous = doc.resolve(tableStart).nodeBefore;
+          if (
+            previous?.type.name !== 'paragraph' ||
+            previous.textContent.trim() ||
+            readDocumentBlockKey(previous.attrs)
+          )
+            return false;
+          for (let index = 0; index < previous.childCount; index += 1) {
+            const child = previous.child(index);
+            if (!child.isText && child.type.name !== 'hardBreak') return false;
+          }
+          return editor.commands.deleteRange({
+            from: tableStart - previous.nodeSize,
+            to: tableStart,
+          });
+        }
+        return false;
+      },
       Enter: () => {
         const { editor } = this;
         const { $from, $to } = editor.state.selection;

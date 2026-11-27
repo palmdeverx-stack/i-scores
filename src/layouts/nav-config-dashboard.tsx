@@ -2,6 +2,8 @@ import type { NavSectionProps } from 'src/components/nav-section';
 
 import { paths } from 'src/routes/paths';
 
+import { DOCUMENT_MASTER_MENU_ITEMS } from 'src/lib/document-master-sources';
+
 import {
   RiKey2Line,
   RiTeamLine,
@@ -279,25 +281,10 @@ const rawNavData: NavSectionProps['data'] = [
         icon: ICONS.masterData,
         allowedRoles: ['school_admin'],
         children: [
+          ...DOCUMENT_MASTER_MENU_ITEMS,
           {
-            title: 'ประเภทเอกสาร',
-            path: paths.admin.masterData.documentTypes,
-          },
-          {
-            title: 'หน่วยงานภายนอก',
-            path: paths.admin.masterData.externalOrganizations,
-          },
-          {
-            title: 'หนังสือส่งออกเรียน',
-            path: paths.admin.masterData.documentContactGroups,
-          },
-          {
-            title: 'ประเภทการเกษียน / สั่งการ',
-            path: paths.admin.masterData.documentDirectiveTypes,
-          },
-          {
-            title: 'หน้าที่ในการลงนาม',
-            path: paths.admin.masterData.documentSignatureRoles,
+            title: 'ช่องข้อมูลเอกสาร',
+            path: paths.admin.masterData.documentFields,
           },
         ],
       },

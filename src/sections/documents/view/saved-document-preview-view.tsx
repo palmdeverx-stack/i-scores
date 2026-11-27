@@ -14,7 +14,7 @@ import { getSchoolDocumentTemplate } from '../document-catalog';
 
 const DocumentPreview = dynamic(() => import('../components/editable-document-preview'), {
   ssr: false,
-  loading: () => <Typography role="status">กำลังเตรียมพรีวิว PDF…</Typography>,
+  loading: () => <Typography role="status">กำลังเตรียมพรีวิวเอกสาร…</Typography>,
 });
 
 export function SavedDocumentPreviewView({ id }: { id: string }) {

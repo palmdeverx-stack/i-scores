@@ -1,3 +1,4 @@
+export const DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER = '[ยศและลายมือชื่อ]';
 export const DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE = 'data-document-signature-slot';
 export const DOCUMENT_SIGNATURE_LINE_HEIGHT = 1.5;
 

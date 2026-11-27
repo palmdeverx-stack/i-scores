@@ -63,6 +63,7 @@ function PdfPages({ url }: { url: string }) {
               <Page
                 pageNumber={index + 1}
                 width={width}
+                devicePixelRatio={Math.max(2, window.devicePixelRatio)}
                 renderTextLayer={false}
                 renderAnnotationLayer={false}
               />

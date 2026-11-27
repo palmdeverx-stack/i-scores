@@ -73,6 +73,8 @@ const PageRegionSchema = z.object({
 
 export const DocumentContentSchema = z.object({
   version: z.literal(1),
+  documentFieldValues: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/), text(2000)).optional(),
+  templateSourceKey: z.string().max(87).optional(),
   schoolName: text(200),
   source: z.enum(['internal', 'external']).optional(),
   organizationLogoUrl: z
@@ -88,6 +90,8 @@ export const DocumentContentSchema = z.object({
   externalOrganizationId: z.union([z.uuid(), z.literal('')]).optional(),
   externalOrganizationName: text(200).optional(),
   department: text(300),
+  departmentId: z.union([z.uuid(), z.literal('')]).optional(),
+  departmentPhone: text(100).optional(),
   documentNumber: text(130),
   documentDate: z.union([z.iso.date({ error: 'วันที่เอกสารไม่ถูกต้อง' }), z.literal('')]),
   subject: text(200),
@@ -170,22 +174,42 @@ export function templateDocumentContent(
   };
 }
 
-function signatureParagraph(name: string, position: string, slot?: string, directive?: string) {
-  const lines = [name && `(${name})`, position].filter(Boolean);
+export type DocumentSignatureTypography = { fontFamily?: string; fontSize?: number };
+
+export function formatDocumentSignatureLine(line: string, typography?: DocumentSignatureTypography) {
+  const safeText = escapeHtml(line);
+  const style = [
+    typography?.fontFamily && `font-family:${typography.fontFamily}`,
+    typography?.fontSize && `font-size:${typography.fontSize}px`,
+  ].filter(Boolean).join(';');
+  return style ? `<span style="${escapeHtml(style)}">${safeText}</span>` : safeText;
+}
+
+function signatureParagraph(
+  name: string,
+  position: string,
+  slot?: string,
+  directive?: string,
+  typography: readonly DocumentSignatureTypography[] = []
+) {
+  const lines = [`ลงชื่อ ${'.'.repeat(slot ? 28 : 48)}`, name && `(${name})`, position];
   const attribute = slot ? ` ${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}="${slot}"` : '';
   const space = directive ? `${escapeHtml(directive)}<br><br><br>` : slot ? '<br><br>' : '';
   const alignment = slot ? 'center' : 'right';
-  const signatureLine = '.'.repeat(slot ? 28 : 48);
-  return `<p style="text-align:${alignment}"${attribute}>${space}ลงชื่อ ${signatureLine}${lines.map((value) => `<br>${escapeHtml(value)}`).join('')}</p>`;
+  const formattedLines = lines.flatMap((line, index) =>
+    line ? [formatDocumentSignatureLine(line, typography[index] ?? typography[0])] : []
+  );
+  return `<p style="text-align:${alignment}"${attribute}>${space}${formattedLines.join('<br>')}</p>`;
 }
 
 export function documentSignatureSlotHtml(
   signer: Pick<z.infer<typeof DocumentSignerSchema>, 'name' | 'position' | 'personId'>,
   slotId: string,
-  directive?: string
+  directive?: string,
+  typography?: readonly DocumentSignatureTypography[]
 ) {
   const slot = readDocumentSignatureSlot(`${slotId}:${signer.personId ?? ''}`);
-  return slot ? signatureParagraph(signer.name, signer.position, slot, directive) : '';
+  return slot ? signatureParagraph(signer.name, signer.position, slot, directive, typography) : '';
 }
 
 function documentSignatureHtml(content: DocumentContent) {

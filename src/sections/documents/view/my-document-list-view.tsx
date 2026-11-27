@@ -31,7 +31,7 @@ import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
 import { toast } from 'src/components/snackbar';
-import { RemixIcon } from 'src/components/remix-icon';
+import { RemixIcon, RiFileCopyLine } from 'src/components/remix-icon';
 import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import { getSchool } from 'src/sections/school/school-actions';
@@ -573,6 +573,16 @@ export function MyDocumentListView({
         >
           ดูเอกสาร / PDF
         </MenuItem>
+        {menu && !externalCorrespondence && menu.document.status !== 'reserved' && (
+          <MenuItem
+            component={RouterLink}
+            href={`${detailBasePath}/new?copyDocument=${encodeURIComponent(menu.document.id)}`}
+            onClick={() => setMenu(null)}
+          >
+            <RiFileCopyLine size={18} aria-hidden style={{ marginInlineEnd: 8 }} />
+            ทำสำเนาเอกสาร
+          </MenuItem>
+        )}
         {menu && getSchoolDocumentTemplate(menu.document.template_slug) && (
           <MenuItem
             component={RouterLink}

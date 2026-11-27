@@ -206,7 +206,8 @@ function DocumentFontMenu({ editor }: { editor: Editor }) {
         onClick={(event) => setAnchor(event.currentTarget)}
         sx={{
           height: 32,
-          minWidth: 105,
+          width: 156,
+          flexShrink: 0,
           justifyContent: 'space-between',
           borderColor: 'divider',
           borderRadius: 0.75,
@@ -216,7 +217,9 @@ function DocumentFontMenu({ editor }: { editor: Editor }) {
           textTransform: 'none',
         }}
       >
-        {family}
+        <Typography component="span" noWrap sx={{ minWidth: 0, font: 'inherit' }}>
+          {family}
+        </Typography>
       </Button>
       <Menu
         anchorEl={anchor}

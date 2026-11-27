@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 import { DocumentContentSchema } from './document-content';
+import {
+  DocumentAttachmentSchema,
+  DOCUMENT_ATTACHMENT_LIMIT,
+} from './incoming-registration-schema';
 
 export const DocumentTemplateSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -18,7 +22,25 @@ export const DocumentTemplateSchema = z.object({
   }),
 });
 
-export type DocumentTemplate = z.infer<typeof DocumentTemplateSchema>;
+export const SchoolDocumentTemplateSchema = DocumentTemplateSchema.extend({
+  content: DocumentTemplateSchema.shape.content.extend({
+    ...DocumentContentSchema.pick({
+      dueDate: true,
+      requireAcknowledgement: true,
+      references: true,
+      remark: true,
+      attachments: true,
+      signers: true,
+      directivePlan: true,
+    }).shape,
+    attachmentFiles: z
+      .array(DocumentAttachmentSchema.extend({ size: z.number().int().positive().optional() }))
+      .max(DOCUMENT_ATTACHMENT_LIMIT)
+      .optional(),
+  }),
+});
+
+export type DocumentTemplate = z.infer<typeof SchoolDocumentTemplateSchema>;
 
 export const DocumentTemplateSlugSchema = z
   .string()

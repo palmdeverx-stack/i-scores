@@ -1,4 +1,6 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+
+import { paths } from 'src/routes/paths';
 
 import { DocumentLayout } from 'src/sections/documents/components/document-layout';
 import { DocumentTemplateSlugSchema } from 'src/sections/documents/document-template-schema';
@@ -13,9 +15,12 @@ export default async function Page({
 }) {
   const [{ slug }, { preview }] = await Promise.all([params, searchParams]);
   if (!DocumentTemplateSlugSchema.safeParse(slug).success) notFound();
+  if (preview === '1') {
+    redirect(`${paths.master.systemDocumentTemplates}/${encodeURIComponent(slug)}/preview`);
+  }
   return (
     <DocumentLayout>
-      <SystemDocumentTemplateEditorView slug={slug} preview={preview === '1'} />
+      <SystemDocumentTemplateEditorView slug={slug} />
     </DocumentLayout>
   );
 }

@@ -9,11 +9,13 @@ export const MIN_DOCUMENT_TABLE_ROW_HEIGHT = 24;
 export const MAX_DOCUMENT_TABLE_ROW_HEIGHT = 1100;
 export const DOCUMENT_TABLE_BORDER_WIDTHS = [0, 1, 2, 3, 4];
 export const DOCUMENT_TABLE_BORDER_STYLES = ['solid', 'dashed', 'dotted'] as const;
+export const DOCUMENT_TABLE_VERTICAL_ALIGNMENTS = ['top', 'middle', 'bottom'] as const;
 export const DOCUMENT_TABLE_CELL_ATTRIBUTES = {
   cellFill: 'data-cell-fill',
   cellBorderColor: 'data-cell-border-color',
   cellBorderWidth: 'data-cell-border-width',
   cellBorderStyle: 'data-cell-border-style',
+  cellVerticalAlign: 'data-cell-vertical-align',
 } as const;
 export type DocumentTableCellFormat = keyof typeof DOCUMENT_TABLE_CELL_ATTRIBUTES;
 
@@ -25,6 +27,9 @@ export function readTableCellFormat(name: DocumentTableCellFormat, value?: strin
   }
   if (name === 'cellBorderStyle') {
     return DOCUMENT_TABLE_BORDER_STYLES.find((style) => style === value);
+  }
+  if (name === 'cellVerticalAlign') {
+    return DOCUMENT_TABLE_VERTICAL_ALIGNMENTS.find((alignment) => alignment === value);
   }
   return /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : undefined;
 }

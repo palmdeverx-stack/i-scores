@@ -1,18 +1,31 @@
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
+import type { DocumentImageTarget } from './document-image-dialog';
 
 import { useState, useEffect } from 'react';
-import { Selection } from '@tiptap/pm/state';
+import { Selection, NodeSelection } from '@tiptap/pm/state';
 import { findTable, CellSelection } from '@tiptap/pm/tables';
 
 import Menu from '@mui/material/Menu';
+import { Stack } from '@mui/material';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
 import Divider from '@mui/material/Divider';
 import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
+import DialogTitle from '@mui/material/DialogTitle';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+
+import { CM_TO_POINTS } from 'src/lib/document-paper';
+import { CSS_PX_TO_POINTS } from 'src/lib/document-text-format';
 
 import {
+  RiMenuLine,
   RiTableLine,
+  RiImageLine,
   RiDeleteRow,
   RiDeleteColumn,
   RiInsertRowTop,
@@ -25,10 +38,21 @@ import {
   RiSplitCellsHorizontal,
 } from 'src/components/remix-icon';
 
+import { DocumentImageDialog } from './document-image-dialog';
+
 type Action = { label: string; icon: ReactNode; run: () => void; disabled?: boolean };
+type ImageSizeTarget = DocumentImageTarget & { width: number; height: number };
+const pixelsPerCm = CM_TO_POINTS / CSS_PX_TO_POINTS;
 
 export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const [position, setPosition] = useState<{
+    left: number;
+    top: number;
+    image?: ImageSizeTarget;
+  } | null>(null);
+  const [replaceTarget, setReplaceTarget] = useState<DocumentImageTarget | null>(null);
+  const [sizeTarget, setSizeTarget] = useState<ImageSizeTarget | null>(null);
+  const [heightCm, setHeightCm] = useState('');
   const view = editor.view;
 
   useEffect(() => {
@@ -37,6 +61,34 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
     const open = (event: MouseEvent) => {
       const target = event.target;
       if (!editor.isEditable || !(target instanceof Element)) return;
+      const leftClick = event.type === 'click';
+      if (leftClick && (event.button !== 0 || !target.matches('img'))) return;
+      const image = target.closest('[data-resize-container][data-node="image"]');
+      if (image && dom.contains(image) && image.parentNode) {
+        const offset = Array.from(image.parentNode.childNodes).indexOf(image);
+        const imagePosition = view.posAtDOM(image.parentNode, offset);
+        const node = view.state.doc.nodeAt(imagePosition);
+        if (node?.type.name !== 'image' || typeof node.attrs.src !== 'string') return;
+
+        event.preventDefault();
+        view.dispatch(
+          view.state.tr.setSelection(NodeSelection.create(view.state.doc, imagePosition))
+        );
+        const bounds = image.getBoundingClientRect();
+        const img = image.querySelector('img');
+        setPosition({
+          left: leftClick ? bounds.left : event.clientX || bounds.left,
+          top: leftClick ? bounds.bottom : event.clientY || bounds.bottom,
+          image: {
+            position: imagePosition,
+            src: node.attrs.src,
+            width: Number(node.attrs.width) || img?.offsetWidth || 0,
+            height: Number(node.attrs.height) || img?.offsetHeight || 0,
+          },
+        });
+        return;
+      }
+      if (leftClick) return;
       const cell = target.closest('td, th');
       if (!cell || !dom.contains(cell) || cell.closest('.document-page-spacer')) return;
 
@@ -61,7 +113,11 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
     };
 
     dom.addEventListener('contextmenu', open);
-    return () => dom.removeEventListener('contextmenu', open);
+    dom.addEventListener('click', open);
+    return () => {
+      dom.removeEventListener('contextmenu', open);
+      dom.removeEventListener('click', open);
+    };
   }, [editor, view]);
 
   const table = position && findTable(editor.state.selection.$from);
@@ -89,98 +145,191 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
     editor.commands.focus();
   }
 
-  const groups: Action[][] = position
+  const image = position?.image;
+  const heightPx = Math.round(Number(heightCm) * pixelsPerCm);
+  const widthPx = sizeTarget ? Math.round(heightPx * (sizeTarget.width / sizeTarget.height)) : 0;
+  const validSize = heightPx >= 1 && heightPx <= 999 && widthPx >= 1 && widthPx <= 999;
+  const groups: Action[][] = image
     ? [
         [
           {
-            label: 'แทรกแถวด้านบน',
-            icon: <RiInsertRowTop size={18} />,
-            run: () => chain().addRowBefore().run(),
+            label: 'แทนที่รูปภาพ',
+            icon: <RiImageLine size={18} />,
+            run: () => setReplaceTarget(image),
           },
           {
-            label: 'แทรกแถวด้านล่าง',
-            icon: <RiInsertRowBottom size={18} />,
-            run: () => chain().addRowAfter().run(),
-          },
-          {
-            label: 'แทรกคอลัมน์ทางซ้าย',
-            icon: <RiInsertColumnLeft size={18} />,
-            run: () => chain().addColumnBefore().run(),
-          },
-          {
-            label: 'แทรกคอลัมน์ทางขวา',
-            icon: <RiInsertColumnRight size={18} />,
-            run: () => chain().addColumnAfter().run(),
-          },
-        ],
-        [
-          { label: 'ลบแถว', icon: <RiDeleteRow size={18} />, run: () => chain().deleteRow().run() },
-          {
-            label: 'ลบคอลัมน์',
-            icon: <RiDeleteColumn size={18} />,
-            run: () => chain().deleteColumn().run(),
-          },
-          {
-            label: 'ลบตาราง',
-            icon: <RiDeleteBinLine size={18} />,
-            run: () => chain().deleteTable().run(),
-          },
-        ],
-        [
-          {
-            label: headerRow ? 'ยกเลิกแถวหัวตาราง' : 'ตั้งแถวแรกเป็นหัวตาราง',
-            icon: <RiTableLine size={18} />,
-            run: () => chain().toggleHeaderRow().run(),
-          },
-          {
-            label: 'รวมเซลล์',
-            icon: <RiMergeCellsHorizontal size={18} />,
-            run: () => chain().mergeCells().run(),
-            disabled: !editor.can().mergeCells(),
-          },
-          {
-            label: 'แยกเซลล์',
-            icon: <RiSplitCellsHorizontal size={18} />,
-            run: () => chain().splitCell().run(),
-            disabled: !editor.can().splitCell(),
-          },
-          {
-            label: 'จัดคอลัมน์ให้กว้างเท่ากัน',
-            icon: <RiLayoutColumnLine size={18} />,
-            run: equalizeColumns,
+            label: image.height
+              ? `ความสูงรูปภาพ · ${(image.height / pixelsPerCm).toFixed(2)} ซม.`
+              : 'ความสูงรูปภาพ',
+            icon: <RiMenuLine size={18} />,
+            disabled: !image.width || !image.height,
+            run: () => {
+              setSizeTarget(image);
+              setHeightCm((image.height / pixelsPerCm).toFixed(2));
+            },
           },
         ],
       ]
-    : [];
+    : position
+      ? [
+          [
+            {
+              label: 'แทรกแถวด้านบน',
+              icon: <RiInsertRowTop size={18} />,
+              run: () => chain().addRowBefore().run(),
+            },
+            {
+              label: 'แทรกแถวด้านล่าง',
+              icon: <RiInsertRowBottom size={18} />,
+              run: () => chain().addRowAfter().run(),
+            },
+            {
+              label: 'แทรกคอลัมน์ทางซ้าย',
+              icon: <RiInsertColumnLeft size={18} />,
+              run: () => chain().addColumnBefore().run(),
+            },
+            {
+              label: 'แทรกคอลัมน์ทางขวา',
+              icon: <RiInsertColumnRight size={18} />,
+              run: () => chain().addColumnAfter().run(),
+            },
+          ],
+          [
+            {
+              label: 'ลบแถว',
+              icon: <RiDeleteRow size={18} />,
+              run: () => chain().deleteRow().run(),
+            },
+            {
+              label: 'ลบคอลัมน์',
+              icon: <RiDeleteColumn size={18} />,
+              run: () => chain().deleteColumn().run(),
+            },
+            {
+              label: 'ลบตาราง',
+              icon: <RiDeleteBinLine size={18} />,
+              run: () => chain().deleteTable().run(),
+            },
+          ],
+          [
+            {
+              label: headerRow ? 'ยกเลิกแถวหัวตาราง' : 'ตั้งแถวแรกเป็นหัวตาราง',
+              icon: <RiTableLine size={18} />,
+              run: () => chain().toggleHeaderRow().run(),
+            },
+            {
+              label: 'รวมเซลล์',
+              icon: <RiMergeCellsHorizontal size={18} />,
+              run: () => chain().mergeCells().run(),
+              disabled: !editor.can().mergeCells(),
+            },
+            {
+              label: 'แยกเซลล์',
+              icon: <RiSplitCellsHorizontal size={18} />,
+              run: () => chain().splitCell().run(),
+              disabled: !editor.can().splitCell(),
+            },
+            {
+              label: 'จัดคอลัมน์ให้กว้างเท่ากัน',
+              icon: <RiLayoutColumnLine size={18} />,
+              run: equalizeColumns,
+            },
+          ],
+        ]
+      : [];
 
   return (
-    <Menu
-      open={Boolean(position)}
-      anchorReference="anchorPosition"
-      anchorPosition={position ?? undefined}
-      disableRestoreFocus
-      onClose={() => {
-        setPosition(null);
-        editor.commands.focus();
-      }}
-      slotProps={{ list: { 'aria-label': 'คำสั่งตาราง' }, paper: { sx: { minWidth: 230 } } }}
-    >
-      {groups.flatMap((group, index) => [
-        ...(index ? [<Divider key={`separator-${index}`} />] : []),
-        ...group.map(({ label, icon, run, disabled }) => (
-          <MenuItem
-            key={label}
-            disabled={disabled}
-            onClick={() => {
-              setPosition(null);
-              run();
-            }}
-          >
-            <ListItemIcon>{icon}</ListItemIcon>
-            <ListItemText>{label}</ListItemText>
-          </MenuItem>
-        )),
-      ])}
-    </Menu>
+    <>
+      <Menu
+        open={Boolean(position)}
+        anchorReference="anchorPosition"
+        anchorPosition={position ?? undefined}
+        disableRestoreFocus
+        onClose={() => {
+          setPosition(null);
+          editor.commands.focus();
+        }}
+        slotProps={{
+          list: { 'aria-label': image ? 'คำสั่งรูปภาพ' : 'คำสั่งตาราง' },
+          paper: { sx: { minWidth: 230 } },
+        }}
+      >
+        {groups.flatMap((group, index) => [
+          ...(index ? [<Divider key={`separator-${index}`} />] : []),
+          ...group.map(({ label, icon, run, disabled }) => (
+            <MenuItem
+              key={label}
+              disabled={disabled}
+              onClick={() => {
+                setPosition(null);
+                run();
+              }}
+            >
+              <ListItemIcon>{icon}</ListItemIcon>
+              <ListItemText slotProps={{ primary: { sx: { fontWeight: 'fontWeightRegular' } } }}>
+                {label}
+              </ListItemText>
+            </MenuItem>
+          )),
+        ])}
+      </Menu>
+      {replaceTarget && (
+        <DocumentImageDialog
+          editor={editor}
+          replaceTarget={replaceTarget}
+          onClose={() => setReplaceTarget(null)}
+        />
+      )}
+      {sizeTarget && (
+        <Dialog open fullWidth maxWidth="xs" onClose={() => setSizeTarget(null)}>
+          <DialogTitle>ความสูงรูปภาพ</DialogTitle>
+          <DialogContent dividers>
+            <Stack py={2}>
+              <TextField
+                autoFocus
+                fullWidth
+                type="number"
+                label="ความสูง (ซม.)"
+                value={heightCm}
+                onChange={(event) => setHeightCm(event.target.value)}
+                error={Boolean(heightCm) && !validSize}
+                helperText={
+                  heightCm && !validSize
+                    ? 'ขนาดนี้เกินช่วงที่เอกสารรองรับ'
+                    : 'ความกว้างจะปรับตามสัดส่วนของรูป'
+                }
+                slotProps={{ htmlInput: { min: 0.03, step: 0.01 } }}
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button type="button" onClick={() => setSizeTarget(null)}>
+              ยกเลิก
+            </Button>
+            <Button
+              type="button"
+              variant="contained"
+              disabled={!validSize}
+              onClick={() => {
+                if (editor.isDestroyed || !editor.isEditable || !validSize) return;
+                const node = editor.state.doc.nodeAt(sizeTarget.position);
+                if (node?.type.name === 'image' && node.attrs.src === sizeTarget.src) {
+                  editor.view.dispatch(
+                    editor.state.tr.setNodeMarkup(sizeTarget.position, undefined, {
+                      ...node.attrs,
+                      width: widthPx,
+                      height: heightPx,
+                    })
+                  );
+                }
+                setSizeTarget(null);
+              }}
+            >
+              ใช้ขนาดนี้
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
+    </>
   );
 }

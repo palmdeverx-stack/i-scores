@@ -102,6 +102,7 @@ export async function createMyDocument(
   params: {
     templateSlug: string;
     issueNumber?: boolean;
+    issueDepartmentId?: string;
     title: string;
     purpose?: string;
     content?: DocumentContent;
@@ -157,6 +158,7 @@ export async function updateMyDocument(
     purpose?: string;
     content?: DocumentContent;
     issueNumber?: boolean;
+    issueDepartmentId?: string;
     removeAttachmentIds?: string[];
   },
   files: File[] = []
@@ -192,8 +194,8 @@ export async function deleteMyDocument(id: string): Promise<void> {
   }
 }
 
-export async function getMyDocument(id: string): Promise<UserDocument> {
-  const response = await fetch(`/api/documents/${encodeURIComponent(id)}`, { cache: 'no-store' });
+export async function getMyDocument(id: string, signal?: AbortSignal): Promise<UserDocument> {
+  const response = await fetch(`/api/documents/${encodeURIComponent(id)}`, { cache: 'no-store', signal });
   const data = await response.json();
   if (!response.ok) throw new Error(data.message ?? 'โหลดเอกสารไม่สำเร็จ');
   return data.document;

@@ -210,7 +210,14 @@ export function Toolbar({
         </ToolbarBlock>
       )}
 
-      {formatControls && toolbarState.isTable && <DocumentTableFormat editor={editor} />}
+      {formatControls && (
+        <Box
+          aria-hidden={!toolbarState.isTable}
+          sx={{ visibility: toolbarState.isTable ? 'visible' : 'hidden' }}
+        >
+          <DocumentTableFormat editor={editor} />
+        </Box>
+      )}
 
       {/* Fullscreen */}
       <ToolbarBlock>

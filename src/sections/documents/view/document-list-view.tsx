@@ -3,7 +3,7 @@
 import type { SchoolDocumentTemplate } from '../document-catalog';
 
 import { useId, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -12,6 +12,7 @@ import Menu from '@mui/material/Menu';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
 import MenuItem from '@mui/material/MenuItem';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
@@ -20,8 +21,11 @@ import TableHead from '@mui/material/TableHead';
 import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
+import DialogTitle from '@mui/material/DialogTitle';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ToggleButton from '@mui/material/ToggleButton';
+import DialogContent from '@mui/material/DialogContent';
+import DialogActions from '@mui/material/DialogActions';
 import InputAdornment from '@mui/material/InputAdornment';
 import TableContainer from '@mui/material/TableContainer';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
@@ -29,13 +33,16 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
+import { toast } from 'src/components/snackbar';
 import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 import {
   RemixIcon,
   RiMore2Line,
   RiPencilLine,
   RiFileAddLine,
+  RiFileCopyLine,
   RiFileTextLine,
+  RiDeleteBinLine,
   RiFileSearchLine,
 } from 'src/components/remix-icon';
 
@@ -45,6 +52,11 @@ import { useAuthContext } from 'src/auth/hooks';
 
 import { SCHOOL_DOCUMENT_TEMPLATES } from '../document-catalog';
 import { DocumentListCard, documentCardMenuButtonSx } from '../components/document-list-card';
+import {
+  deleteDocumentTemplate,
+  DOCUMENT_TEMPLATES_QUERY_KEY,
+  SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY,
+} from '../document-template-actions';
 
 // ----------------------------------------------------------------------
 
@@ -133,7 +145,7 @@ export function DocumentListView({
             {pageTitle}
           </Typography>
           <Typography sx={{ mt: 1, color: 'text.secondary' }}>
-            เลือกดูโครงสร้างและพรีวิว PDF ก่อนนำแม่แบบไปสร้างเป็นเอกสารของคุณ
+            เลือกดูโครงสร้างและพรีวิวเอกสาร ก่อนนำแม่แบบไปสร้างเป็นเอกสารของคุณ
           </Typography>
         </Box>
         <Stack direction="row" spacing={1}>
@@ -325,7 +337,7 @@ export function DocumentListView({
                     color={document.published === false ? 'warning' : 'primary'}
                     label={
                       document.system && createPath
-                        ? 'แม่แบบติดระบบ'
+                        ? 'แม่แบบกลาง'
                         : document.published === undefined
                           ? document.paper
                           : document.published
@@ -338,6 +350,7 @@ export function DocumentListView({
                   <TemplateActionMenu
                     system={document.system}
                     createPath={createPath}
+                    createTemplatePath={createTemplatePath}
                     detailBasePath={document.detailBasePath ?? detailBasePath}
                     template={document}
                     card
@@ -384,7 +397,7 @@ export function DocumentListView({
                       <Chip
                         size="small"
                         variant="outlined"
-                        label={document.system && createPath ? 'แม่แบบติดระบบ' : document.paper}
+                        label={document.system && createPath ? 'แม่แบบกลาง' : document.paper}
                       />
                     </TableCell>
                     <TableCell sx={{ minWidth: 180, color: 'text.secondary' }}>
@@ -395,6 +408,7 @@ export function DocumentListView({
                         <TemplateActionMenu
                           system={document.system}
                           createPath={createPath}
+                          createTemplatePath={createTemplatePath}
                           detailBasePath={document.detailBasePath ?? detailBasePath}
                           template={document}
                         />
@@ -461,12 +475,14 @@ export function DocumentListView({
 function TemplateActionMenu({
   detailBasePath,
   createPath,
+  createTemplatePath,
   template,
   card = false,
   system = false,
 }: {
   detailBasePath: string;
   createPath: string;
+  createTemplatePath?: string;
   template: TemplateListItem;
   card?: boolean;
   system?: boolean;
@@ -475,13 +491,44 @@ function TemplateActionMenu({
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const detailPath = `${detailBasePath}/${template.slug}`;
   const canEdit = !system && template.published !== undefined;
+  const masterPreview = detailBasePath === paths.master.systemDocumentTemplates;
+  const { user } = useAuthContext();
+  const client = useQueryClient();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const canDelete = template.published !== undefined &&
+    (system ? masterPreview && user?.role === 'master_admin' : canEdit && user?.role === 'school_admin');
+  const deletion = useMutation({
+    mutationFn: () => deleteDocumentTemplate(template.slug, system),
+    onSuccess: async () => {
+      setConfirmDelete(false);
+      toast.success('ลบแม่แบบแล้ว');
+      await client.invalidateQueries({
+        queryKey: system
+          ? [SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY]
+          : [DOCUMENT_TEMPLATES_QUERY_KEY, user?.school_id],
+      });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const copyHref =
+    createTemplatePath && template.published !== undefined
+      ? `${createTemplatePath}?${system && !masterPreview ? 'copySystemTemplate' : 'copyTemplate'}=${encodeURIComponent(template.slug)}`
+      : createPath && template.published !== false
+        ? `${createPath}?${system ? 'systemTemplate' : 'template'}=${encodeURIComponent(template.slug)}&copy=1`
+        : undefined;
   const actions = [
     {
-      label: canEdit ? 'แก้ไขแม่แบบ' : 'รายละเอียด',
+      label: canEdit ? 'แก้ไขแม่แบบ' : 'ดูเอกสาร',
       icon: canEdit ? RiPencilLine : RiFileTextLine,
       href: detailPath,
     },
-    { label: 'พรีวิว PDF', href: `${detailPath}?preview=1`, icon: RiFileSearchLine },
+    {
+      label: 'พรีวิวเอกสาร',
+      href: masterPreview ? `${detailPath}/preview` : `${detailPath}?preview=1`,
+      icon: RiFileSearchLine,
+      newTab: masterPreview,
+    },
+    ...(copyHref ? [{ label: 'ทำสำเนาแม่แบบ', icon: RiFileCopyLine, href: copyHref }] : []),
     ...(!createPath || template.published === false
       ? []
       : [
@@ -520,11 +567,13 @@ function TemplateActionMenu({
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ list: { id, 'aria-labelledby': `${id}-trigger` } }}
       >
-        {actions.map(({ label, href, icon: Icon }) => (
+        {actions.map(({ label, href, icon: Icon, newTab }) => (
           <MenuItem
             key={label}
             component={RouterLink}
             href={href}
+            target={newTab ? '_blank' : undefined}
+            rel={newTab ? 'noopener noreferrer' : undefined}
             onClick={() => setAnchor(null)}
             sx={{ fontWeight: 'fontWeightRegular' }}
           >
@@ -534,7 +583,49 @@ function TemplateActionMenu({
             {label}
           </MenuItem>
         ))}
+        {canDelete && (
+          <MenuItem
+            sx={{ color: 'error.main', fontWeight: 'fontWeightRegular' }}
+            onClick={() => {
+              setAnchor(null);
+              setConfirmDelete(true);
+            }}
+          >
+            <ListItemIcon sx={{ minWidth: '28px !important', color: 'inherit' }}>
+              <RiDeleteBinLine size={18} aria-hidden />
+            </ListItemIcon>
+            ลบแม่แบบ
+          </MenuItem>
+        )}
       </Menu>
+      {canDelete && (
+        <Dialog
+          open={confirmDelete}
+          onClose={deletion.isPending ? undefined : () => setConfirmDelete(false)}
+          aria-labelledby={`${id}-delete-title`}
+          aria-describedby={`${id}-delete-description`}
+          fullWidth
+          maxWidth="xs"
+        >
+          <DialogTitle id={`${id}-delete-title`}>ลบแม่แบบ</DialogTitle>
+          <DialogContent id={`${id}-delete-description`}>
+            ลบแม่แบบ “{template.name}” ทั้งฉบับร่างและฉบับเผยแพร่หรือไม่
+          </DialogContent>
+          <DialogActions>
+            <Button disabled={deletion.isPending} onClick={() => setConfirmDelete(false)}>
+              ยกเลิก
+            </Button>
+            <Button
+              variant="contained"
+              color="error"
+              loading={deletion.isPending}
+              onClick={() => deletion.mutate()}
+            >
+              ลบแม่แบบ
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
     </>
   );
 }
@@ -567,7 +658,7 @@ function TemplateActions({
         variant="outlined"
         sx={{ whiteSpace: 'nowrap' }}
       >
-        พรีวิว PDF
+        พรีวิวเอกสาร
       </Button>
       <Button
         component={RouterLink}

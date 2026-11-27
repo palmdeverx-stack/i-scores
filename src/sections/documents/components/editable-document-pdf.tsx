@@ -20,6 +20,7 @@ import {
   Text as PdfText,
 } from '@react-pdf/renderer';
 
+import { mapMemoPageLabels, stripEmptyMemoLabels } from 'src/lib/document-memo-labels';
 import {
   readDocumentImageSource,
   readDocumentImageDimension,
@@ -127,6 +128,17 @@ function documentNodeText(node: RichNode): string {
   return node.childNodes.map(documentNodeText).join('');
 }
 
+function inlineFontSize(node: RichNode): number {
+  if (!tree.isElementNode(node)) return 0;
+  const { fontSize } = readDocumentTextStyles(
+    node.attrs.find(({ name }) => name === 'style')?.value
+  );
+  return node.childNodes.reduce(
+    (size, child) => Math.max(size, inlineFontSize(child)),
+    fontSize ?? 0
+  );
+}
+
 function renderInline(node: RichNode, key: number): ReactNode {
   if (tree.isTextNode(node)) return tree.getTextNodeContent(node);
   if (!tree.isElementNode(node)) return null;
@@ -184,7 +196,14 @@ function renderBlock(
   availableWidth: number,
   pagePadding = { left: 0, right: 0 },
   defaultAlignment: NonNullable<DocumentContent['pageHeader']>['alignment'] = 'left',
-  bulletContext?: { style: DocumentBulletStyle; depth: number }
+  bulletContext?: { style: DocumentBulletStyle; depth: number },
+  cellBoundary?: { first: boolean; last: boolean },
+  renderCellBlock?: (
+    node: RichNode,
+    index: number,
+    width: number,
+    boundary: { first: boolean; last: boolean }
+  ) => ReactNode
 ): ReactNode {
   if (tree.isTextNode(node)) {
     const content = tree.getTextNodeContent(node);
@@ -209,7 +228,13 @@ function renderBlock(
       <Image
         key={key}
         src={src}
-        style={{ width: width * scale, height: height * scale, marginBottom: 6 }}
+        style={{
+          width: width * scale,
+          height: height * scale,
+          marginBottom: cellBoundary?.last
+            ? 0
+            : DEFAULT_DOCUMENT_FONT_SIZE * 1.25 * CSS_PX_TO_POINTS,
+        }}
       />
     );
   }
@@ -276,7 +301,14 @@ function renderBlock(
     const total = specified + flexible * flexibleWidth;
 
     return (
-      <View key={key} style={{ marginBottom: 8, marginLeft: left, width: tableWidth }}>
+      <View
+        key={key}
+        style={{
+          marginBottom: cellBoundary?.last ? 0 : 16 * CSS_PX_TO_POINTS,
+          marginLeft: left,
+          width: tableWidth,
+        }}
+      >
         {grid.map((row, rowIndex) => (
           <View
             key={rowIndex}
@@ -310,6 +342,7 @@ function renderBlock(
                 const width = format('cellBorderWidth');
                 const stroke = typeof width === 'number' ? width * CSS_PX_TO_POINTS : 0.5;
                 const borderStyle = format('cellBorderStyle');
+                const verticalAlign = format('cellVerticalAlign');
                 const fill = format('cellFill');
                 return (
                   <View
@@ -317,27 +350,53 @@ function renderBlock(
                     style={{
                       width: cellWidth,
                       flexShrink: 0,
-                      borderLeftWidth: stroke,
-                      borderRightWidth: stroke,
-                      borderTopWidth: first ? stroke : 0,
-                      borderBottomWidth: last ? stroke : 0,
-                      borderColor: String(format('cellBorderColor') ?? '#B8BEC5'),
-                      borderStyle:
-                        borderStyle === 'dotted' || borderStyle === 'dashed'
-                          ? borderStyle
-                          : 'solid',
-                      padding: first ? 4 : 0,
+                      justifyContent:
+                        verticalAlign === 'bottom'
+                          ? 'flex-end'
+                          : verticalAlign === 'middle'
+                            ? 'center'
+                            : 'flex-start',
                       ...(fill && { backgroundColor: String(fill) }),
                       ...(!fill &&
                         tree.getTagName(cell.element) === 'th' && { backgroundColor: '#F3F4F6' }),
                     }}
                   >
+                    {stroke > 0 && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          top: -stroke / 2,
+                          right: -stroke / 2,
+                          bottom: -stroke / 2,
+                          left: -stroke / 2,
+                          zIndex: 1,
+                          borderLeftWidth: stroke,
+                          borderRightWidth: stroke,
+                          borderTopWidth: first ? stroke : 0,
+                          borderBottomWidth: last ? stroke : 0,
+                          borderColor: String(format('cellBorderColor') ?? '#B8BEC5'),
+                          borderStyle:
+                            borderStyle === 'dotted' || borderStyle === 'dashed'
+                              ? borderStyle
+                              : 'solid',
+                        }}
+                      />
+                    )}
                     {first &&
-                      tree
-                        .getChildNodes(cell.element)
-                        .map((child, index) =>
-                          renderBlock(child, index, Math.max(0, cellWidth - 8))
-                        )}
+                      tree.getChildNodes(cell.element).map((child, index, blocks) => {
+                        const boundary = { first: index === 0, last: index === blocks.length - 1 };
+                        return renderCellBlock
+                          ? renderCellBlock(child, index, cellWidth, boundary)
+                          : renderBlock(
+                              child,
+                              index,
+                              cellWidth,
+                              undefined,
+                              defaultAlignment,
+                              undefined,
+                              boundary
+                            );
+                      })}
                   </View>
                 );
               })}
@@ -423,9 +482,17 @@ function renderBlock(
     return <View key={key} style={{ borderBottom: '1 solid #B8BEC5', marginVertical: 8 }} />;
   }
 
-  const { textAlign, lineHeight, marginBefore, marginAfter } = readDocumentTextStyles(
-    attrs.find((attr) => attr.name === 'style')?.value
-  );
+  const {
+    fontSize,
+    fontFamily,
+    fontWeight,
+    color,
+    backgroundColor,
+    textAlign,
+    lineHeight,
+    marginBefore,
+    marginAfter,
+  } = readDocumentTextStyles(attrs.find((attr) => attr.name === 'style')?.value);
   const hasFlag = (flag: keyof typeof DOCUMENT_PARAGRAPH_FLAGS) =>
     attrs.some((attr) => attr.name === DOCUMENT_PARAGRAPH_FLAGS[flag] && attr.value === 'true');
   const signatureSlot =
@@ -437,6 +504,15 @@ function renderBlock(
   const headingSize = /^h[1-6]$/.test(tag)
     ? DOCUMENT_HEADING_FONT_SIZES[Number(tag[1]) - 1]
     : undefined;
+  const baseSize = fontSize ?? headingSize ?? DEFAULT_DOCUMENT_FONT_SIZE;
+  const lineSize = children.reduce(
+    (size, child) => Math.max(size, inlineFontSize(child)),
+    baseSize
+  );
+  const lineSpacing =
+    lineHeight ?? (signatureSlot ? DOCUMENT_SIGNATURE_LINE_HEIGHT : DEFAULT_DOCUMENT_LINE_HEIGHT);
+  const isTextBlock = /^(p|pre|h[1-6])$/.test(tag);
+  const blankParagraph = tag === 'p' && !documentNodeText(node).trim();
   return (
     <Text
       key={key}
@@ -447,16 +523,20 @@ function renderBlock(
       widows={minimumLines}
       style={{
         textAlign: textAlign ?? defaultAlignment,
-        lineHeight:
-          lineHeight ??
-          (signatureSlot ? DOCUMENT_SIGNATURE_LINE_HEIGHT : DEFAULT_DOCUMENT_LINE_HEIGHT),
-        marginTop: (marginBefore ?? 0) * CSS_PX_TO_POINTS,
-        marginBottom: (marginAfter ?? DEFAULT_DOCUMENT_PARAGRAPH_AFTER) * CSS_PX_TO_POINTS,
-        ...styles.richBody,
-        ...(headingSize && { fontWeight: 700, fontSize: headingSize * CSS_PX_TO_POINTS }),
+        lineHeight: `${lineSpacing * lineSize * CSS_PX_TO_POINTS}pt`,
+        marginTop: cellBoundary?.first ? 0 : (marginBefore ?? 0) * CSS_PX_TO_POINTS,
+        marginBottom: cellBoundary?.last
+          ? 0
+          : (marginAfter ?? DEFAULT_DOCUMENT_PARAGRAPH_AFTER) * CSS_PX_TO_POINTS,
+        fontSize: baseSize * CSS_PX_TO_POINTS,
+        ...(fontFamily && { fontFamily }),
+        ...(color && { color }),
+        ...(backgroundColor && { backgroundColor }),
+        ...(fontWeight || headingSize ? { fontWeight: fontWeight ?? 700 } : {}),
       }}
     >
-      {/^(p|pre|h[1-6])$/.test(tag) ? children.map(renderInline) : renderInline(node, 0)}
+      {blankParagraph && '\u00a0'}
+      {isTextBlock ? children.map(renderInline) : renderInline(node, 0)}
     </Text>
   );
 }
@@ -500,9 +580,11 @@ export function EditableDocumentPdf({
   title: string;
 }) {
   const bodyNodes =
-    content.bodyHtml === undefined ? undefined : parseFragment(content.bodyHtml).childNodes;
+    content.bodyHtml === undefined
+      ? undefined
+      : parseFragment(stripEmptyMemoLabels(content.bodyHtml)).childNodes;
   const documentNumber = content.documentNumber.trim();
-  const documentLines = bodyNodes?.map(documentNodeText).join('\n') ?? content.body;
+  const documentLines = bodyNodes?.map(documentNodeText).join('\n') ?? stripEmptyMemoLabels(content.body);
   const hasNumberLine = documentLines.split('\n').some((line) => {
     const value = line.trim().replace(/^(?:เลขที่(?:เอกสาร)?|ที่)\s*/, '');
     return value === documentNumber && /^(?:เลขที่|ที่)/.test(line.trim());
@@ -549,8 +631,9 @@ export function EditableDocumentPdf({
     node: RichNode,
     index: number,
     width: number,
-    margins?: { left: number; right: number }
-  ) {
+    margins?: { left: number; right: number },
+    cellBoundary?: { first: boolean; last: boolean }
+  ): ReactNode {
     if (
       tree.isElementNode(node) &&
       node.tagName === 'p' &&
@@ -589,7 +672,19 @@ export function EditableDocumentPdf({
           )
         : undefined;
     const signature = key ? signatures[key] : undefined;
-    if (!signature || !tree.isElementNode(node)) return renderBlock(node, index, width, margins);
+    if (!signature || !tree.isElementNode(node)) {
+      return renderBlock(
+        node,
+        index,
+        width,
+        margins,
+        undefined,
+        undefined,
+        cellBoundary,
+        (child, childIndex, cellWidth, boundary) =>
+          renderBodyBlock(child, childIndex, cellWidth, undefined, boundary)
+      );
+    }
 
     const lines = splitDocumentSignatureLines(node);
     const textNode = { ...node, childNodes: lines.signature };
@@ -615,12 +710,13 @@ export function EditableDocumentPdf({
     );
   }
   const availableWidth = (paperWidth - horizontal.left - horizontal.right) * CM_TO_POINTS;
-  const header = content.pageHeader;
+  const header = mapMemoPageLabels(content.pageHeader, stripEmptyMemoLabels);
   const headerMargins = resolveDocumentHorizontalMargins('template', header?.horizontalMargins);
   const headerTopPadding = (header?.topMarginCm ?? DOCUMENT_HEADER_DEFAULT_TOP_CM) * CM_TO_POINTS;
   const showHeader = header && hasDocumentHeader(header);
-  const footer = content.pageFooter && {
-    ...content.pageFooter,
+  const pageFooter = mapMemoPageLabels(content.pageFooter, stripEmptyMemoLabels);
+  const footer = pageFooter && {
+    ...pageFooter,
     showPageNumber: header?.showPageNumber,
     pageNumber: header?.pageNumber,
   };

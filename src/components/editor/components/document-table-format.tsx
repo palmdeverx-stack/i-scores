@@ -9,16 +9,20 @@ import Menu from '@mui/material/Menu';
 import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
 import MenuItem from '@mui/material/MenuItem';
+import IconButton from '@mui/material/IconButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 
 import { DOCUMENT_TABLE_BORDER_WIDTHS, DOCUMENT_TABLE_BORDER_STYLES } from 'src/lib/document-table';
 
 import {
   RiMenuLine,
+  RiAlignTop,
   RiPaintFill,
   RiSeparator,
   RiPencilLine,
+  RiAlignBottom,
   RiArrowDownSLine,
+  RiAlignVertically,
 } from 'src/components/remix-icon';
 
 const COLORS = [
@@ -34,6 +38,11 @@ const COLORS = [
 ];
 
 const STROKE_LABELS = { solid: 'เส้นทึบ', dashed: 'เส้นประ', dotted: 'เส้นจุด' };
+const VERTICAL_ALIGNMENTS = [
+  { value: 'top', label: 'จัดชิดบน', Icon: RiAlignTop },
+  { value: 'middle', label: 'จัดกึ่งกลางแนวตั้ง', Icon: RiAlignVertically },
+  { value: 'bottom', label: 'จัดชิดล่าง', Icon: RiAlignBottom },
+] as const;
 const CONTROLS = [
   { name: 'cellFill', label: 'สีพื้นเซลล์', Icon: RiPaintFill },
   { name: 'cellBorderColor', label: 'สีเส้นขอบ', Icon: RiPencilLine },
@@ -57,6 +66,7 @@ export function DocumentTableFormat({ editor }: { editor: Editor }) {
         cellBorderColor: String(attrs.cellBorderColor ?? ''),
         cellBorderWidth: Number(attrs.cellBorderWidth ?? 1),
         cellBorderStyle: String(attrs.cellBorderStyle ?? 'solid'),
+        cellVerticalAlign: String(attrs.cellVerticalAlign ?? 'top'),
       };
     },
   });
@@ -73,6 +83,28 @@ export function DocumentTableFormat({ editor }: { editor: Editor }) {
 
   return (
     <Box sx={{ display: 'flex', gap: 0.25 }}>
+      <Box role="group" aria-label="จัดแนวตั้งในเซลล์" sx={{ display: 'flex' }}>
+        {VERTICAL_ALIGNMENTS.map(({ value, label: alignmentLabel, Icon }) => (
+          <Tooltip key={value} title={alignmentLabel}>
+            <IconButton
+              type="button"
+              size="small"
+              aria-label={alignmentLabel}
+              aria-pressed={current.cellVerticalAlign === value}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() =>
+                editor.chain().focus().setCellAttribute('cellVerticalAlign', value).run()
+              }
+              sx={{
+                borderRadius: 0.75,
+                '&[aria-pressed="true"]': { bgcolor: 'action.selected' },
+              }}
+            >
+              <Icon size={17} />
+            </IconButton>
+          </Tooltip>
+        ))}
+      </Box>
       {CONTROLS.map(({ name, label: controlLabel, Icon }) => (
         <Tooltip key={name} title={menu ? '' : controlLabel} placement="top" disableInteractive>
           <Button

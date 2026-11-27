@@ -2,15 +2,19 @@
 
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { FieldErrors, FieldPathValues } from 'react-hook-form';
 import type { UserDocument } from '../document-actions';
+import type { DocumentFieldKind } from 'src/lib/document-fields';
 import type { DocumentTemplate } from '../document-template-schema';
+import type { DocumentSignatureTypography } from '../document-content';
 import type { SchoolProfile } from 'src/sections/school/school-actions';
 
 import { z } from 'zod';
 import dynamic from 'next/dynamic';
 import { useEditorState } from '@tiptap/react';
 import { useTranslation } from 'react-i18next';
+import { createNodeFromContent } from '@tiptap/core';
 import { useMemo, useState, useEffect } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -18,7 +22,6 @@ import { useForm, useWatch, useFieldArray, useFormContext } from 'react-hook-for
 
 import Card from '@mui/material/Card';
 import Menu from '@mui/material/Menu';
-import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
@@ -29,8 +32,8 @@ import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
+import ButtonGroup from '@mui/material/ButtonGroup';
 import DialogTitle from '@mui/material/DialogTitle';
-import ListItemText from '@mui/material/ListItemText';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -43,21 +46,29 @@ import { fData } from 'src/utils/format-number';
 
 import { documentEditorText } from 'src/lib/document-rich-text';
 import { getDocumentDirectiveSteps } from 'src/lib/document-directive-plan';
-import { readDocumentDirectiveBlock } from 'src/lib/document-signature-slot';
+import { mapMemoPageLabels, normalizeMemoLabels } from 'src/lib/document-memo-labels';
 import { DOCUMENT_SIGNATURE_ROLES_QUERY_KEY } from 'src/lib/document-signature-roles';
 import { formatElectronicSignatureDate } from 'src/lib/document-electronic-signatures';
 import { readDocumentImageSource, DIRECTIVE_SIGNATURE_IMAGE_ALT } from 'src/lib/document-image';
 import {
+  readDocumentSignatureSlot,
+  readDocumentDirectiveBlock,
+  DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER,
+} from 'src/lib/document-signature-slot';
+import {
+  CSS_PX_TO_POINTS,
   DEFAULT_DOCUMENT_FONT_SIZE,
   DEFAULT_DOCUMENT_LINE_HEIGHT,
   DEFAULT_DOCUMENT_PARAGRAPH_AFTER,
 } from 'src/lib/document-text-format';
+import { isMultiDocumentField, isCustomDocumentField, getDocumentFieldPrompt, documentFieldPlaceholder, getDocumentFieldPresentation } from 'src/lib/document-fields';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
 import { editorClasses } from 'src/components/editor/classes';
 import { RHFEditor } from 'src/components/hook-form/rhf-editor';
 import { getFileIcon } from 'src/components/file-thumbnail/utils';
+import { parseDocumentThaiDate } from 'src/components/editor/components/document-date-field';
 import {
   RemixIcon,
   RiAddLine,
@@ -72,15 +83,27 @@ import {
 
 import { listDocumentSignatureRoleOptions } from 'src/sections/document-master/document-signature-role-actions';
 
+import { DocumentFieldPicker } from './document-field-picker';
 import { DocumentSignerDialog } from './document-signer-dialog';
+import { DocumentNumberDialog } from './document-number-dialog';
 import { DocumentDetailsDialog } from './document-details-dialog';
 import { DocumentDirectiveCard } from './document-directive-card';
 import { DocumentWorkflowTimeline } from './document-workflow-timeline';
-import { DOCUMENT_PREVIEW_STORAGE_KEY } from '../document-preview-session';
+import { documentCopyTitle, copyDocumentContent } from '../document-copy';
+import { DocumentCustomFieldDialog } from './document-custom-field-dialog';
+import { DocumentHeadingTextDialog } from './document-heading-text-dialog';
 import { SCHOOL_DOCUMENT_TEMPLATES, getSchoolDocumentTemplate } from '../document-catalog';
 import { createMyDocument, updateMyDocument, listDocumentSigners } from '../document-actions';
-import { DocumentTemplateSchema, DocumentTemplateSlugSchema } from '../document-template-schema';
+import { DocumentTemplateSchema, DocumentTemplateSlugSchema, SchoolDocumentTemplateSchema } from '../document-template-schema';
 import {
+  DocumentPreviewSchema,
+  DOCUMENT_PREVIEW_STORAGE_KEY,
+  systemTemplatePreviewStorageKey,
+} from '../document-preview-session';
+import { getManagedHeadingFields, getManagedHeadingFieldAt, getDocumentHeadingValues, getClickableHeadingField, applyDocumentHeadingFields } from './document-heading-fields';
+import {
+  INCOMING_URGENCY,
+  INCOMING_CONFIDENTIALITY,
   DOCUMENT_ATTACHMENT_LIMIT,
   DOCUMENT_ATTACHMENT_TYPES,
   INCOMING_DOCUMENT_MAX_BYTES,
@@ -92,9 +115,12 @@ import {
   templateDocumentContent,
   getDocumentSigningError,
   documentSignatureSlotHtml,
+  formatDocumentSignatureLine,
 } from '../document-content';
 import {
   saveDocumentTemplate,
+  templateAttachmentUrl,
+  copyTemplateAttachments,
   getSavedDocumentTemplate,
   listSavedDocumentTemplates,
   DOCUMENT_TEMPLATES_QUERY_KEY,
@@ -117,8 +143,11 @@ const createDocumentEditorSchema = (
 ) =>
   z.object({
     templateSlug: z.string(),
-    templateUrlSlug: templateMode ? DocumentTemplateSlugSchema : z.string().optional(),
+    templateUrlSlug: templateMode
+      ? z.string().trim().pipe(z.union([z.literal(''), DocumentTemplateSlugSchema])).optional()
+      : z.string().optional(),
     issueNumber: z.boolean(),
+    issueDepartmentId: z.union([z.uuid(), z.literal('')]).optional(),
     title: z
       .string()
       .trim()
@@ -154,6 +183,8 @@ const documentDetailsFields = [
   'templateUrlSlug',
   'purpose',
   'issueNumber',
+  'issueDepartmentId',
+  'content.departmentId',
   'content.documentTypeId',
   'content.documentTypeName',
   'content.documentDate',
@@ -161,6 +192,10 @@ const documentDetailsFields = [
   'content.urgencyLevel',
   'content.confidentialityLevel',
   'content.department',
+  'content.departmentPhone',
+  'content.references',
+  'content.documentFieldValues',
+  'content.documentNumber',
   'content.recipient',
   'content.externalOrganizationId',
   'content.externalOrganizationName',
@@ -252,6 +287,110 @@ function removeDirectiveBlocks(editor: Editor, key?: string) {
   });
 }
 
+function readSignatureTypography(paragraph: ProseMirrorNode) {
+  const typography: DocumentSignatureTypography[] = [];
+  let startOfLine = true;
+  paragraph.forEach((child) => {
+    if (child.type.name === 'hardBreak') {
+      startOfLine = true;
+    } else if (child.isText && startOfLine) {
+      startOfLine = false;
+      const attrs = child.marks.find(({ type }) => type.name === 'documentTextFormat')?.attrs;
+      typography.push({ fontFamily: attrs?.fontFamily, fontSize: attrs?.fontSize });
+    }
+  });
+  return typography;
+}
+
+// The central memo keeps its example signature in a dedicated, borderless table.
+function findMemoSignaturePlaceholder(doc: Pick<ProseMirrorNode, 'forEach'>) {
+  let range: {
+    from: number;
+    to: number;
+    textPosition: number;
+    typography: DocumentSignatureTypography[];
+  } | undefined;
+  doc.forEach((node, offset) => {
+    if (range || node.type.name !== 'table' || node.childCount !== 1) return;
+    const row = node.firstChild;
+    const left = row?.firstChild;
+    const right = row?.lastChild;
+    if (
+      row?.childCount !== 2 ||
+      left?.childCount !== 1 ||
+      left.firstChild?.type.name !== 'paragraph' ||
+      left.firstChild.content.size !== 0 ||
+      right?.childCount !== 3
+    ) {
+      return;
+    }
+
+    const [signature, name, position] = right.children;
+    if (
+      [signature, name, position].every((paragraph) => paragraph.type.name === 'paragraph') &&
+      signature.textContent.trim() === DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER &&
+      /^\(?\[ชื่อ[–-]นามสกุลผู้ลงนาม\]\)?$/.test(name.textContent.trim()) &&
+      position.textContent.trim() === '[ตำแหน่ง]'
+    ) {
+      const from = offset + left.nodeSize + 3;
+      range = {
+        from,
+        to: from + right.content.size,
+        textPosition: from + 1,
+        typography: right.children.map((paragraph) => readSignatureTypography(paragraph)[0] ?? {}),
+      };
+    }
+  });
+  return range;
+}
+
+function findTableSignerBlock(editor: Editor, personId?: string) {
+  if (!personId) return undefined;
+  let range: {
+    from: number;
+    to: number;
+    slotId: string;
+    typography: DocumentSignatureTypography[];
+  } | undefined;
+  editor.state.doc.descendants((node, position, parent) => {
+    if (range) return false;
+    if (node.type.name !== 'paragraph') return true;
+    if (parent?.type.name !== 'tableCell') return false;
+    const slot = readDocumentSignatureSlot(node.attrs.signatureSlot);
+    const [slotId, owner] = slot?.split(':') ?? [];
+    if (owner === personId) {
+      range = {
+        from: position,
+        to: position + node.nodeSize,
+        slotId,
+        typography: readSignatureTypography(node),
+      };
+    }
+    return false;
+  });
+  return range;
+}
+
+function readCustomFieldValue(field: {
+  kind: DocumentFieldKind;
+  text: string;
+  label: string;
+  dateValue?: string;
+  selections?: string;
+}) {
+  const { kind, text, label } = field;
+  if (text === documentFieldPlaceholder(label)) return '';
+  if (isMultiDocumentField(kind)) return field.selections ?? '';
+  if (kind === 'time') return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(text) ? `2000-01-01T${text}` : '';
+  if (kind === 'date') return field.dateValue ?? parseDocumentThaiDate(text)?.format('YYYY-MM-DD') ?? '';
+  if (kind === 'datetime') {
+    const parts = /^(.+) ((?:[01]\d|2[0-3]):[0-5]\d)$/.exec(text);
+    const date = parts && parseDocumentThaiDate(parts[1]);
+    return date ? `${date.format('YYYY-MM-DD')}T${parts[2]}` : '';
+  }
+  return text;
+}
+
 export function DocumentEditorForm({
   heading,
   adminEditorLayout,
@@ -259,6 +398,10 @@ export function DocumentEditorForm({
   initialTemplate,
   initialExampleOpen = false,
   savedTemplate,
+  initialTemplateSourceKey,
+  copyTitle = false,
+  copiedDocument,
+  copiedAttachments,
   systemTemplateEditor = false,
   templateEditorSlug,
   onTemplateCreated,
@@ -282,6 +425,10 @@ export function DocumentEditorForm({
   initialTemplate?: string;
   initialExampleOpen?: boolean;
   savedTemplate?: DocumentTemplate;
+  initialTemplateSourceKey?: string;
+  copyTitle?: boolean;
+  copiedDocument?: UserDocument;
+  copiedAttachments?: File[];
   systemTemplateEditor?: boolean;
   templateEditorSlug?: string | null;
   onTemplateCreated?: (slug: string) => void;
@@ -295,7 +442,7 @@ export function DocumentEditorForm({
 }) {
   const { t } = useTranslation('common');
   const templateMode = templateEditorSlug !== undefined;
-  const canCopySystemTemplate = templateEditorSlug === null && !systemTemplateEditor;
+  const canCopyTemplate = templateEditorSlug === null;
   const schema = useMemo(
     () =>
       createDocumentEditorSchema(
@@ -309,26 +456,27 @@ export function DocumentEditorForm({
   const templateList = useQuery({
     queryKey: [DOCUMENT_TEMPLATES_QUERY_KEY, school.id],
     queryFn: ({ signal }) => listSavedDocumentTemplates(signal),
-    enabled: adminEditorLayout && !templateMode,
+    enabled: adminEditorLayout && !systemTemplateEditor && (!templateMode || canCopyTemplate),
   });
-  const publishedTemplates = templateList.data?.filter(({ published }) => published) ?? [];
+  const availableTemplates =
+    templateList.data?.filter(({ published }) => canCopyTemplate || published) ?? [];
   const systemTemplateList = useQuery({
-    queryKey: [SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY, 'published', school.id],
+    queryKey: [SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY, systemTemplateEditor ? 'master' : 'published', school.id],
     queryFn: ({ signal }) => listSavedDocumentTemplates(signal, true),
-    enabled: !templateMode || canCopySystemTemplate,
+    enabled: !templateMode || canCopyTemplate,
   });
-  const publishedSystemTemplates =
-    systemTemplateList.data?.filter(({ published }) => published) ?? [];
+  const availableSystemTemplates =
+    systemTemplateList.data?.filter(({ published }) => systemTemplateEditor || published) ?? [];
 
   const selectableTemplates = [
-    ...(templateMode
+    ...(templateMode && !canCopyTemplate
       ? []
       : adminEditorLayout
-        ? publishedTemplates.map(({ slug, title, publishedTitle, publishedPurpose }) => ({
+        ? availableTemplates.map(({ slug, title, purpose, publishedTitle, publishedPurpose }) => ({
             slug,
-            name: publishedTitle ?? title,
-            description: publishedPurpose ?? '',
-            source: 'แม่แบบที่โรงเรียนเผยแพร่',
+            name: canCopyTemplate ? title : (publishedTitle ?? title),
+            description: canCopyTemplate ? purpose : (publishedPurpose ?? ''),
+            source: canCopyTemplate ? 'แม่แบบโรงเรียน' : 'แม่แบบที่โรงเรียนเผยแพร่',
           }))
         : SCHOOL_DOCUMENT_TEMPLATES.map(({ slug, name, description }) => ({
             slug,
@@ -336,41 +484,50 @@ export function DocumentEditorForm({
             description,
             source: 'แม่แบบและตัวอย่างเอกสาร',
           }))),
-    ...publishedSystemTemplates.map(({ slug: systemSlug, title, purpose }) => ({
+    ...availableSystemTemplates.map(({ slug: systemSlug, title, purpose }) => ({
       slug: `system:${systemSlug}`,
       name: title,
       description: purpose,
-      source: 'แม่แบบกลางที่เผยแพร่',
+      source: systemTemplateEditor ? 'แม่แบบกลาง' : 'แม่แบบกลางที่เผยแพร่',
     })),
   ];
   const readOnly = Boolean(document && !['draft', 'reserved'].includes(document.status));
+  const schoolTemplate = templateMode && !systemTemplateEditor;
   const canManageAttachments =
-    !templateMode && adminEditorLayout && (!document || document.status === 'draft');
+    !systemTemplateEditor && adminEditorLayout && (!document || document.status === 'draft');
   const signers = useQuery({
     queryKey: ['document-signers', school.id],
     queryFn: ({ signal }) => listDocumentSigners(signal),
-    enabled: !templateMode && (!readOnly || adminEditorLayout),
+    enabled: !systemTemplateEditor && (!readOnly || adminEditorLayout),
   });
   const signatureRoles = useQuery({
     queryKey: [DOCUMENT_SIGNATURE_ROLES_QUERY_KEY, school.id, 'options'],
     queryFn: ({ signal }) => listDocumentSignatureRoleOptions(signal),
-    enabled: !templateMode,
+    enabled: !systemTemplateEditor,
   });
   const [today] = useState(() => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10));
+  const sourceDocument = document ?? copiedDocument;
+  const copiedContent = useMemo(
+    () => copiedDocument && copyDocumentContent(copiedDocument),
+    [copiedDocument]
+  );
+  const sourceContent = document?.content ?? copiedContent;
   const initial =
-    getSchoolDocumentTemplate(document?.template_slug ?? initialTemplate ?? '') ??
+    getSchoolDocumentTemplate(sourceDocument?.template_slug ?? initialTemplate ?? '') ??
     getSchoolDocumentTemplate(defaultTemplateSlug ?? '') ??
     undefined;
   const appliedTemplate = !document && initial?.slug === initialTemplate ? initial : undefined;
+  const sourceTitle = sourceDocument?.title ?? savedTemplate?.title ?? appliedTemplate?.name ?? '';
   const defaults = {
     templateSlug: initial?.slug ?? '',
     templateUrlSlug: templateMode ? (templateEditorSlug ?? '') : undefined,
     issueNumber: false,
-    title: document?.title ?? savedTemplate?.title ?? appliedTemplate?.name ?? '',
-    purpose: document?.purpose ?? savedTemplate?.purpose ?? '',
-    attachmentFiles: [],
+    issueDepartmentId: '',
+    title: copyTitle || copiedDocument ? documentCopyTitle(sourceTitle) : sourceTitle,
+    purpose: sourceDocument?.purpose ?? savedTemplate?.purpose ?? '',
+    attachmentFiles: copiedAttachments ?? [],
     content:
-      document?.content ??
+      sourceContent ??
       templateDocumentContent(
         initial,
         school.name,
@@ -385,15 +542,19 @@ export function DocumentEditorForm({
       subject: document.title,
     };
   }
-  const recipient = document?.content?.recipient ?? '';
+  const recipient = sourceContent?.recipient ?? '';
   defaults.content = {
     ...defaults.content,
-    ...(!document?.content && { pageMargin: 'normal' }),
+    ...(!sourceContent && { pageMargin: 'normal' }),
     ...savedTemplate?.content,
+    templateSourceKey: sourceContent?.templateSourceKey ?? initialTemplateSourceKey ?? appliedTemplate?.slug,
+    attachmentFiles: document?.content?.attachmentFiles ?? (
+      schoolTemplate && templateEditorSlug ? savedTemplate?.content.attachmentFiles : undefined
+    ),
     recipient,
-    authorPosition: document?.content?.authorPosition ?? '',
+    authorPosition: sourceContent?.authorPosition ?? '',
     signers: (
-      defaults.content.signers ??
+      (savedTemplate?.content.signers ?? defaults.content.signers) ??
       (defaults.content.authorName.trim()
         ? [
             {
@@ -405,8 +566,8 @@ export function DocumentEditorForm({
           ]
         : [])
     ).filter(({ name }) => name.trim()),
-    body: document?.content ? defaults.content.body : '',
-    bodyHtml: document?.content
+    body: sourceContent ? defaults.content.body : '',
+    bodyHtml: sourceContent
       ? documentEditorText(
           defaults.content.bodyHtml ?? defaults.content.body,
           defaults.content.bodyHtml === undefined ? undefined : 'html',
@@ -420,7 +581,7 @@ export function DocumentEditorForm({
               documentNumber: document?.document_number ?? '',
             })
           : '')),
-    sections: document?.content ? defaults.content.sections : [],
+    sections: sourceContent ? defaults.content.sections : [],
     urgencyLevel: defaults.content.urgencyLevel ?? 'normal',
     confidentialityLevel: defaults.content.confidentialityLevel ?? 'normal',
     requireAcknowledgement: defaults.content.requireAcknowledgement ?? false,
@@ -434,7 +595,15 @@ export function DocumentEditorForm({
   };
   const methods = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: defaults,
+    defaultValues: {
+      ...defaults,
+      content: {
+        ...defaults.content,
+        bodyHtml: normalizeMemoLabels(defaults.content.bodyHtml ?? ''),
+        pageHeader: mapMemoPageLabels(defaults.content.pageHeader, normalizeMemoLabels),
+        pageFooter: mapMemoPageLabels(defaults.content.pageFooter, normalizeMemoLabels),
+      },
+    },
     mode: 'onSubmit',
   });
   const {
@@ -475,6 +644,11 @@ export function DocumentEditorForm({
   const [exampleOpen, setExampleOpen] = useState(initialExampleOpen);
   const [bodyEditorVersion, setBodyEditorVersion] = useState(0);
   const [bodyEditor, setBodyEditor] = useState<Editor | null>(null);
+  const memoSignaturePlaceholder = useEditorState({
+    editor: bodyEditor,
+    selector: ({ editor }) =>
+      editor && systemTemplateEditor ? findMemoSignaturePlaceholder(editor.state.doc) : undefined,
+  });
   const directiveBlockIds = useEditorState({
     editor: bodyEditor,
     selector: ({ editor }) => {
@@ -494,10 +668,16 @@ export function DocumentEditorForm({
       removeDirectiveBlocks(bodyEditor);
     }
   }, [bodyEditor, hasOrphanedDirectiveBlocks, readOnly]);
-  const [detailsSnapshot, setDetailsSnapshot] = useState<FieldPathValues<
-    Values,
-    typeof documentDetailsFields
-  > | null>(null);
+  const [headingDialog, setHeadingDialog] = useState<ReturnType<typeof getClickableHeadingField> | null>(null);
+  const [activeManagedField, setActiveManagedField] =
+    useState<ReturnType<typeof getManagedHeadingFieldAt>>();
+  const [focusedDetailField, setFocusedDetailField] = useState<string>();
+
+  const [detailsSnapshot, setDetailsSnapshot] = useState<{
+    fields: FieldPathValues<Values, typeof documentDetailsFields>;
+    paper: Pick<Values['content'], 'bodyHtml' | 'pageHeader' | 'pageFooter'>;
+  } | null>(null);
+  const activeTemplateKey = useWatch({ control: methods.control, name: 'content.templateSourceKey' });
   const [pendingTemplate, setPendingTemplate] = useState<string | null>(null);
   const [templateSearch, setTemplateSearch] = useState('');
   const [applyingTemplate, setApplyingTemplate] = useState(false);
@@ -511,10 +691,11 @@ export function DocumentEditorForm({
 
   function openTemplatePicker() {
     setTemplateSearch('');
-    setPendingTemplate('');
+    setPendingTemplate(templateMode ? '' : (activeTemplateKey ?? ''));
   }
   const [removeTemplateOpen, setRemoveTemplateOpen] = useState(false);
   const pendingAttachments = useWatch({ control: methods.control, name: 'attachmentFiles' });
+  const templateAttachments = useWatch({ control: methods.control, name: 'content.attachmentFiles' });
   const additionalDetails = useWatch({ control: methods.control, name: additionalDetailsFields });
   const [additionalDetailsSnapshot, setAdditionalDetailsSnapshot] = useState<FieldPathValues<
     Values,
@@ -551,23 +732,36 @@ export function DocumentEditorForm({
   }
 
   async function changeTemplate() {
-    if (!pendingTemplate || applyingTemplate) return;
+    if (!pendingTemplate || applyingTemplate || (!templateMode && pendingTemplate === activeTemplateKey)) return;
     const system = pendingTemplate.startsWith('system:');
     const selected = system
-      ? publishedSystemTemplates.find((item) => `system:${item.slug}` === pendingTemplate)
-      : publishedTemplates.find((item) => item.slug === pendingTemplate);
+      ? availableSystemTemplates.find((item) => `system:${item.slug}` === pendingTemplate)
+      : availableTemplates.find((item) => item.slug === pendingTemplate);
     let stored: DocumentTemplate | null = null;
+    let importedFiles: File[] = [];
     if (selected) {
       setApplyingTemplate(true);
       try {
-        stored = (
-          await client.fetchQuery({
-            queryKey: system
-              ? [SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY, 'published', school.id, selected.slug]
-              : [DOCUMENT_TEMPLATES_QUERY_KEY, school.id, selected.slug],
-            queryFn: ({ signal }) => getSavedDocumentTemplate(selected.slug, signal, system),
-          })
-        ).published;
+        const source = await client.fetchQuery({
+          queryKey: system
+            ? [
+                SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY,
+                systemTemplateEditor ? 'master' : 'published',
+                school.id,
+                selected.slug,
+              ]
+            : [DOCUMENT_TEMPLATES_QUERY_KEY, school.id, selected.slug],
+          queryFn: ({ signal }) => getSavedDocumentTemplate(selected.slug, signal, system),
+        });
+        stored =
+          canCopyTemplate && (!system || systemTemplateEditor)
+            ? (source.draft ?? source.published)
+            : source.published;
+        if (!system && stored?.content.attachmentFiles?.length) {
+          importedFiles = await copyTemplateAttachments(
+            selected.slug, stored.content.attachmentFiles, canCopyTemplate && source.draft ? 'draft' : 'published'
+          );
+        }
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'โหลดแม่แบบไม่สำเร็จ');
         return;
@@ -575,7 +769,7 @@ export function DocumentEditorForm({
         setApplyingTemplate(false);
       }
       if (!stored) {
-        toast.error('แม่แบบนี้ยังไม่มีฉบับเผยแพร่');
+        toast.error('ไม่พบข้อมูลแม่แบบที่เลือก');
         return;
       }
     }
@@ -600,14 +794,27 @@ export function DocumentEditorForm({
         templateSlug: template.slug,
         templateUrlSlug: methods.getValues('templateUrlSlug'),
         issueNumber: methods.getValues('issueNumber'),
-        title: stored?.title ?? template.name,
+        issueDepartmentId: methods.getValues('issueDepartmentId'),
+        title: canCopyTemplate && stored ? documentCopyTitle(stored.title) : (stored?.title ?? template.name),
         purpose: stored?.purpose ?? (adminEditorLayout ? methods.getValues('purpose') : ''),
-        attachmentFiles: methods.getValues('attachmentFiles'),
+        attachmentFiles: [...methods.getValues('attachmentFiles'), ...importedFiles],
         content: {
           ...content,
           body: '',
           ...stored?.content,
-          bodyHtml: stored?.content.bodyHtml ?? templateDocumentHtml(template, content),
+          templateSourceKey: templateMode ? undefined : pendingTemplate,
+          attachmentFiles: current.attachmentFiles,
+          bodyHtml: normalizeMemoLabels(
+            stored?.content.bodyHtml ?? templateDocumentHtml(template, content)
+          ),
+          pageHeader: mapMemoPageLabels(
+            stored?.content.pageHeader ?? content.pageHeader,
+            normalizeMemoLabels
+          ),
+          pageFooter: mapMemoPageLabels(
+            stored?.content.pageFooter ?? content.pageFooter,
+            normalizeMemoLabels
+          ),
           sections: [],
         },
       });
@@ -628,6 +835,7 @@ export function DocumentEditorForm({
       }
     }
     methods.setValue('templateSlug', '', { shouldDirty: true });
+    methods.setValue('content.templateSourceKey', undefined, { shouldDirty: true });
     methods.setValue('content.body', '', { shouldDirty: true });
     methods.setValue('content.bodyHtml', '', { shouldDirty: true });
     setBodyEditor(null);
@@ -636,25 +844,103 @@ export function DocumentEditorForm({
     setRemoveTemplateOpen(false);
   }
 
+  function closeHeadingDialog() {
+    setHeadingDialog(null);
+    setActiveManagedField(undefined);
+  }
+
   function openDetails() {
-    const values = methods.getValues(documentDetailsFields);
-    setDetailsSnapshot((current) => current ?? values);
+    if (detailsSnapshot) return;
+    const { bodyHtml, pageHeader: header, pageFooter: footer } = methods.getValues('content');
+    setDetailsSnapshot({
+      fields: methods.getValues(documentDetailsFields),
+      paper: { bodyHtml, pageHeader: header, pageFooter: footer },
+    });
+    if (!bodyEditor || bodyEditor.isDestroyed || readOnly) return;
+    const paperFields = getDocumentHeadingValues(bodyEditor, pageHeader, pageFooter);
+    const managed = getManagedHeadingFields(bodyEditor);
+    if (managed.some(({ kind }) => isCustomDocumentField(kind))) {
+      methods.setValue('content.documentFieldValues', Object.fromEntries(
+        managed.filter(({ kind }) => isCustomDocumentField(kind))
+          .map((field) => [field.key, readCustomFieldValue(field)])
+      ));
+    }
+    if (paperFields.references && (templateMode || !methods.getValues('content.references'))) {
+      methods.setValue('content.references', paperFields.references);
+    }
+    if (paperFields.phone && (templateMode || !methods.getValues('content.departmentPhone'))) {
+      methods.setValue('content.departmentPhone', paperFields.phone);
+    }
+    if (!templateMode || (!managed.length && paperFields.department === undefined && paperFields.date === undefined)) return;
+
+    if (paperFields.department !== undefined) methods.setValue('content.department', paperFields.department);
+    if (paperFields.number !== undefined) methods.setValue('content.documentNumber', paperFields.number);
+    if (paperFields.subject !== undefined) methods.setValue('content.subject', paperFields.subject);
+    if (paperFields.recipient !== undefined) methods.setValue('content.recipient', paperFields.recipient);
+    if (paperFields.date !== undefined) {
+      methods.setValue('content.documentDate', parseDocumentThaiDate(paperFields.date)?.format('YYYY-MM-DD') ?? '');
+    }
+    const urgency = (Object.keys(INCOMING_URGENCY) as (keyof typeof INCOMING_URGENCY)[])
+      .find((key) => INCOMING_URGENCY[key] === paperFields.urgency);
+    const confidentiality = (Object.keys(INCOMING_CONFIDENTIALITY) as (keyof typeof INCOMING_CONFIDENTIALITY)[])
+      .find((key) => INCOMING_CONFIDENTIALITY[key] === paperFields.confidentiality);
+    methods.setValue('content.urgencyLevel', urgency ?? 'normal');
+    methods.setValue('content.confidentialityLevel', confidentiality ?? 'normal');
+  }
+
+  function applyDetailsToPaper(content: Values['content']) {
+    if (!bodyEditor || bodyEditor.isDestroyed || !bodyEditor.isEditable) return content;
+    const paperFields = getDocumentHeadingValues(bodyEditor, content.pageHeader, content.pageFooter);
+    if (paperFields.department === undefined && paperFields.date === undefined &&
+      !getManagedHeadingFields(bodyEditor).length) return content;
+    const { header, footer } = applyDocumentHeadingFields(bodyEditor, {
+      department: content.department,
+      phone: content.departmentPhone,
+      references: content.references?.replace(/\s*\r?\n\s*/g, ' '),
+      number: content.documentNumber,
+      date: content.documentDate ? formatElectronicSignatureDate(content.documentDate) : '',
+      subject: content.subject,
+      recipient: content.recipient,
+      urgency: content.urgencyLevel && content.urgencyLevel !== 'normal'
+        ? INCOMING_URGENCY[content.urgencyLevel] : '',
+      confidentiality: content.confidentialityLevel && content.confidentialityLevel !== 'normal'
+        ? INCOMING_CONFIDENTIALITY[content.confidentialityLevel] : '',
+    }, content.pageHeader, content.pageFooter, content.documentFieldValues);
+
+    const bodyHtml = bodyEditor.getHTML();
+    methods.setValue('content.bodyHtml', bodyHtml, { shouldDirty: true });
+    if (header !== content.pageHeader) methods.setValue('content.pageHeader', header, { shouldDirty: true });
+    if (footer !== content.pageFooter) methods.setValue('content.pageFooter', footer, { shouldDirty: true });
+    return { ...content, bodyHtml, pageHeader: header, pageFooter: footer };
   }
 
   function cancelDetails() {
     if (detailsSnapshot) {
       documentDetailsFields.forEach((name, index) => {
-        const previousValue = detailsSnapshot[index];
+        const previousValue = detailsSnapshot.fields[index];
         if (methods.getValues(name) !== previousValue) {
           methods.setValue(name, previousValue, { shouldDirty: true });
         }
       });
+      const { paper } = detailsSnapshot;
+      if (bodyEditor && !bodyEditor.isDestroyed && methods.getValues('content.bodyHtml') !== paper.bodyHtml) {
+        bodyEditor.commands.setContent(paper.bodyHtml ?? '', { emitUpdate: false });
+        methods.setValue('content.bodyHtml', paper.bodyHtml, { shouldDirty: true });
+      }
+      if (methods.getValues('content.pageHeader') !== paper.pageHeader) {
+        methods.setValue('content.pageHeader', paper.pageHeader, { shouldDirty: true });
+      }
+      if (methods.getValues('content.pageFooter') !== paper.pageFooter) {
+        methods.setValue('content.pageFooter', paper.pageFooter, { shouldDirty: true });
+      }
       methods.clearErrors(documentDetailsFields);
     }
+    setFocusedDetailField(undefined);
     setDetailsSnapshot(null);
   }
 
   function closeDetails() {
+    setFocusedDetailField(undefined);
     setDetailsSnapshot(null);
     const title = methods.getValues('title').trim() || 'เอกสาร';
     setPreview((current) => (current && current.title !== title ? { ...current, title } : current));
@@ -685,6 +971,9 @@ export function DocumentEditorForm({
       content?.externalOrganizationId ||
       content?.organizationLogoUrl ||
       content?.department ||
+      content?.departmentPhone ||
+      content?.references ||
+      content?.documentFieldValues ||
       content?.documentDate ||
       content?.subject ||
       content?.recipient ||
@@ -731,7 +1020,7 @@ export function DocumentEditorForm({
   );
 
   function previewPdf() {
-    if (templateMode) {
+    if (templateMode && !systemTemplateEditor) {
       setExampleOpen(true);
       return;
     }
@@ -750,7 +1039,10 @@ export function DocumentEditorForm({
     }
 
     const values = methods.getValues();
-    const result = schema.safeParse({ ...values, title: values.title.trim() || 'เอกสาร' });
+    const result = (systemTemplateEditor ? DocumentPreviewSchema : schema).safeParse({
+      ...values,
+      title: values.title.trim() || (systemTemplateEditor ? 'แม่แบบเอกสาร' : 'เอกสาร'),
+    });
     if (!result.success) {
       void methods.handleSubmit(() => {}, onInvalid)();
       return;
@@ -766,10 +1058,16 @@ export function DocumentEditorForm({
       tab.opener = null;
       const { content, templateSlug, title } = result.data;
       tab.sessionStorage.setItem(
-        DOCUMENT_PREVIEW_STORAGE_KEY,
+        systemTemplateEditor
+          ? systemTemplatePreviewStorageKey(templateEditorSlug ?? null)
+          : DOCUMENT_PREVIEW_STORAGE_KEY,
         JSON.stringify({ content, templateSlug, title })
       );
-      tab.location.replace(paths.admin.documents.detail('new/preview'));
+      tab.location.replace(
+        systemTemplateEditor
+          ? `${paths.master.systemDocumentTemplates}/${encodeURIComponent(templateEditorSlug ?? 'new')}/preview`
+          : paths.admin.documents.detail('new/preview')
+      );
     } catch {
       tab.close();
       toast.error('ไม่สามารถเตรียมข้อมูลพรีวิวเอกสารได้');
@@ -808,7 +1106,11 @@ export function DocumentEditorForm({
       toast.success(document ? 'บันทึกการแก้ไขเอกสารแล้ว' : 'สร้างเอกสารฉบับร่างแล้ว');
       if (saved.document_number) {
         methods.setValue('content.documentNumber', saved.document_number);
+        if (bodyEditor && !bodyEditor.isDestroyed) {
+          applyDocumentHeadingFields(bodyEditor, { number: saved.document_number });
+        }
         methods.setValue('issueNumber', false);
+        methods.setValue('issueDepartmentId', '');
       }
       await Promise.all([
         client.invalidateQueries({ queryKey: ['my-documents'] }),
@@ -825,8 +1127,10 @@ export function DocumentEditorForm({
       value,
       mode,
       slug: targetSlug,
+      files,
     }: {
       value: DocumentTemplate;
+      files: File[];
       mode: 'draft' | 'publish';
       slug: string;
     }) =>
@@ -835,9 +1139,15 @@ export function DocumentEditorForm({
         templateEditorSlug === null,
         mode,
         value,
-        systemTemplateEditor
+        systemTemplateEditor,
+        files
       ),
-    onSuccess: async (_result, { mode, slug: targetSlug }) => {
+    onSuccess: async ({ template }, { mode, slug: targetSlug }) => {
+      if (schoolTemplate) {
+        methods.setValue('content.attachmentFiles', template.content.attachmentFiles);
+        methods.resetField('attachmentFiles', { defaultValue: [] });
+        setRemovedAttachmentIds([]);
+      }
       await client.invalidateQueries({
         queryKey: systemTemplateEditor
           ? [SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY]
@@ -851,14 +1161,25 @@ export function DocumentEditorForm({
   const saving = mutation.isPending || templateMutation.isPending;
 
   function saveTemplate(values: Values, mode: 'draft' | 'publish') {
-    const { templateUrlSlug } = values;
-    if (!templateUrlSlug) return;
-    const parsed = DocumentTemplateSchema.safeParse(values);
+    const parsed = (schoolTemplate ? SchoolDocumentTemplateSchema : DocumentTemplateSchema).safeParse({
+      ...values,
+      content: {
+        ...values.content,
+        attachmentFiles: values.content.attachmentFiles?.filter(({ id }) => !removedAttachmentIds.includes(id)),
+      },
+    });
     if (!parsed.success) {
       toast.error('ข้อมูลแม่แบบไม่ถูกต้อง');
       return;
     }
-    templateMutation.mutate({ value: parsed.data, slug: templateUrlSlug, mode });
+    const targetSlug = templateEditorSlug || values.templateUrlSlug || crypto.randomUUID();
+    if (!values.templateUrlSlug) methods.setValue('templateUrlSlug', targetSlug);
+    templateMutation.mutate({
+      value: parsed.data,
+      slug: targetSlug,
+      mode,
+      files: schoolTemplate ? values.attachmentFiles : [],
+    });
   }
 
   const documentActions = templateMode ? (
@@ -886,16 +1207,29 @@ export function DocumentEditorForm({
   );
 
   const templateAction = currentTemplate ? (
-    <Chip
-      label={currentTemplate.name}
-      variant="soft"
-      color="primary"
-      disabled={saving}
-      aria-haspopup={readOnly ? undefined : 'dialog'}
-      onClick={readOnly ? undefined : openTemplatePicker}
-      onDelete={readOnly ? undefined : confirmTemplateRemoval}
-      sx={{ alignSelf: 'center', maxWidth: '100%' }}
-    />
+    <ButtonGroup variant="outlined" aria-label="แม่แบบเอกสาร" sx={{ maxWidth: '100%' }}>
+      <Button
+        type="button"
+        disabled={readOnly || saving}
+        aria-haspopup={readOnly ? undefined : 'dialog'}
+        onClick={openTemplatePicker}
+        endIcon={!readOnly && <RemixIcon icon="eva:chevron-down-fill" />}
+      >
+        {currentTemplate.name}
+      </Button>
+      {!readOnly && (
+        <Button
+          type="button"
+          disabled={saving}
+          aria-label="เอาแม่แบบออก"
+          aria-haspopup="dialog"
+          onClick={confirmTemplateRemoval}
+          sx={{ flexShrink: 0, px: 1 }}
+        >
+          <RiCloseLine size={18} aria-hidden />
+        </Button>
+      )}
+    </ButtonGroup>
   ) : (
     <Button
       type="button"
@@ -957,11 +1291,13 @@ export function DocumentEditorForm({
     />
   );
 
-  const savedAttachments = (document?.content?.attachmentFiles ?? []).filter(
+  const savedAttachments = ((schoolTemplate ? templateAttachments : document?.content?.attachmentFiles) ?? []).filter(
     ({ id }) => !removedAttachmentIds.includes(id)
   );
   const attachmentUrl = (fileId: string) =>
-    `/api/documents/${encodeURIComponent(document?.id ?? '')}?attachment=${encodeURIComponent(fileId)}`;
+    schoolTemplate && templateEditorSlug
+      ? templateAttachmentUrl(templateEditorSlug, fileId)
+      : `/api/documents/${encodeURIComponent(document?.id ?? '')}?attachment=${encodeURIComponent(fileId)}`;
 
   function removePendingAttachment(file: File | string) {
     methods.setValue(
@@ -971,6 +1307,28 @@ export function DocumentEditorForm({
     );
   }
 
+  const templateSidebar = memoSignaturePlaceholder ? (
+    <Card variant="outlined" sx={{ p: 2 }}>
+      <Stack spacing={1}>
+        <Typography component="h3" variant="subtitle1">
+          การลงนาม
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          เลือกผู้ลงนามเมื่อสร้างหนังสือจากแม่แบบนี้
+        </Typography>
+        <Button
+          type="button"
+          variant="outlined"
+          onClick={() => {
+            if (!bodyEditor || bodyEditor.isDestroyed) return;
+            bodyEditor.chain().focus(memoSignaturePlaceholder.textPosition).scrollIntoView().run();
+          }}
+        >
+          ดูตำแหน่งลงนาม
+        </Button>
+      </Stack>
+    </Card>
+  ) : undefined;
   const documentCards = (
     <>
       <Card
@@ -1379,18 +1737,28 @@ export function DocumentEditorForm({
                         saving ||
                         !current.personId ||
                         !current.name.trim() ||
-                        !signatureRole
+                        !signatureRole ||
+                        Boolean(bodyEditor && findTableSignerBlock(bodyEditor, current.personId))
                       }
                       onClick={() => {
                         setSignerMenu(null);
                         if (!bodyEditor || bodyEditor.isDestroyed) return;
-                        const block = documentSignatureSlotHtml(current, crypto.randomUUID());
+                        if (findTableSignerBlock(bodyEditor, current.personId)) return;
+                        const placeholder = findMemoSignaturePlaceholder(bodyEditor.state.doc);
+                        const block = documentSignatureSlotHtml(
+                          current,
+                          crypto.randomUUID(),
+                          undefined,
+                          placeholder?.typography
+                        );
                         if (!block) return;
                         const { $to } = bodyEditor.state.selection;
                         const position = $to.depth ? $to.after(1) : $to.pos;
-                        bodyEditor.commands.insertContentAt(position, block, {
-                          updateSelection: true,
-                        });
+                        bodyEditor.commands.insertContentAt(
+                          placeholder ? { from: placeholder.from, to: placeholder.to } : position,
+                          block,
+                          { updateSelection: true }
+                        );
                       }}
                     >
                       <ListItemIcon>
@@ -1430,6 +1798,21 @@ export function DocumentEditorForm({
                       sx={{ color: 'error.main' }}
                       onClick={() => {
                         setSignerMenu(null);
+                        if (bodyEditor && !bodyEditor.isDestroyed) {
+                          const block = findTableSignerBlock(bodyEditor, current.personId);
+                          if (block) {
+                            bodyEditor.commands.insertContentAt(
+                              { from: block.from, to: block.to },
+                              [
+                                DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER,
+                                '([ชื่อ–นามสกุลผู้ลงนาม])',
+                                '[ตำแหน่ง]',
+                              ].map((label, line) =>
+                                `<p style="text-align:center">${formatDocumentSignatureLine(label, block.typography[line] ?? block.typography[0])}</p>`
+                              ).join('')
+                            );
+                          }
+                        }
                         removeSigner(index);
                       }}
                     >
@@ -1450,6 +1833,7 @@ export function DocumentEditorForm({
           schoolId={school.id}
           authorName={authorName}
           compact={adminEditorLayout}
+          allowSignature={!templateMode}
           disabled={readOnly || !bodyEditor || saving}
           steps={directiveSteps}
           insertedIds={directiveSteps
@@ -1490,7 +1874,9 @@ export function DocumentEditorForm({
             });
             const image = readDocumentImageSource(signatureImage);
             const detailLines = details?.split(/\r?\n/) ?? [];
-            const signatureTextMarks = [{ type: 'documentTextFormat', attrs: { fontSize: 12 } }];
+            const signatureTextMarks = [
+              { type: 'documentTextFormat', attrs: { fontSize: 12 / CSS_PX_TO_POINTS } },
+            ];
             const inserted = bodyEditor.commands.insertContentAt(position, {
               type: 'paragraph',
               attrs,
@@ -1597,7 +1983,8 @@ export function DocumentEditorForm({
       return;
     }
     setShowSigningWarning(false);
-    mutation.mutate(values);
+    const content = detailsSnapshot ? applyDetailsToPaper(values.content) : values.content;
+    mutation.mutate({ ...values, content });
   }, onInvalid);
 
   return (
@@ -1644,7 +2031,7 @@ export function DocumentEditorForm({
               gap: 1,
             }}
           >
-            {canCopySystemTemplate && (
+            {canCopyTemplate && (
               <Button
                 type="button"
                 variant="outlined"
@@ -1653,7 +2040,7 @@ export function DocumentEditorForm({
                 disabled={saving}
                 endIcon={<RemixIcon icon="eva:chevron-down-fill" />}
               >
-                เลือกแม่แบบกลาง
+                ทำสำเนาจากแม่แบบ
               </Button>
             )}
             {!templateMode && templateAction}
@@ -1703,6 +2090,26 @@ export function DocumentEditorForm({
               component="fieldset"
               disabled={readOnly || saving}
               inert={saving}
+              onClick={(event) => {
+                if (saving || !bodyEditor || bodyEditor.isDestroyed || !(event.target instanceof Element)) {
+                  return;
+                }
+                const { view } = bodyEditor;
+                if (!view.dom.contains(event.target) || !event.target.closest('p')) return;
+                const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
+                if (!hit) return;
+                const managed = getManagedHeadingFieldAt(bodyEditor, hit.pos);
+                if (managed && (readOnly || getDocumentFieldPresentation(managed) === 'details')) {
+                  setFocusedDetailField(isCustomDocumentField(managed.kind) ? managed.key : managed.kind);
+                  openDetails();
+                  return;
+                }
+                const field = getClickableHeadingField(bodyEditor, hit.pos);
+                if (field || managed) {
+                  setActiveManagedField(managed);
+                  setHeadingDialog(field ?? null);
+                }
+              }}
               variant="outlined"
               sx={{
                 m: 0,
@@ -1719,7 +2126,12 @@ export function DocumentEditorForm({
               <RHFEditor
                 key={bodyEditorVersion}
                 name="content.bodyHtml"
-                onCreate={({ editor }) => setBodyEditor(editor)}
+                onCreate={({ editor }) => {
+                  if (document?.document_number && editor.isEditable) {
+                    applyDocumentHeadingFields(editor, { number: document.document_number });
+                  }
+                  setBodyEditor(editor);
+                }}
                 placeholder={
                   !currentTemplate || memo ? 'พิมพ์เนื้อความเอกสาร…' : 'พิมพ์ข้อความเพิ่มเติม…'
                 }
@@ -1727,24 +2139,14 @@ export function DocumentEditorForm({
                 changeDelay={0}
                 fullItem
                 documentFormat
+                onDocumentDateChange={(date) =>
+                  methods.setValue('content.documentDate', date, { shouldDirty: true })
+                }
                 slotProps={
                   adminEditorLayout ? { wrapper: { sx: { borderRadius: 'inherit' } } } : undefined
                 }
                 documentSidebar={
-                  templateMode ? (
-                    <Card variant="outlined" sx={{ p: 2, display: 'grid', gap: 1.5 }}>
-                      <Button
-                        type="button"
-                        variant="outlined"
-                        aria-haspopup="dialog"
-                        onClick={openDetails}
-                      >
-                        ข้อมูลแม่แบบ
-                      </Button>
-                    </Card>
-                  ) : adminEditorLayout ? (
-                    documentCards
-                  ) : undefined
+                  systemTemplateEditor ? templateSidebar : adminEditorLayout ? documentCards : undefined
                 }
                 documentSignatures={document?.content?.electronicSignatures}
                 documentPage={{
@@ -1849,6 +2251,32 @@ export function DocumentEditorForm({
             disabled={readOnly || saving}
             onClose={() => setSignerDialog(null)}
             onSave={(value) => {
+              if (bodyEditor && !bodyEditor.isDestroyed && value.personId) {
+                const existing = findTableSignerBlock(bodyEditor, signerDialog.value?.personId);
+                const target = existing ?? findMemoSignaturePlaceholder(bodyEditor.state.doc);
+                if (target) {
+                  const slotId = existing?.slotId ?? crypto.randomUUID();
+                  const originalHtml = savedTemplate?.content.bodyHtml;
+                  const originalTypography = existing &&
+                    !existing.typography.some(({ fontFamily, fontSize }) => fontFamily || fontSize) &&
+                    originalHtml
+                    ? findMemoSignaturePlaceholder(
+                        createNodeFromContent(originalHtml, bodyEditor.schema)
+                      )?.typography
+                    : undefined;
+                  const block = documentSignatureSlotHtml(
+                    value,
+                    slotId,
+                    undefined,
+                    originalTypography ?? target.typography
+                  );
+                  if (block) {
+                    bodyEditor.commands.insertContentAt({ from: target.from, to: target.to }, block, {
+                      updateSelection: false,
+                    });
+                  }
+                }
+              }
               if (signerDialog.index === null) {
                 appendSigner(value, { shouldFocus: false });
               } else {
@@ -1912,8 +2340,16 @@ export function DocumentEditorForm({
               type="button"
               variant="contained"
               onClick={async () => {
-                if (await methods.trigger(additionalDetailsFields))
-                  setAdditionalDetailsSnapshot(null);
+                if (!(await methods.trigger(additionalDetailsFields))) return;
+                const updatedReferences = methods.getValues('content.references');
+                const previousReferences =
+                  additionalDetailsSnapshot?.[additionalDetailsFields.indexOf('content.references')];
+                if (bodyEditor && !bodyEditor.isDestroyed && updatedReferences !== previousReferences) {
+                  applyDocumentHeadingFields(bodyEditor, {
+                    references: updatedReferences?.replace(/\s*\r?\n\s*/g, ' ') ?? '',
+                  });
+                }
+                setAdditionalDetailsSnapshot(null);
               }}
             >
               เสร็จสิ้น
@@ -1988,51 +2424,139 @@ export function DocumentEditorForm({
           />
         )}
 
-        {templateMode ? (
-          <Dialog open={detailsSnapshot !== null} onClose={cancelDetails} fullWidth maxWidth="sm">
-            <DialogTitle>ข้อมูลแม่แบบ</DialogTitle>
-            <DialogContent dividers sx={{ display: 'grid', gap: 2 }}>
-              <Stack py={2} spacing={2}>
-                <Field.Text name="title" label="ชื่อแม่แบบ" required />
-                <Field.Text
-                  name="templateUrlSlug"
-                  label="Slug"
-                  required
-                  disabled={templateEditorSlug !== null || saving}
-                  helperText="ใช้ใน URL ของแม่แบบ เช่น internal-memo"
-                />
-                <Field.Text name="purpose" label="รายละเอียดแม่แบบ" multiline minRows={2} />
-              </Stack>
-            </DialogContent>
-            <DialogActions>
-              <Button type="button" onClick={cancelDetails}>
-                ยกเลิก
-              </Button>
-              <Button
-                type="button"
-                variant="contained"
-                onClick={async () => {
-                  if (await methods.trigger(['title', 'templateUrlSlug', 'purpose']))
-                    closeDetails();
-                }}
-              >
-                เสร็จสิ้น
-              </Button>
-            </DialogActions>
-          </Dialog>
-        ) : (
-          <DocumentDetailsDialog
-            open={detailsSnapshot !== null}
+        {activeManagedField && isCustomDocumentField(activeManagedField.kind) &&
+          bodyEditor && !bodyEditor.isDestroyed && !readOnly && (
+            <DocumentCustomFieldDialog
+              key={activeManagedField.key}
+              kind={activeManagedField.kind}
+              source={activeManagedField.optionSource}
+              dateDisplay={activeManagedField.dateDisplay}
+              schoolId={school.id}
+              title={getDocumentFieldPrompt({ label: activeManagedField.label })}
+              label={getDocumentFieldPrompt(activeManagedField)}
+              value={readCustomFieldValue(activeManagedField)}
+              onClose={closeHeadingDialog}
+              onApply={(value) => {
+                applyDocumentHeadingFields(bodyEditor, {}, undefined, undefined, {
+                  [activeManagedField.key]: value,
+                });
+                methods.setValue(`content.documentFieldValues.${activeManagedField.key}`, value, {
+                  shouldDirty: true,
+                });
+                closeHeadingDialog();
+              }}
+            />
+          )}
+
+        {headingDialog === 'number' && (
+          <DocumentNumberDialog
+            prompt={activeManagedField && getDocumentFieldPrompt(activeManagedField)}
+            number={
+              templateMode && bodyEditor
+                ? (getDocumentHeadingValues(bodyEditor).number ?? '')
+                : methods.getValues('content.documentNumber')
+            }
+            issueNumber={methods.getValues('issueNumber')}
+            issueDepartmentId={methods.getValues('issueDepartmentId')}
+            departmentId={methods.getValues('content.departmentId')}
             schoolId={school.id}
-            documentStatus={document?.status}
-            onClose={readOnly ? closeDetails : () => void saveDraft()}
-            onCancel={cancelDetails}
+            templateMode={templateMode}
             readOnly={readOnly}
-            saving={saving}
-            memo={memo}
-            showPurpose={adminEditorLayout}
+            status={document?.status}
+            onClose={closeHeadingDialog}
+            onApply={({ number, issuance, unit }) => {
+              if (templateMode && bodyEditor && !bodyEditor.isDestroyed) {
+                applyDocumentHeadingFields(bodyEditor, { number });
+                methods.setValue('content.documentNumber', number, { shouldDirty: true });
+              } else {
+                methods.setValue('issueNumber', issuance !== 'later', { shouldDirty: true });
+                methods.setValue('issueDepartmentId', issuance === 'department' ? unit : '', { shouldDirty: true });
+                if (issuance === 'department') {
+                  methods.setValue('content.departmentId', unit, { shouldDirty: true });
+                }
+              }
+              closeHeadingDialog();
+            }}
           />
         )}
+
+        {headingDialog && headingDialog !== 'number' &&
+          bodyEditor &&
+          !bodyEditor.isDestroyed && (
+            <DocumentHeadingTextDialog
+              key={headingDialog}
+              field={headingDialog}
+              source={activeManagedField?.optionSource}
+              prompt={activeManagedField && getDocumentFieldPrompt(activeManagedField)}
+              value={
+                getDocumentHeadingValues(bodyEditor)[headingDialog] ||
+                methods.getValues(
+                  headingDialog === 'phone' ? 'content.departmentPhone' : `content.${headingDialog}`
+                ) ||
+                ''
+              }
+              schoolId={school.id}
+              schoolName={school.name}
+              canListDepartments={adminEditorLayout && !systemTemplateEditor}
+              readOnly={readOnly}
+              onClose={closeHeadingDialog}
+              onApply={(selectedValue) => {
+                applyDocumentHeadingFields(bodyEditor, { [headingDialog]: selectedValue });
+                methods.setValue(
+                  headingDialog === 'phone' ? 'content.departmentPhone' : `content.${headingDialog}`,
+                  selectedValue,
+                  { shouldDirty: true }
+                );
+                closeHeadingDialog();
+              }}
+            />
+          )}
+
+        {bodyEditor && !bodyEditor.isDestroyed && !readOnly && (
+          <DocumentFieldPicker editor={bodyEditor} scope={school.id || 'system'} />
+        )}
+
+        <DocumentDetailsDialog
+          open={detailsSnapshot !== null}
+          focusedHeadingKey={focusedDetailField}
+          managedFields={
+            detailsSnapshot && bodyEditor && !bodyEditor.isDestroyed
+              ? getManagedHeadingFields(bodyEditor)
+              : []
+          }
+          existingHeadingKeys={
+            detailsSnapshot && bodyEditor && !bodyEditor.isDestroyed
+              ? Object.keys(getDocumentHeadingValues(bodyEditor, pageHeader, pageFooter))
+              : []
+          }
+          schoolId={school.id}
+          documentStatus={document?.status}
+          onClose={() => {
+            if (templateMode) {
+              applyDetailsToPaper(methods.getValues('content'));
+              closeDetails();
+            } else if (readOnly) {
+              closeDetails();
+            } else {
+              void saveDraft();
+            }
+          }}
+          onCancel={cancelDetails}
+          readOnly={readOnly}
+          saving={saving}
+          memo={memo}
+          showPurpose={adminEditorLayout}
+          templateMode={templateMode}
+          slugLocked={templateEditorSlug !== null}
+          showHeadingFields={
+            !templateMode ||
+            Boolean(
+              detailsSnapshot && bodyEditor && !bodyEditor.isDestroyed &&
+                (Object.keys(getDocumentHeadingValues(bodyEditor, pageHeader, pageFooter)).length ||
+                  getManagedHeadingFields(bodyEditor).length)
+            )
+          }
+        />
 
         <Dialog
           open={pendingTemplate !== null}
@@ -2042,7 +2566,7 @@ export function DocumentEditorForm({
           maxWidth="sm"
         >
           <DialogTitle id="document-template-dialog-title">
-            {canCopySystemTemplate ? 'เลือกแม่แบบกลาง' : 'เลือกแม่แบบเอกสาร'}
+            {canCopyTemplate ? 'ทำสำเนาจากแม่แบบ' : 'เลือกแม่แบบเอกสาร'}
           </DialogTitle>
           <DialogContent dividers>
             <TextField
@@ -2092,7 +2616,7 @@ export function DocumentEditorForm({
               !templateList.isError &&
               !systemTemplateList.isError && (
                 <Typography variant="body2" color="text.secondary">
-                  ยังไม่มีแม่แบบที่เผยแพร่
+                  {canCopyTemplate ? 'ยังไม่มีแม่แบบให้ทำสำเนา' : 'ยังไม่มีแม่แบบที่เผยแพร่'}
                 </Typography>
               )}
             {selectableTemplates.length > 0 && !visibleTemplateOptions.length && (
@@ -2100,22 +2624,58 @@ export function DocumentEditorForm({
                 ไม่พบแม่แบบที่ตรงกับคำค้น
               </Typography>
             )}
-            {visibleTemplateOptions.map((template) => (
-              <ListItemButton
-                key={template.slug}
-                selected={pendingTemplate === template.slug}
-                aria-pressed={pendingTemplate === template.slug}
-                disabled={applyingTemplate}
-                onClick={() => setPendingTemplate(template.slug)}
-                sx={{ borderRadius: 1, mb: 0.5, gap: 1 }}
-              >
-                <ListItemText
-                  primary={template.name}
-                  secondary={[template.source, template.description].filter(Boolean).join(' · ')}
-                />
-                {pendingTemplate === template.slug && <RiCheckLine size={18} aria-hidden />}
-              </ListItemButton>
-            ))}
+            {visibleTemplateOptions.map((template) => {
+              const selected = pendingTemplate === template.slug;
+              return (
+                <ListItemButton
+                  key={template.slug}
+                  selected={selected}
+                  aria-pressed={selected}
+                  disabled={applyingTemplate}
+                  onClick={() => setPendingTemplate(template.slug)}
+                  sx={{
+                    alignItems: 'flex-start',
+                    border: 1,
+                    borderColor: selected ? 'primary.main' : 'divider',
+                    borderRadius: 1.5,
+                    mb: 1,
+                    px: 1.5,
+                    py: 1.25,
+                    gap: 1.5,
+                    '&.Mui-selected': { bgcolor: 'primary.lighter' },
+                  }}
+                >
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography variant="subtitle2">{template.name}</Typography>
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      {template.source}
+                    </Typography>
+                    {template.description && (
+                      <Typography
+                        variant="body2"
+                        color="text.secondary"
+                        title={template.description}
+                        sx={{
+                          mt: 0.5,
+                          display: '-webkit-box',
+                          WebkitBoxOrient: 'vertical',
+                          WebkitLineClamp: 2,
+                          overflow: 'hidden',
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
+                        {template.description}
+                      </Typography>
+                    )}
+                  </Box>
+                  {selected && (
+                    <Box sx={{ display: 'flex', flexShrink: 0, mt: 0.25, color: 'primary.main' }}>
+                      <RiCheckLine size={20} aria-hidden />
+                    </Box>
+                  )}
+                </ListItemButton>
+              );
+            })}
           </DialogContent>
           <DialogActions>
             {!templateMode && (
@@ -2142,13 +2702,14 @@ export function DocumentEditorForm({
               variant="contained"
               loading={applyingTemplate}
               disabled={
+                (!templateMode && pendingTemplate === activeTemplateKey) ||
                 !visibleTemplateOptions.some(
                   ({ slug: optionSlug }) => optionSlug === pendingTemplate
                 )
               }
               onClick={changeTemplate}
             >
-              ใช้แม่แบบนี้
+              {canCopyTemplate ? 'ทำสำเนา' : 'ใช้แม่แบบนี้'}
             </Button>
           </DialogActions>
         </Dialog>

@@ -1492,7 +1492,7 @@ export function LessonPlanFormView({
             startIcon={<RemixIcon icon="solar:printer-minimalistic-linear" />}
             onClick={onPreviewPdf}
           >
-            พรีวิว PDF
+            พรีวิวเอกสาร
           </Button>
         </Box>
       </Box>
@@ -1671,7 +1671,7 @@ export function LessonPlanFormView({
           <DialogTitle
             sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}
           >
-            <span>พรีวิว PDF · {templatePreview.name}</span>
+            <span>พรีวิวเอกสาร · {templatePreview.name}</span>
             <Box sx={{ gap: 0.5, display: 'flex' }}>
               <IconButton
                 onClick={() => setPdfSettingsDrawerOpen(true)}
@@ -1684,7 +1684,7 @@ export function LessonPlanFormView({
                   setPdfOpen(false);
                   setTemplatePreview(null);
                 }}
-                aria-label="ปิดพรีวิว PDF"
+                aria-label="ปิดพรีวิวเอกสาร"
               >
                 <RemixIcon icon="mingcute:close-line" />
               </IconButton>

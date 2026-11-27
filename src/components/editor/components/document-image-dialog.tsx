@@ -18,6 +18,7 @@ import {
 } from 'src/lib/document-image';
 
 import { Field } from 'src/components/hook-form';
+import { uploadClasses } from 'src/components/upload/classes';
 
 const ACCEPT = { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'] };
 
@@ -53,7 +54,17 @@ async function prepareImage(file: File, limit: number) {
   }
 }
 
-export function DocumentImageDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+export type DocumentImageTarget = { position: number; src: string };
+
+export function DocumentImageDialog({
+  editor,
+  onClose,
+  replaceTarget,
+}: {
+  editor: Editor;
+  onClose: () => void;
+  replaceTarget?: DocumentImageTarget;
+}) {
   const id = useId();
   const picker = useForm<{ image: File | null }>({ defaultValues: { image: null } });
   const image = useWatch({ control: picker.control, name: 'image' });
@@ -65,17 +76,39 @@ export function DocumentImageDialog({ editor, onClose }: { editor: Editor; onClo
     setPending(true);
     setError('');
     try {
+      const replacedLength = replaceTarget?.src.length ?? 0;
       const limit = Math.min(
         DOCUMENT_IMAGE_DATA_LIMIT,
-        DOCUMENT_BODY_HTML_LIMIT - editor.getHTML().length - 256
+        DOCUMENT_BODY_HTML_LIMIT - editor.getHTML().length + replacedLength - 256
       );
       const prepared = await prepareImage(image, limit);
       if (editor.isDestroyed) return;
       const imageMarkupLength = prepared.src.length + 256;
-      if (editor.getHTML().length + imageMarkupLength > DOCUMENT_BODY_HTML_LIMIT) {
+      if (editor.getHTML().length - replacedLength + imageMarkupLength > DOCUMENT_BODY_HTML_LIMIT) {
         throw new Error('พื้นที่เอกสารไม่พอสำหรับรูปนี้');
       }
-      if (!editor.chain().focus().setImage(prepared).run()) {
+      if (replaceTarget) {
+        const node = editor.state.doc.nodeAt(replaceTarget.position);
+        if (
+          !editor.isEditable ||
+          node?.type.name !== 'image' ||
+          node.attrs.src !== replaceTarget.src
+        ) {
+          throw new Error('ไม่พบรูปภาพเดิมในตำแหน่งนี้');
+        }
+        const scale = Math.min(
+          (Number(node.attrs.width) || prepared.width) / prepared.width,
+          999 / prepared.height
+        );
+        editor.view.dispatch(
+          editor.state.tr.setNodeMarkup(replaceTarget.position, undefined, {
+            ...node.attrs,
+            src: prepared.src,
+            width: Math.max(1, Math.round(prepared.width * scale)),
+            height: Math.max(1, Math.round(prepared.height * scale)),
+          })
+        );
+      } else if (!editor.chain().focus().setImage(prepared).run()) {
         throw new Error('แทรกรูปภาพตรงตำแหน่งนี้ไม่ได้');
       }
       onClose();
@@ -100,7 +133,7 @@ export function DocumentImageDialog({ editor, onClose }: { editor: Editor; onClo
       onClose={pending ? undefined : onClose}
       aria-labelledby={id}
     >
-      <DialogTitle id={id}>แทรกรูปภาพ</DialogTitle>
+      <DialogTitle id={id}>{replaceTarget ? 'แทนที่รูปภาพ' : 'แทรกรูปภาพ'}</DialogTitle>
       <DialogContent dividers>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }}>
@@ -110,11 +143,18 @@ export function DocumentImageDialog({ editor, onClose }: { editor: Editor; onClo
         <FormProvider {...picker}>
           <Field.Upload
             name="image"
+            sx={{
+              [`& .${uploadClasses.preview.single} img`]: { objectFit: 'contain' },
+            }}
             accept={ACCEPT}
             maxSize={DOCUMENT_IMAGE_UPLOAD_LIMIT}
             disabled={pending}
             onDelete={() => picker.setValue('image', null)}
-            helperText="รองรับไฟล์ JPG หรือ PNG ไม่เกิน 5 MB ระบบจะย่อรูปก่อนแทรก"
+            helperText={
+              replaceTarget
+                ? 'รองรับไฟล์ JPG หรือ PNG ไม่เกิน 5 MB'
+                : 'รองรับไฟล์ JPG หรือ PNG ไม่เกิน 5 MB ระบบจะย่อรูปก่อนแทรก'
+            }
           />
         </FormProvider>
       </DialogContent>
@@ -123,7 +163,7 @@ export function DocumentImageDialog({ editor, onClose }: { editor: Editor; onClo
           ยกเลิก
         </Button>
         <Button variant="contained" loading={pending} disabled={!image} onClick={insert}>
-          แทรก
+          {replaceTarget ? 'แทนที่' : 'แทรก'}
         </Button>
       </DialogActions>
     </Dialog>

@@ -26,6 +26,7 @@ import {
 
 import { resolveDocumentType } from '../resolve-document-type';
 import { validateDirectivePlan } from '../validate-directive-plan';
+import { validateDocumentDepartments } from '../validate-document-department';
 
 // ----------------------------------------------------------------------
 
@@ -123,7 +124,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
   const { data: current, error: currentError } = await supabaseAdmin
     .from('school_user_documents')
-    .select('id, status, content, incoming_registration, updated_at')
+    .select('id, status, content, incoming_registration, updated_at, document_number')
     .eq('id', id)
     .eq('school_id', caller.schoolId)
     .eq('created_by', caller.sub)
@@ -158,6 +159,10 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   const uploadedPaths: string[] = [];
   const removedPaths: string[] = [];
   let changes: Record<string, unknown>;
+  const issueDepartmentId = body.issueDepartmentId || null;
+  if (issueDepartmentId && (action !== 'update' || body.issueNumber !== true || !z.uuid().safeParse(issueDepartmentId).success)) {
+    return NextResponse.json({ message: 'ฝ่ายที่ใช้ออกเลขไม่ถูกต้อง' }, { status: 400 });
+  }
   if (action === 'update') {
     if (
       body.issueNumber === true &&
@@ -197,6 +202,11 @@ export async function PATCH(request: Request, { params }: RouteParams) {
         { message: 'เนื้อหาเอกสารไม่ถูกต้องหรือยาวเกินกำหนด' },
         { status: 400 }
       );
+    const unit = content?.success ? content.data.departmentId : undefined;
+    const changedUnit = unit !== current.content?.departmentId ? unit : undefined;
+    if (!(await validateDocumentDepartments(caller.schoolId, issueDepartmentId, changedUnit))) {
+      return NextResponse.json({ message: 'ไม่พบหน่วยงานที่เลือกในโรงเรียนนี้' }, { status: 400 });
+    }
     if (content === null && current.content?.attachmentFiles?.length) {
       return NextResponse.json({ message: 'เอกสารที่มีไฟล์แนบต้องมีเนื้อหา' }, { status: 400 });
     }
@@ -288,7 +298,10 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     changes = {
       ...(current.status === 'reserved' && content?.success && { status: 'draft' }),
       ...(content !== undefined && { content: content ? content.data : null }),
-      ...(body.issueNumber === true && { issue_document_number: true }),
+      ...(body.issueNumber === true && !current.document_number && {
+        issue_document_number: true,
+        document_number_department_id: issueDepartmentId,
+      }),
       template_slug: template?.slug ?? '',
       title,
       purpose: purpose || null,

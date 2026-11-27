@@ -1,5 +1,6 @@
 'use client';
 
+import type { Editor as TiptapEditor } from '@tiptap/react';
 import type { EditorProps } from './types';
 import type { DocumentPageHeader } from 'src/lib/document-paper';
 
@@ -11,6 +12,7 @@ import ImageExtension from '@tiptap/extension-image';
 import StarterKitExtension from '@tiptap/starter-kit';
 import TextAlignExtension from '@tiptap/extension-text-align';
 import { Placeholder as PlaceholderExtension } from '@tiptap/extensions';
+import { Selection, AllSelection, NodeSelection } from '@tiptap/pm/state';
 import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 import CodeBlockLowlightExtension from '@tiptap/extension-code-block-lowlight';
 import { useEditor, EditorContent, useEditorState, ReactNodeViewRenderer } from '@tiptap/react';
@@ -49,8 +51,10 @@ import { Toolbar } from './components/toolbar';
 import { DocumentRuler } from './components/document-ruler';
 import { BubbleToolbar } from './components/bubble-toolbar';
 import { DocumentMenuBar } from './components/document-menu-bar';
+import { DocumentDateField } from './components/document-date-field';
 import { CodeHighlightBlock } from './components/code-highlight-block';
 import { DocumentPageHeaders } from './components/document-page-headers';
+import { DocumentHeadingField } from './extension/document-heading-field';
 import { DocumentPageNumberField } from './extension/document-page-number';
 import { DocumentVerticalRuler } from './components/document-vertical-ruler';
 import { DocumentFormatToolbar } from './components/document-format-toolbar';
@@ -84,10 +88,20 @@ const documentHeadingStyles: Record<string, { fontFamily: string; fontSize: numb
 
 // ----------------------------------------------------------------------
 
+function clearInitialImageSelection(editor: TiptapEditor) {
+  if (editor.isDestroyed || editor.isFocused) return;
+  const { doc, selection, tr } = editor.state;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'image') return;
+
+  const start = Selection.findFrom(doc.resolve(0), 1, true) ?? new AllSelection(doc);
+  editor.view.dispatch(tr.setSelection(start).setMeta('addToHistory', false));
+}
+
 export function Editor({
   sx,
   error,
   onChange,
+  onCreate,
   changeDelay = 200,
   slotProps,
   helperText,
@@ -97,6 +111,7 @@ export function Editor({
   fullItem = false,
   allowMedia = true,
   documentFormat = false,
+  onDocumentDateChange,
   documentSidebar,
   documentSignatures,
   documentPage,
@@ -205,9 +220,44 @@ export function Editor({
     TextAlignExtension.configure({ types: ['heading', 'paragraph'] }),
     ...(allowMedia || documentFormat
       ? [
-          ImageExtension.configure({
+          ImageExtension.extend({
+            addNodeView() {
+              const create = this.parent?.();
+              if (!create) return null;
+              return (props) => {
+                const view = create(props);
+                const update = view.update?.bind(view);
+                if (update) {
+                  view.update = (node, decorations, innerDecorations) =>
+                    node.attrs.src === props.node.attrs.src &&
+                    node.attrs.width === props.node.attrs.width &&
+                    node.attrs.height === props.node.attrs.height &&
+                    update(node, decorations, innerDecorations);
+                }
+                return view;
+              };
+            },
+          }).configure({
             allowBase64: documentFormat,
             HTMLAttributes: { class: editorClasses.content.image },
+            resize: documentFormat
+              ? {
+                  enabled: true,
+                  directions: [
+                    'top-left',
+                    'top',
+                    'top-right',
+                    'right',
+                    'bottom-right',
+                    'bottom',
+                    'bottom-left',
+                    'left',
+                  ],
+                  minWidth: 16,
+                  minHeight: 16,
+                  alwaysPreserveAspectRatio: true,
+                }
+              : false,
           }),
           ...(documentFormat
             ? [
@@ -234,6 +284,7 @@ export function Editor({
     ...(documentFormat
       ? [
           DocumentTextFormat,
+          DocumentHeadingField,
           DocumentKeyboard,
           DocumentTab,
           DocumentParagraphFormat,
@@ -255,6 +306,10 @@ export function Editor({
     immediatelyRender,
     content: initialContent,
     shouldRerenderOnTransaction: !!rerenderKey,
+    onCreate: (context) => {
+      if (documentFormat) clearInitialImageSelection(context.editor);
+      onCreate?.(context);
+    },
     onUpdate: (ctx) => {
       const html = ctx.editor.getHTML();
       if (changeDelay > 0) debouncedOnChange(html);
@@ -367,11 +422,12 @@ export function Editor({
   useEffect(() => {
     const timer = setTimeout(() => {
       if (!editor?.isDestroyed && editor?.isEmpty && initialContent !== '<p></p>') {
-        editor?.commands.setContent(initialContent);
+        editor.commands.setContent(initialContent);
+        if (documentFormat) clearInitialImageSelection(editor);
       }
     }, 200);
     return () => clearTimeout(timer);
-  }, [initialContent, editor]);
+  }, [initialContent, editor, documentFormat]);
 
   useEffect(() => {
     if (resetValue && !initialContent) {
@@ -481,6 +537,44 @@ export function Editor({
               [`& .${editorClasses.content.root} > .tiptap.ProseMirror, & [data-document-header-rich]`]:
                 {
                   ...documentHeadingStyles,
+                  '& [data-resize-container][data-node="image"]': {
+                    mb: '1.25em',
+                    '& [data-resize-wrapper]': { maxWidth: '100%' },
+                    '& img': { display: 'block', m: 0, maxWidth: '100%', objectFit: 'contain' },
+                    '& [data-resize-handle]': {
+                      display: 'none',
+                      width: 9,
+                      height: 9,
+                      bgcolor: 'background.paper',
+                      border: 2,
+                      borderColor: 'primary.main',
+                      borderRadius: '2px',
+                      zIndex: 1,
+                    },
+                    '& :is([data-resize-handle="top"], [data-resize-handle="bottom"])': {
+                      marginInline: 'auto',
+                      cursor: 'ns-resize',
+                    },
+                    '& :is([data-resize-handle="left"], [data-resize-handle="right"])': {
+                      marginBlock: 'auto',
+                      cursor: 'ew-resize',
+                    },
+                    '& :is([data-resize-handle="top-left"], [data-resize-handle="bottom-right"])': {
+                      cursor: 'nwse-resize',
+                    },
+                    '& :is([data-resize-handle="top-right"], [data-resize-handle="bottom-left"])': {
+                      cursor: 'nesw-resize',
+                    },
+                  },
+                  '&[contenteditable="true"] [data-node="image"]:is(.ProseMirror-selectednode, [data-resize-state="true"])':
+                    {
+                      '& [data-resize-wrapper]': {
+                        outline: '2px solid',
+                        outlineColor: 'primary.main',
+                        outlineOffset: '-2px',
+                      },
+                      '& [data-resize-handle]': { display: 'block' },
+                    },
                   '& table': {
                     width: '100%',
                     tableLayout: 'fixed',
@@ -488,14 +582,21 @@ export function Editor({
                     marginBottom: 2,
                     '& td, & th': {
                       position: 'relative',
-                      borderWidth: 'var(--document-cell-border-width, 1px)',
-                      borderStyle: 'var(--document-cell-border-style, solid)',
-                      borderColor: (theme) =>
-                        `var(--document-cell-border-color, ${theme.vars.palette.divider})`,
+                      border: 0,
+                      '&::before': {
+                        content: '""',
+                        position: 'absolute',
+                        inset: 'calc(-0.5 * var(--document-cell-border-width, 1px))',
+                        borderWidth: 'var(--document-cell-border-width, 1px)',
+                        borderStyle: 'var(--document-cell-border-style, solid)',
+                        borderColor: (theme) =>
+                          `var(--document-cell-border-color, ${theme.vars.palette.divider})`,
+                        pointerEvents: 'none',
+                        zIndex: 2,
+                      },
                       bgcolor: 'var(--document-cell-fill, transparent)',
-                      verticalAlign: 'top',
-                      px: 0.75,
-                      py: 0.5,
+                      verticalAlign: 'var(--document-cell-vertical-align, top)',
+                      p: 0,
                       overflowWrap: 'anywhere',
                       '& > :first-child': { mt: 0 },
                       '& > :nth-last-child(1 of :not(.column-resize-handle))': { mb: 0 },
@@ -505,10 +606,18 @@ export function Editor({
                         `var(--document-cell-fill, ${theme.vars.palette.background.neutral})`,
                       textAlign: 'start',
                     },
+                    '& :is(td, th)[data-cell-vertical-align="bottom"] > :nth-last-child(1 of :not(.column-resize-handle))':
+                      {
+                        marginBottom: '0 !important',
+                      },
+                    '& :is(td, th)[data-cell-vertical-align="bottom"] > p:last-of-type': {
+                      textBoxTrim: 'trim-end',
+                      textBoxEdge: 'text',
+                    },
                     '& .selectedCell': { bgcolor: 'action.selected' },
                     '& tr.document-page-spacer': {
                       display: 'table-row',
-                      '& td': { border: 0, p: 0 },
+                      '& td': { border: 0, p: 0, '&::before': { display: 'none' } },
                     },
                   },
                   '&.resize-cursor': { cursor: 'col-resize' },
@@ -531,6 +640,7 @@ export function Editor({
                     mb: 2,
                     '& > .document-table-viewport': {
                       overflow: 'clip',
+                      overflowClipMargin: '2px',
                       '& > table': { width: '100% !important', minWidth: '0 !important', mb: 0 },
                     },
                     '& > [data-document-table-edge]': {
@@ -626,6 +736,8 @@ export function Editor({
                     overflowWrap: 'anywhere',
                     '&:hover, &:focus-within': { borderColor: 'primary.main' },
                   },
+                [`& td p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}], & th p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]`]:
+                  { marginInline: 'auto' },
                 [`& p[${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}]`]: {
                   pt: editable ? 4.5 : 1,
                 },
@@ -802,6 +914,9 @@ export function Editor({
                     />
                   )}
                   {documentFormat && editable && <DocumentSignatureActions editor={editor} />}
+                  {documentFormat && editable && (
+                    <DocumentDateField editor={editor} onDateChange={onDocumentDateChange} />
+                  )}
                   {(editable || !documentSidebar) && (
                     <BubbleToolbar
                       editor={toolbarEditor ?? editor}
@@ -811,6 +926,11 @@ export function Editor({
                   )}
                   <EditorContent
                     ref={contentRef}
+                    onMouseDown={(event) => {
+                      if (documentFormat && event.target === event.currentTarget) {
+                        event.preventDefault();
+                      }
+                    }}
                     spellCheck={false}
                     autoComplete="off"
                     autoCapitalize="off"

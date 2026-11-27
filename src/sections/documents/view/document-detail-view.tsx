@@ -102,7 +102,7 @@ export function DocumentDetailView({
             startIcon={<RemixIcon icon="solar:eye-bold" />}
             onClick={() => setPreviewOpen(true)}
           >
-            พรีวิว PDF
+            พรีวิวเอกสาร
           </Button>
         </Box>
       </Box>

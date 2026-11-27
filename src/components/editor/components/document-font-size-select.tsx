@@ -6,12 +6,14 @@ import Select from '@mui/material/Select';
 import MenuItem from '@mui/material/MenuItem';
 
 import {
-  DOCUMENT_FONT_SIZES,
+  CSS_PX_TO_POINTS,
   DEFAULT_DOCUMENT_FONT_SIZE,
   DOCUMENT_HEADING_FONT_SIZES,
 } from 'src/lib/document-text-format';
 
 import { setDocumentTextFormat } from './document-text-colors';
+
+const FONT_SIZES_PT = [6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 29, 30, 36, 48, 60, 72];
 
 export function DocumentFontSizeSelect({
   editor,
@@ -20,7 +22,7 @@ export function DocumentFontSizeSelect({
   editor: Editor;
   container?: () => HTMLElement | null;
 }) {
-  const fontSize = useEditorState({
+  const fontSizePx = useEditorState({
     editor,
     selector: ({ editor: current }) => {
       const { fontSize: explicitSize } = current.getAttributes('documentTextFormat');
@@ -28,30 +30,36 @@ export function DocumentFontSizeSelect({
       return explicitSize ?? DOCUMENT_HEADING_FONT_SIZES[level - 1] ?? DEFAULT_DOCUMENT_FONT_SIZE;
     },
   });
+  const fontSizePt = Number((fontSizePx * CSS_PX_TO_POINTS).toFixed(2));
 
   return (
     <Select
       size="small"
-      value={fontSize}
-      inputProps={{ 'aria-label': 'ขนาดตัวอักษร' }}
+      value={fontSizePt}
+      inputProps={{ 'aria-label': 'ขนาดตัวอักษร (pt)' }}
       onChange={(event) =>
-        setDocumentTextFormat(editor, { fontSize: Number(event.target.value) || null })
+        setDocumentTextFormat(editor, {
+          fontSize: Number((Number(event.target.value) / CSS_PX_TO_POINTS).toFixed(2)),
+        })
       }
       MenuProps={container ? { container, disableRestoreFocus: true } : undefined}
       sx={
         container
           ? {
               height: 28,
-              minWidth: 58,
+              width: 86,
+              flexShrink: 0,
               '& .MuiSelect-select': { py: 0.25, pl: 0.75, fontSize: '0.8125rem' },
             }
-          : undefined
+          : { width: 86, flexShrink: 0 }
       }
     >
-      {!DOCUMENT_FONT_SIZES.includes(fontSize) && <MenuItem value={fontSize}>{fontSize}</MenuItem>}
-      {DOCUMENT_FONT_SIZES.map((size) => (
+      {!FONT_SIZES_PT.includes(fontSizePt) && (
+        <MenuItem value={fontSizePt}>{fontSizePt} pt</MenuItem>
+      )}
+      {FONT_SIZES_PT.map((size) => (
         <MenuItem value={size} key={size}>
-          {size}
+          {size} pt
         </MenuItem>
       ))}
     </Select>

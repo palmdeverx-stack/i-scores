@@ -9,6 +9,21 @@ import Typography from '@mui/material/Typography';
 
 import { getDocumentDirectiveSteps } from 'src/lib/document-directive-plan';
 
+const plannedTimelineItemSx = {
+  position: 'relative',
+  minWidth: 0,
+  '&::before': {
+    content: '""',
+    position: 'absolute',
+    top: 8,
+    left: -24,
+    width: 7,
+    height: 7,
+    borderRadius: '50%',
+    bgcolor: 'text.disabled',
+  },
+} as const;
+
 const statusLabels = {
   reserved: 'จองเลขแล้ว',
   draft: 'ฉบับร่าง',
@@ -186,48 +201,58 @@ export function DocumentWorkflowTimeline({
             )}
           </Box>
         ))}
-      </Stack>
-      {!!plannedSigners?.length && (
-        <Box>
-          <Typography variant="subtitle2">ผู้ที่ระบุไว้ในเอกสาร</Typography>
-          {plannedSigners.map((signer, index) => (
-            <Typography
-              key={index}
-              variant="body2"
-              color="text.secondary"
-              sx={{ overflowWrap: 'anywhere' }}
-            >
-              {signer.name} ·{' '}
-              {roles?.find(({ code }) => code === signer.role)?.name || signer.role || 'ผู้ลงนาม'}
-            </Typography>
-          ))}
-        </Box>
-      )}
-      {directives.length > 0 && (
-        <Stack spacing={1}>
-          <Typography variant="subtitle2">การเกษียนหนังสือ</Typography>
-          {directives.map((step) => (
-            <Box
-              key={step.id}
-              sx={{
-                p: 1.25,
-                border: 1,
-                borderColor: 'divider',
-                borderRadius: 1,
-                overflowWrap: 'anywhere',
-              }}
-            >
-              <Typography variant="subtitle2">{step.label || 'เกษียนหนังสือ'}</Typography>
-              {step.addressee && <Typography variant="body2">เรียน {step.addressee}</Typography>}
-              {step.details && (
-                <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>
-                  {step.details}
+        {!!plannedSigners?.length && (
+          <Box component="li" sx={plannedTimelineItemSx}>
+            <Typography variant="subtitle2">ผู้ที่ระบุไว้ในเอกสาร</Typography>
+            {plannedSigners.map((signer, index) => (
+              <Typography
+                key={index}
+                variant="body2"
+                color="text.secondary"
+                sx={{ overflowWrap: 'anywhere' }}
+              >
+                {signer.name} ·{' '}
+                {roles?.find(({ code }) => code === signer.role)?.name || signer.role || 'ผู้ลงนาม'}
+              </Typography>
+            ))}
+          </Box>
+        )}
+        {directives.length > 0 && (
+          <Stack component="li" spacing={1} sx={plannedTimelineItemSx}>
+            <Typography variant="subtitle2">การเกษียนหนังสือ</Typography>
+            {directives.map((step) => (
+              <Box
+                key={step.id}
+                sx={{
+                  p: 1.25,
+                  border: 1,
+                  borderColor: 'divider',
+                  borderRadius: 1,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                <Typography variant="subtitle2">{step.label || 'เกษียนหนังสือ'}</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {step.signedByName ? `ผู้เกษียน ${step.signedByName}` : 'ยังไม่ได้ลงชื่อกำกับ'}
+                  {step.signedByName && step.signatureDate
+                    ? ` · ${dueDate.format(new Date(step.signatureDate))}`
+                    : ''}
                 </Typography>
-              )}
-            </Box>
-          ))}
-        </Stack>
-      )}
+                {step.addressee && <Typography variant="body2">เรียน {step.addressee}</Typography>}
+                {step.details && (
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ whiteSpace: 'pre-wrap' }}
+                  >
+                    {step.details}
+                  </Typography>
+                )}
+              </Box>
+            ))}
+          </Stack>
+        )}
+      </Stack>
       {document.workflow === null && (
         <Alert severity="warning">โหลดประวัติงานเอกสารไม่สำเร็จ</Alert>
       )}

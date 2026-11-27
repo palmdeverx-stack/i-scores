@@ -23,17 +23,18 @@ import {
 
 export function SystemDocumentTemplateEditorView({
   slug,
-  preview = false,
+  copySlug,
 }: {
   slug: string | null;
-  preview?: boolean;
+  copySlug?: string;
 }) {
   const router = useRouter();
+  const sourceSlug = slug ?? copySlug;
   const basePath = paths.master.systemDocumentTemplates;
   const stored = useQuery({
-    queryKey: [SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY, 'master', slug],
-    queryFn: ({ signal }) => getSavedDocumentTemplate(slug!, signal, true),
-    enabled: Boolean(slug),
+    queryKey: [SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY, 'master', sourceSlug],
+    queryFn: ({ signal }) => getSavedDocumentTemplate(sourceSlug!, signal, true),
+    enabled: Boolean(sourceSlug),
   });
   const template = stored.data?.draft ?? stored.data?.published;
 
@@ -45,17 +46,17 @@ export function SystemDocumentTemplateEditorView({
       </Alert>
     );
   }
-  if (slug && !template) return <Alert severity="info">ไม่พบแม่แบบติดระบบ</Alert>;
+  if (sourceSlug && !template) return <Alert severity="info">ไม่พบแม่แบบติดระบบ</Alert>;
 
   return (
     <DocumentEditorForm
-      key={slug ?? 'new'}
+      key={slug ?? (copySlug ? `copy:${copySlug}` : 'new')}
+      copyTitle={Boolean(copySlug)}
       adminEditorLayout
       systemTemplateEditor
       templateEditorSlug={slug}
       savedTemplate={template ?? undefined}
       defaultTemplateSlug="memo"
-      initialExampleOpen={preview}
       school={{ id: '', name: '', document_prefix: null }}
       authorName=""
       heading={(action, title, description) => (
@@ -71,7 +72,7 @@ export function SystemDocumentTemplateEditorView({
               {action}
             </Box>
             {description && (
-              <Typography color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>
+              <Typography color="text.secondary" noWrap title={description}>
                 {description}
               </Typography>
             )}

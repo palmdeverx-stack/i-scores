@@ -45,13 +45,21 @@ export function readDocumentElectronicSignatures(value: unknown): DocumentElectr
 
 export function documentSignatureBlocks(html?: string) {
   const root = parseFragment(html ?? '');
-  const blocks = root.childNodes.flatMap((node, index) => {
-    if (!tree.isElementNode(node) || node.tagName !== 'p') return [];
-    const key = readDocumentSignatureSlot(
-      tree.getAttrList(node).find(({ name }) => name === DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE)?.value
-    );
-    return key ? [{ key, index, node }] : [];
-  });
+  const blocks: { key: string; index: number; node: DefaultTreeAdapterTypes.Element }[] = [];
+  function collect(nodes: DefaultTreeAdapterTypes.ChildNode[], rootIndex?: number) {
+    nodes.forEach((node, index) => {
+      if (!tree.isElementNode(node)) return;
+      if (node.tagName !== 'p') {
+        collect(node.childNodes, rootIndex ?? index);
+        return;
+      }
+      const key = readDocumentSignatureSlot(
+        tree.getAttrList(node).find(({ name }) => name === DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE)?.value
+      );
+      if (key) blocks.push({ key, index: rootIndex ?? index, node });
+    });
+  }
+  collect(root.childNodes);
   return { root, blocks };
 }
 

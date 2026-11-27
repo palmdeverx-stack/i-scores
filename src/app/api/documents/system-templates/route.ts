@@ -112,3 +112,20 @@ export async function PUT(request: Request) {
   if (error) return NextResponse.json({ message: 'บันทึกแม่แบบไม่สำเร็จ' }, { status: 500 });
   return NextResponse.json({ template });
 }
+
+export async function DELETE(request: Request) {
+  const caller = requireRole(request, ['master_admin']);
+  if (!caller || caller.schoolId) {
+    return NextResponse.json({ message: 'ไม่มีสิทธิ์ลบแม่แบบกลาง' }, { status: 403 });
+  }
+
+  const slug = DocumentTemplateSlugSchema.safeParse(new URL(request.url).searchParams.get('slug'));
+  if (!slug.success) return NextResponse.json({ message: 'slug ของแม่แบบไม่ถูกต้อง' }, { status: 400 });
+
+  const { error } = await supabaseAdmin
+    .from('system_document_templates')
+    .delete()
+    .eq('slug', slug.data);
+  if (error) return NextResponse.json({ message: 'ลบแม่แบบกลางไม่สำเร็จ' }, { status: 500 });
+  return NextResponse.json({ deleted: true });
+}

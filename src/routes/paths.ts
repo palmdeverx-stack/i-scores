@@ -145,6 +145,7 @@ export const paths = {
   // MASTER ADMIN
   master: {
     root: ROOTS.MASTER,
+    documentFields: `${ROOTS.MASTER}/documents/fields`,
     systemDocumentTemplates: `${ROOTS.MASTER}/documents/system-templates`,
     systemFlow: `${ROOTS.MASTER}/system-flow`,
     systemQuality: `${ROOTS.MASTER}/system-quality`,
@@ -195,6 +196,7 @@ export const paths = {
     accessPermissions: `${ROOTS.ADMIN}/access-permissions`,
     masterData: {
       externalOrganizations: `${ROOTS.ADMIN}/master-data/external-organizations`,
+      documentFields: `${ROOTS.ADMIN}/master-data/document-fields`,
       documentDirectiveTypes: `${ROOTS.ADMIN}/master-data/document-directive-types`,
       documentSignatureRoles: `${ROOTS.ADMIN}/master-data/document-signature-roles`,
       documentContactGroups: `${ROOTS.ADMIN}/master-data/document-contact-groups`,
