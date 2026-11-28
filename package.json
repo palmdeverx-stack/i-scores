@@ -99,6 +99,7 @@
     "nprogress": "^0.2.0",
     "parse5": "^7.3.0",
     "openai": "^7.4.0",
+    "pdf-lib": "1.17.1",
     "qrcode": "^1.5.4",
     "react": "19.2.3",
     "react-apexcharts": "^1.9.0",

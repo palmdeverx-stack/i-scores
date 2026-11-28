@@ -33,6 +33,7 @@ import { fDateTime } from 'src/utils/format-time';
 
 import { toast } from 'src/components/snackbar';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import { getScoreReport } from 'src/sections/teacher-assignment/score-report-actions';
@@ -179,15 +180,7 @@ export function GradeResultClassroomView({
 
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
-      <Button
-        component={RouterLink}
-        href={summaryPath}
-        color="inherit"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้าชั้นเรียน
-      </Button>
+      <BackButton href={summaryPath} label="กลับหน้าชั้นเรียน" sx={{ mb: 2 }} />
 
       <Box
         sx={{

@@ -164,7 +164,7 @@ const ICON_RULES: IconRule[] = [
   [/quit-full-screen|center-to-fit|fit-to-screen|collapse/, RiFullscreenExitLine],
   [/zoom-in/, RiZoomInLine],
   [/zoom-out/, RiZoomOutLine],
-  [/search/, RiSearchLine],
+  [/search|magnifier|magnifer/, RiSearchLine],
   [/close-circle|minus-circle/, RiCloseCircleLine],
   [/close/, RiCloseLine],
   [/add-folder/, RiFolderAddLine],

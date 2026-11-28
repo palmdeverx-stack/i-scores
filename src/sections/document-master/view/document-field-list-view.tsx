@@ -8,7 +8,6 @@ import { useForm, useWatch, FormProvider } from 'react-hook-form';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
@@ -34,7 +33,6 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import { DashboardContent } from 'src/layouts/dashboard';
 import {
   documentFieldSchema,
-  isCustomDocumentField,
   DOCUMENT_FIELD_DATE_PARTS,
   getDocumentFieldDateParts,
   DOCUMENT_FIELDS_QUERY_KEY,
@@ -48,13 +46,11 @@ import {
 
 import { toast } from 'src/components/snackbar';
 import { Field } from 'src/components/hook-form';
-import { RiAddLine, RiPencilLine, RiDeleteBinLine } from 'src/components/remix-icon';
-
-import { useDocumentMasterOptions } from 'src/sections/documents/components/document-master-field-input';
+import { RiAddLine } from 'src/components/remix-icon';
 
 import { useAuthContext } from 'src/auth/hooks';
 
-import { saveDocumentField, listDocumentFields } from '../document-field-actions';
+import { listDocumentFields, createDocumentField } from '../document-field-actions';
 
 const presentationLabels = {
   dialog: 'เปิด dialog',
@@ -74,61 +70,44 @@ function optionSourceFor(field: DocumentField) {
   return 'manual';
 }
 
-export function DocumentFieldListView() {
+export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: boolean }) {
   const { user } = useAuthContext();
   const client = useQueryClient();
-  const [editing, setEditing] = useState<{ field: DocumentField; existing: boolean } | null>(null);
-  const [removing, setRemoving] = useState<DocumentField | null>(null);
+  const canCreate = allowCreate && user?.role === 'master_admin' && !user.school_id;
+  const [adding, setAdding] = useState(false);
   const query = useQuery({
-    queryKey: [DOCUMENT_FIELDS_QUERY_KEY, user?.school_id ?? 'system', 'manage'],
-    queryFn: ({ signal }) => listDocumentFields(true, signal),
+    queryKey: [DOCUMENT_FIELDS_QUERY_KEY, user?.school_id ?? 'system', 'catalog', canCreate],
+    queryFn: ({ signal }) => listDocumentFields(canCreate, signal),
   });
   const methods = useForm<DocumentField>({ resolver: zodResolver(documentFieldSchema) });
   const fieldKind = useWatch({ control: methods.control, name: 'kind' });
   const requiresSource = requiresDocumentFieldSource(fieldKind ?? '');
   const optionSource = useWatch({ control: methods.control, name: 'optionSource' });
-  const selectedKind =
-    fieldKind === 'text' && editing && !isCustomDocumentField(editing.field.kind)
-      ? editing.field.kind
-      : fieldKind;
-  const showSource = selectedKind && supportsDocumentFieldOptionSource(selectedKind);
-  const schoolId = user?.school_id ?? '';
-  const sourcePreview = useDocumentMasterOptions(
-    showSource ? optionSource : undefined,
-    schoolId,
-    !editing
-  );
-  const sampleOptions = sourcePreview.data?.slice(0, 5) ?? [];
+  const showSource = fieldKind && supportsDocumentFieldOptionSource(fieldKind);
   const dateDisplay = useWatch({ control: methods.control, name: 'dateDisplay' });
   const selectedDateParts = getDocumentFieldDateParts(dateDisplay);
   const mutation = useMutation({
-    mutationFn: ({ field, remove }: { field: DocumentField; remove: boolean }) =>
-      saveDocumentField(field, remove),
-    onSuccess: (_, { remove }) => {
-      setEditing(null);
-      setRemoving(null);
-      toast.success(remove ? 'ลบช่องข้อมูลแล้ว' : 'บันทึกช่องข้อมูลแล้ว');
+    mutationFn: createDocumentField,
+    onSuccess: () => {
+      setAdding(false);
+      toast.success('เพิ่มช่องข้อมูลแล้ว');
       void client.invalidateQueries({ queryKey: [DOCUMENT_FIELDS_QUERY_KEY] });
     },
     onError: (error) => toast.error(error.message),
   });
 
-  function openEditor(field?: DocumentField) {
-    const initial: DocumentField = field ?? {
+  function openCreateDialog() {
+    methods.reset({
       key: crypto.randomUUID(),
       label: '',
       kind: 'text',
       active: true,
-    };
-    methods.reset({
-      ...initial,
-      kind: isCustomDocumentField(initial.kind) ? initial.kind : 'text',
-      presentation: getDocumentFieldPresentation(initial),
-      prompt: initial.prompt ?? '',
-      dateDisplay: initial.dateDisplay ?? 'full',
-      optionSource: optionSourceFor(initial),
+      presentation: 'details',
+      prompt: '',
+      dateDisplay: 'full',
+      optionSource: 'manual',
     });
-    setEditing({ field: initial, existing: Boolean(field) });
+    setAdding(true);
   }
 
   return (
@@ -138,14 +117,16 @@ export function DocumentFieldListView() {
           <Typography variant="h4" component="h1">
             ช่องข้อมูลเอกสาร
           </Typography>
-          <Button
-            variant="contained"
-            startIcon={<RiAddLine />}
-            disabled={query.isError}
-            onClick={() => openEditor()}
-          >
-            เพิ่มช่องข้อมูล
-          </Button>
+          {canCreate && (
+            <Button
+              variant="contained"
+              startIcon={<RiAddLine />}
+              disabled={query.isError}
+              onClick={openCreateDialog}
+            >
+              เพิ่มช่องข้อมูล
+            </Button>
+          )}
         </Stack>
         {query.isError ? (
           <Alert
@@ -164,7 +145,6 @@ export function DocumentFieldListView() {
                     <TableCell>ประเภทข้อมูล</TableCell>
                     <TableCell>การแสดงช่องกรอก</TableCell>
                     <TableCell>สถานะ</TableCell>
-                    <TableCell align="right">จัดการ</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -187,28 +167,11 @@ export function DocumentFieldListView() {
                         {presentationLabels[getDocumentFieldPresentation(field)]}
                       </TableCell>
                       <TableCell>{field.active ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}</TableCell>
-                      <TableCell align="right">
-                        <Button
-                          size="small"
-                          startIcon={<RiPencilLine />}
-                          onClick={() => openEditor(field)}
-                        >
-                          แก้ไข
-                        </Button>
-                        <Button
-                          size="small"
-                          color="error"
-                          startIcon={<RiDeleteBinLine />}
-                          onClick={() => setRemoving(field)}
-                        >
-                          ลบ
-                        </Button>
-                      </TableCell>
                     </TableRow>
                   ))}
                   {!query.data?.length && (
                     <TableRow>
-                      <TableCell colSpan={5} align="center">
+                      <TableCell colSpan={4} align="center">
                         {query.isPending ? 'กำลังโหลด…' : 'ยังไม่มีช่องข้อมูล'}
                       </TableCell>
                     </TableRow>
@@ -219,36 +182,19 @@ export function DocumentFieldListView() {
           </Card>
         )}
       </Stack>
-      {editing && (
+      {canCreate && adding && (
         <Dialog
           open
-          onClose={mutation.isPending ? undefined : () => setEditing(null)}
+          onClose={mutation.isPending ? undefined : () => setAdding(false)}
           fullWidth
           maxWidth="sm"
         >
-          <DialogTitle>{editing.existing ? 'แก้ไขช่องข้อมูล' : 'เพิ่มช่องข้อมูล'}</DialogTitle>
+          <DialogTitle>เพิ่มช่องข้อมูล</DialogTitle>
           <FormProvider {...methods}>
             <Stack
               component="form"
               noValidate
-              onSubmit={methods.handleSubmit((field) => {
-                const originalKind = editing.field.kind;
-                const kind =
-                  field.kind === 'text' && !isCustomDocumentField(originalKind)
-                    ? originalKind
-                    : field.kind;
-                mutation.mutate({
-                  field: {
-                    ...field,
-                    kind,
-                    dateDisplay: kind === 'date' ? field.dateDisplay : undefined,
-                    optionSource: supportsDocumentFieldOptionSource(kind)
-                      ? field.optionSource
-                      : undefined,
-                  },
-                  remove: false,
-                });
-              })}
+              onSubmit={methods.handleSubmit((field) => mutation.mutate(field))}
             >
               <DialogContent dividers>
                 <Stack pt={0.5} spacing={3}>
@@ -309,34 +255,9 @@ export function DocumentFieldListView() {
                         ))}
                       </Field.Select>
                       {optionSource && optionSource !== 'manual' && (
-                        <Stack spacing={0.75}>
-                          <Typography
-                            variant="caption"
-                            color={sourcePreview.isError ? 'error.main' : 'text.secondary'}
-                          >
-                            {!schoolId
-                              ? 'ตัวเลือกจะอิงตามโรงเรียนที่นำช่องนี้ไปใช้'
-                              : sourcePreview.isError
-                                ? 'โหลดตัวอย่างรายการไม่สำเร็จ'
-                                : sourcePreview.isFetching
-                                  ? 'กำลังโหลดตัวอย่าง…'
-                                  : sourcePreview.data?.length
-                                    ? `ตัวอย่างจาก ${sourcePreview.data.length} รายการ`
-                                    : 'ชุดข้อมูลนี้ยังไม่มีรายการ'}
-                          </Typography>
-                          {sampleOptions.length > 0 && (
-                            <Stack direction="row" gap={0.5} flexWrap="wrap">
-                              {sampleOptions.map(({ id, name }) => (
-                                <Chip
-                                  key={id}
-                                  size="small"
-                                  label={name}
-                                  sx={{ maxWidth: '100%' }}
-                                />
-                              ))}
-                            </Stack>
-                          )}
-                        </Stack>
+                        <Typography variant="caption" color="text.secondary">
+                          ตัวเลือกจะอิงตามโรงเรียนหรือพื้นที่ทำงานที่นำช่องนี้ไปใช้
+                        </Typography>
                       )}
                     </Stack>
                   )}
@@ -371,14 +292,13 @@ export function DocumentFieldListView() {
                       </FormGroup>
                     </FormControl>
                   )}
-                  <Field.Switch name="active" label="เปิดใช้งานช่องนี้" />
                 </Stack>
               </DialogContent>
               <DialogActions>
                 <Button
                   type="button"
                   disabled={mutation.isPending}
-                  onClick={() => setEditing(null)}
+                  onClick={() => setAdding(false)}
                 >
                   ยกเลิก
                 </Button>
@@ -388,30 +308,6 @@ export function DocumentFieldListView() {
               </DialogActions>
             </Stack>
           </FormProvider>
-        </Dialog>
-      )}
-      {removing && (
-        <Dialog
-          open
-          onClose={mutation.isPending ? undefined : () => setRemoving(null)}
-          fullWidth
-          maxWidth="xs"
-        >
-          <DialogTitle>ลบช่องข้อมูล</DialogTitle>
-          <DialogContent>ลบช่อง “{removing.label}” จากรายการแทรกหรือไม่</DialogContent>
-          <DialogActions>
-            <Button disabled={mutation.isPending} onClick={() => setRemoving(null)}>
-              ยกเลิก
-            </Button>
-            <Button
-              color="error"
-              variant="contained"
-              loading={mutation.isPending}
-              onClick={() => mutation.mutate({ field: removing, remove: true })}
-            >
-              ลบ
-            </Button>
-          </DialogActions>
         </Dialog>
       )}
     </DashboardContent>

@@ -1,11 +1,11 @@
 'use client';
 
-import Button from '@mui/material/Button';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 
-import { RouterLink } from 'src/routes/components';
 import { useRouter, useSearchParams } from 'src/routes/hooks';
+
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -19,9 +19,7 @@ export function InventoryReturnFormView() {
   const back = `${root}/returns`;
   return (
     <Container maxWidth="lg" sx={{ pb: 6 }}>
-      <Button component={RouterLink} href={back} color="inherit" sx={{ mb: 2 }}>
-        กลับรายการรับคืน
-      </Button>
+      <BackButton href={back} label="กลับรายการรับคืน" sx={{ mb: 2 }} />
       <Typography variant="h3" component="h1" sx={{ mb: 3 }}>
         สร้างใบรับคืนวัสดุ / ครุภัณฑ์
       </Typography>

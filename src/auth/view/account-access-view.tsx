@@ -14,6 +14,7 @@ import Typography from '@mui/material/Typography';
 import { paths } from 'src/routes/paths';
 
 import { Logo } from 'src/components/logo';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 import { AuthGuard, RoleRedirectGuard } from 'src/auth/guard';
@@ -165,9 +166,7 @@ export function AccountAccessView() {
                 <Typography variant="body2" color="text.secondary">
                   ต้องการใช้แอปส่วนบุคคลต่อ?
                 </Typography>
-                <Button href="/account/apps" color="inherit" disabled={busy}>
-                  กลับไปแอปของฉัน
-                </Button>
+                <BackButton href="/account/apps" label="กลับไปแอปของฉัน" disabled={busy} />
               </Stack>
             </Card>
           </Stack>

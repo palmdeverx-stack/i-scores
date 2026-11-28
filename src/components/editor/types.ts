@@ -31,6 +31,8 @@ export type EditorProps = UseEditorOptions & {
   allowMedia?: boolean;
   documentFormat?: boolean;
   hideDocumentRulers?: boolean;
+  inlineDocument?: boolean;
+  additionalExtensions?: UseEditorOptions['extensions'];
   onDocumentDateChange?: (date: string) => void;
   documentSidebar?: React.ReactNode;
   onEditDirective?: (id: string) => void;

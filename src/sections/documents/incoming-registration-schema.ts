@@ -50,14 +50,58 @@ export const IncomingRegistrationSchema = z.object({
   remark: text(2000),
 });
 
+export const IncomingRegistrationCreateSchema = IncomingRegistrationSchema.omit({
+  registrationNumber: true,
+});
+
 export type IncomingRegistrationInput = z.infer<typeof IncomingRegistrationSchema>;
 export type IncomingRegistration = IncomingRegistrationInput & {
   senderOrganizationName: string;
   documentTypeName: string;
   registeredBy: string;
   registeredByName: string;
+  returnedToOriginAt?: string;
+  receiptStampSchoolName?: string;
+  receiptStampColor?: string;
+  receiptStampPosition?: IncomingReceiptStampPosition;
   documentFile?: { name: string; size: number };
 };
+
+export const MAX_INCOMING_REVIEWERS = 100;
+export const MAX_INCOMING_PROPOSAL_SUBJECT_LENGTH = 250;
+export const IncomingProposalSubjectSchema = z.string().trim().max(MAX_INCOMING_PROPOSAL_SUBJECT_LENGTH);
+
+export const IncomingReviewerIdsSchema = z
+  .array(z.uuid())
+  .max(MAX_INCOMING_REVIEWERS)
+  .refine((ids) => new Set(ids).size === ids.length);
+
+export const IncomingReceiptStampPositionSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+});
+
+export type IncomingReceiptStampPosition = z.infer<typeof IncomingReceiptStampPositionSchema>;
+export const DEFAULT_RECEIPT_STAMP_POSITION = { x: 0.96, y: 0.02 };
+export const RECEIPT_STAMP_WIDTH = 180;
+export const RECEIPT_STAMP_HEIGHT = 83;
+export const IncomingReceiptStampColorSchema = z.string().regex(/^#[0-9a-f]{6}$/i);
+export const RECEIPT_STAMP_COLOR = '#1452d8';
+export const RECEIPT_STAMP_WIDTH_FRACTION = 0.32;
+export const RECEIPT_STAMP_HEIGHT_FRACTION = 0.35;
+
+const receiptDateFormat = new Intl.DateTimeFormat('th-TH', {
+  dateStyle: 'medium',
+  timeZone: 'UTC',
+});
+
+export function formatIncomingReceiptDate(date: string) {
+  return receiptDateFormat.format(new Date(`${date}T00:00:00Z`));
+}
+
+export function incomingReceiptFilename(name: string) {
+  return `${name.replace(/\.(pdf|jpe?g|png)$/i, '')} - ประทับตรารับเข้า.pdf`;
+}
 
 export const INCOMING_DOCUMENT_TYPES = ['application/pdf', 'image/jpeg', 'image/png'] as const;
 export const INCOMING_DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;

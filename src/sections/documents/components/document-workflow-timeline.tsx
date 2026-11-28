@@ -138,10 +138,12 @@ function TimelineEventDetails({ event, nested }: { event: TimelineEvent; nested:
   return (
     <Stack spacing={0.75}>
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Typography variant="subtitle2" sx={{ overflowWrap: 'anywhere' }}>
+        <Typography variant="subtitle2" sx={{ flex: '1 1 5rem', minWidth: 0, overflowWrap: 'anywhere' }}>
           {event.title}
         </Typography>
-        {status && <Chip label={status} size="small" color={color} variant="soft" />}
+        {status && (
+          <Chip label={status} size="small" color={color} variant="soft" sx={{ ml: 'auto' }} />
+        )}
       </Stack>
       {showDirectiveAuthor && (
         <TimelinePerson
@@ -258,12 +260,23 @@ export function DocumentWorkflowTimeline({
     result: task.result
       ? task.role_code === 'SIGNATORY' && task.result === 'done'
         ? 'ลงนามแล้ว'
-        : resultLabels[task.result]
-      : undefined,
+        : task.role_code === 'INCOMING_REVIEW' && task.result === 'returned'
+          ? 'ไม่รับพิจารณา'
+          : resultLabels[task.result]
+      : task.role_code === 'CONTACT_GROUP_NOTICE' ? 'แจ้งเพื่อทราบ' : undefined,
     resultColor: task.result === 'rejected' ? 'error' : task.result === 'returned' ? 'warning' : 'success',
-    pending: !task.completed_at,
+    pending: !task.completed_at && task.role_code !== 'CONTACT_GROUP_NOTICE',
   }));
   const datedEvents: TimelineEvent[] = [];
+  if (document.submitted_at) {
+    datedEvents.push({
+      id: 'submit',
+      title: 'ส่งเอกสารดำเนินการ',
+      date: document.submitted_at,
+      actor: authorName,
+      actorAvatarUrl: authorAvatarUrl,
+    });
+  }
   const orphanDirectives: TimelineEvent[] = [];
   const childrenBySource = new Map<string, TimelineEvent[]>();
   const taskIds = new Set(taskEvents.map(({ id }) => id));
@@ -280,15 +293,6 @@ export function DocumentWorkflowTimeline({
     } else {
       orphanDirectives.push(event);
     }
-  }
-  if (document.submitted_at) {
-    datedEvents.push({
-      id: 'submit',
-      title: 'ส่งเอกสารดำเนินการ',
-      date: document.submitted_at,
-      actor: authorName,
-      actorAvatarUrl: authorAvatarUrl,
-    });
   }
   datedEvents.sort(compareDates);
   events.push(...datedEvents);

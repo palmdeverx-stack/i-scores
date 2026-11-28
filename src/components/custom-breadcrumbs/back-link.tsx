@@ -1,50 +1,17 @@
-import type { LinkProps } from '@mui/material/Link';
+import Box from '@mui/material/Box';
 
-import Link from '@mui/material/Link';
+import { BackButton } from '../back-button/back-button';
 
-import { RouterLink } from 'src/routes/components';
-
-import { RemixIcon, remixIconClasses } from '../remix-icon';
-
-// ----------------------------------------------------------------------
-
-export type BackLinkProps = LinkProps & {
+type BackLinkProps = {
+  href: string;
   label?: string;
 };
 
-export function BackLink({ sx, label, ...other }: BackLinkProps) {
+export function BackLink({ href, label }: BackLinkProps) {
   return (
-    <Link
-      component={RouterLink}
-      color="inherit"
-      underline="none"
-      sx={[
-        (theme) => ({
-          verticalAlign: 'middle',
-          [`& .${remixIconClasses.root}`]: {
-            verticalAlign: 'inherit',
-            transform: 'translateY(-2px)',
-            ml: {
-              xs: '-14px',
-              md: '-18px',
-            },
-            transition: theme.transitions.create(['opacity'], {
-              duration: theme.transitions.duration.shorter,
-              easing: theme.transitions.easing.sharp,
-            }),
-          },
-          '&:hover': {
-            [`& .${remixIconClasses.root}`]: {
-              opacity: 0.48,
-            },
-          },
-        }),
-        ...(Array.isArray(sx) ? sx : [sx]),
-      ]}
-      {...other}
-    >
-      <RemixIcon width={18} icon="eva:arrow-ios-back-fill" />
+    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+      <BackButton href={href} label="กลับหน้าก่อนหน้า" />
       {label}
-    </Link>
+    </Box>
   );
 }

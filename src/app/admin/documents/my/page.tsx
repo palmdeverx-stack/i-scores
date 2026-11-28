@@ -7,7 +7,7 @@ import { DepartmentPermissionGuard } from 'src/auth/guard';
 export default function Page() {
   return (
     <DepartmentPermissionGuard permission="documents.access">
-      <MyDocumentListView allowGrid />
+      <MyDocumentListView allowGrid showUpdatedAt showNumberUnderTitle />
     </DepartmentPermissionGuard>
   );
 }

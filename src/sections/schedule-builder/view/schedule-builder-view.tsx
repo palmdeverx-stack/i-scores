@@ -39,6 +39,7 @@ import { RouterLink } from 'src/routes/components';
 
 import { toast } from 'src/components/snackbar';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import { listUsers } from 'src/sections/user/user-actions';
@@ -625,14 +626,11 @@ export function ScheduleBuilderView() {
         <Alert severity="error">ไม่สามารถโหลดตารางสอนของห้องนี้ได้</Alert>
       ) : (
         <>
-          <Button
-            color="inherit"
+          <BackButton
             onClick={() => setClassroomId('')}
-            startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
+            label="กลับไปเลือกห้องเรียน"
             sx={{ mb: 2 }}
-          >
-            กลับไปเลือกห้องเรียน
-          </Button>
+          />
 
           <Box
             sx={{

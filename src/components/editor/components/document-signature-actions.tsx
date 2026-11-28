@@ -23,6 +23,116 @@ import { RiPencilLine, RiCalendarLine, RiDeleteBinLine } from 'src/components/re
 
 import { DOCUMENT_SIGNATURE_ACTION_EVENT } from '../extension/document-signature-drag';
 
+export function DocumentBlockMenu({
+  anchor,
+  onClose,
+  onEdit,
+  onEditText,
+  onDate,
+  onRemove,
+  kind,
+}: {
+  anchor?: HTMLElement | null;
+  onClose: () => void;
+  onEdit?: () => void;
+  onEditText?: () => void;
+  onDate: () => void;
+  onRemove: () => void;
+  kind: 'directive' | 'signature';
+}) {
+  return (
+    <Menu
+      open={Boolean(anchor)}
+      anchorEl={anchor}
+      onClose={onClose}
+      slotProps={{
+        list: { sx: { '& .MuiMenuItem-root .MuiListItemIcon-root': { minWidth: 26 } } },
+      }}
+    >
+      {kind === 'directive' && onEdit && (
+        <MenuItem onClick={onEdit}>
+          <ListItemIcon>
+            <RiPencilLine size={18} />
+          </ListItemIcon>
+          แก้ไขการเกษียน
+        </MenuItem>
+      )}
+      {kind === 'directive' && onEditText && (
+        <MenuItem onClick={onEditText}>
+          <ListItemIcon>
+            <RiPencilLine size={18} />
+          </ListItemIcon>
+          แก้ข้อความและรูปแบบ
+        </MenuItem>
+      )}
+      <MenuItem onClick={onDate}>
+        <ListItemIcon>
+          <RiCalendarLine size={18} />
+        </ListItemIcon>
+        เลือกวันที่
+      </MenuItem>
+      <MenuItem onClick={onRemove} sx={{ color: 'error.main' }}>
+        <ListItemIcon sx={{ color: 'inherit' }}>
+          <RiDeleteBinLine size={18} />
+        </ListItemIcon>
+        {kind === 'directive' ? 'ลบบล็อกเกษียน' : 'ลบบล็อกลงนาม'}
+      </MenuItem>
+    </Menu>
+  );
+}
+
+export function DocumentBlockDateDialog({
+  initialDate,
+  onClose,
+  onInsert,
+  onRemoveDate,
+}: {
+  initialDate?: string;
+  onClose: () => void;
+  onInsert: (date: string) => void;
+  onRemoveDate?: () => void;
+}) {
+  const id = useId();
+  const [date, setDate] = useState<Dayjs | null>(() => (initialDate ? dayjs(initialDate) : null));
+  const selectedDate = date?.isValid()
+    ? readDocumentSignatureDate(date.format('YYYY-MM-DD'))
+    : undefined;
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby={id}>
+      <DialogTitle id={id}>เลือกวันที่</DialogTitle>
+      <DialogContent dividers>
+        <Stack py={2}>
+          <DatePicker
+            label="วันที่"
+            value={date}
+            onChange={setDate}
+            format="DD/MM/YYYY"
+            slotProps={{ textField: { fullWidth: true } }}
+          />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        {initialDate && onRemoveDate && (
+          <Button color="error" onClick={onRemoveDate} sx={{ mr: 'auto' }}>
+            ลบวันที่
+          </Button>
+        )}
+        <Button onClick={onClose}>ยกเลิก</Button>
+        <Button
+          variant="contained"
+          onClick={() => {
+            if (selectedDate) onInsert(selectedDate);
+          }}
+          disabled={!selectedDate}
+        >
+          แทรกวันที่
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 export function DocumentSignatureActions({
   editor,
   canEditDirective,
@@ -32,10 +142,11 @@ export function DocumentSignatureActions({
   onEditDirective?: (id: string) => void;
   canEditDirective?: (id: string) => boolean;
 }) {
-  const id = useId();
   const [target, setTarget] = useState<DocumentSignatureActionTarget | null>(null);
-  const [dateTarget, setDateTarget] = useState<DocumentSignatureActionTarget | null>(null);
-  const [date, setDate] = useState<Dayjs | null>(null);
+  const [dateTarget, setDateTarget] = useState<{
+    selection: DocumentSignatureActionTarget;
+    initialDate?: string;
+  } | null>(null);
 
   useEffect(() => {
     const dom = editor.view.dom;
@@ -75,18 +186,15 @@ export function DocumentSignatureActions({
     const block = findBlock(target);
     setTarget(null);
     if (!block) return;
-    const previous = readDocumentSignatureDate(block.node.attrs.signatureDate);
-    setDate(previous ? dayjs(previous) : null);
-    setDateTarget(target);
+    setDateTarget({
+      selection: target,
+      initialDate: readDocumentSignatureDate(block.node.attrs.signatureDate),
+    });
   }
 
-  const selectedDate = date?.isValid()
-    ? readDocumentSignatureDate(date.format('YYYY-MM-DD'))
-    : undefined;
-
-  function insertDate() {
-    if (!dateTarget || !selectedDate) return;
-    const block = findBlock(dateTarget);
+  function updateDate(selectedDate?: string) {
+    if (!dateTarget) return;
+    const block = findBlock(dateTarget.selection);
     setDateTarget(null);
     if (!block) return;
 
@@ -94,83 +202,52 @@ export function DocumentSignatureActions({
     const { schema, tr } = editor.state;
     const previous = readDocumentSignatureDate(node.attrs.signatureDate);
     const oldLine = previous ? formatElectronicSignatureDate(previous) : '';
-    const newLine = formatElectronicSignatureDate(selectedDate);
+    const newLine = selectedDate ? formatElectronicSignatureDate(selectedDate) : '';
     const end = position + node.nodeSize - 1;
     const lastLine = node.textBetween(0, node.content.size, '\n', '\n').split('\n').at(-1);
     if (oldLine && lastLine === oldLine) {
-      tr.insertText(newLine, end - oldLine.length, end);
-    } else {
+      const start = end - oldLine.length;
+      if (newLine) tr.insertText(newLine, start, end);
+      else {
+        const precedingNode = editor.state.doc.resolve(start).nodeBefore;
+        tr.delete(
+          precedingNode?.type === schema.nodes.hardBreak ? start - precedingNode.nodeSize : start,
+          end
+        );
+      }
+    } else if (newLine) {
       tr.insert(end, [schema.nodes.hardBreak.create(), schema.text(newLine)]);
     }
-    tr.setNodeMarkup(position, undefined, { ...node.attrs, signatureDate: selectedDate });
+    tr.setNodeMarkup(position, undefined, { ...node.attrs, signatureDate: selectedDate ?? null });
     editor.view.dispatch(closeHistory(tr));
     editor.view.focus();
   }
 
   return (
     <>
-      <Menu
-        open={Boolean(target)}
-        anchorEl={target?.anchor}
+      <DocumentBlockMenu
+        anchor={target?.anchor}
+        kind={target?.kind ?? 'signature'}
         onClose={() => setTarget(null)}
-        slotProps={{
-          list: { sx: { '& .MuiMenuItem-root .MuiListItemIcon-root': { minWidth: 26 } } },
-        }}
-      >
-        {target?.kind === 'directive' && onEditDirective && (
-          <MenuItem
-            onClick={() => {
-              if (!findBlock(target)) return;
-              setTarget(null);
-              onEditDirective(target.slot);
-            }}
-          >
-            <ListItemIcon>
-              <RiPencilLine size={18} />
-            </ListItemIcon>
-            แก้ไขการเกษียน
-          </MenuItem>
-        )}
-        <MenuItem onClick={openDatePicker}>
-          <ListItemIcon>
-            <RiCalendarLine size={18} />
-          </ListItemIcon>
-          เลือกวันที่
-        </MenuItem>
-        <MenuItem onClick={removeBlock} sx={{ color: 'error.main' }}>
-          <ListItemIcon sx={{ color: 'inherit' }}>
-            <RiDeleteBinLine size={18} />
-          </ListItemIcon>
-          {target?.kind === 'directive' ? 'ลบบล็อกเกษียน' : 'ลบบล็อกลงนาม'}
-        </MenuItem>
-      </Menu>
+        onEdit={
+          target?.kind === 'directive' && onEditDirective
+            ? () => {
+                if (!findBlock(target)) return;
+                setTarget(null);
+                onEditDirective(target.slot);
+              }
+            : undefined
+        }
+        onDate={openDatePicker}
+        onRemove={removeBlock}
+      />
       {dateTarget && (
-        <Dialog
-          open
+        <DocumentBlockDateDialog
+          initialDate={dateTarget.initialDate}
           onClose={() => setDateTarget(null)}
-          fullWidth
-          maxWidth="xs"
-          aria-labelledby={id}
-        >
-          <DialogTitle id={id}>เลือกวันที่</DialogTitle>
-          <DialogContent dividers>
-            <Stack py={2}>
-              <DatePicker
-                label="วันที่"
-                value={date}
-                onChange={setDate}
-                format="DD/MM/YYYY"
-                slotProps={{ textField: { fullWidth: true } }}
-              />
-            </Stack>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setDateTarget(null)}>ยกเลิก</Button>
-            <Button variant="contained" onClick={insertDate} disabled={!selectedDate}>
-              แทรกวันที่
-            </Button>
-          </DialogActions>
-        </Dialog>
+          onInsert={updateDate}
+          onRemoveDate={() => updateDate()}
+        />
       )}
     </>
   );

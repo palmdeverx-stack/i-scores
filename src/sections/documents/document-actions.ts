@@ -19,6 +19,7 @@ export type UserDocument = {
   id: string;
   school_id: string;
   created_by: string;
+  returned_reviews?: { id: string }[];
   current_work?: { assignee_name: string; role_name: string }[];
   workflow?:
     | {
@@ -52,6 +53,7 @@ export type UserDocument = {
 export type DocumentSigner = {
   id: string;
   name: string;
+  fullName?: string;
   position: string;
   avatarUrl: string | null;
 };
@@ -105,6 +107,10 @@ export async function assignDocumentWork(input: {
 
 export async function listMyDocuments(): Promise<UserDocument[]> {
   return listUserDocuments('/api/documents');
+}
+
+export async function listMyInternalDocuments(): Promise<UserDocument[]> {
+  return listUserDocuments('/api/documents?scope=internal');
 }
 
 export async function listMyExternalCorrespondence(): Promise<UserDocument[]> {

@@ -37,6 +37,7 @@ import {
 import { UploadAvatar } from 'src/components/upload';
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { generatePassword } from '../components/create-user-dialog';
 import { getStudent, createUser, uploadStudentAvatar, updateStudentProfile } from '../user-actions';
@@ -292,11 +293,7 @@ export function StudentFormView({
       <Container maxWidth={false}>
         <Alert
           severity="error"
-          action={
-            <Button component={RouterLink} href={backPath} color="inherit">
-              กลับ
-            </Button>
-          }
+          action={<BackButton href={backPath} label="กลับหน้าทะเบียนนักเรียน" />}
         >
           ไม่พบข้อมูลนักเรียนนี้
         </Alert>
@@ -306,19 +303,12 @@ export function StudentFormView({
 
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
-      <Button
-        component={RouterLink}
-        href={backPath}
-        color="inherit"
-        size="small"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 1.5, color: 'text.secondary' }}
-      >
-        กลับ
-      </Button>
-      <Typography component="h1" variant="h3" sx={{ mb: 1 }}>
-        {isEdit ? 'แก้ไขข้อมูลนักเรียน' : 'เพิ่มนักเรียน'}
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+        <BackButton href={backPath} label="กลับหน้าทะเบียนนักเรียน" />
+        <Typography component="h1" variant="h3">
+          {isEdit ? 'แก้ไขข้อมูลนักเรียน' : 'เพิ่มนักเรียน'}
+        </Typography>
+      </Box>
       <Typography sx={{ mb: 4, color: 'text.secondary' }}>
         ข้อมูลประจำตัว ข้อมูลส่วนบุคคล บัญชีเข้าสู่ระบบ และข้อมูลผู้ปกครอง
       </Typography>

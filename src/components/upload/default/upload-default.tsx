@@ -13,6 +13,7 @@ import { UploadIllustration } from 'src/assets/illustrations';
 
 import { uploadClasses } from '../classes';
 import { RemixIcon } from '../../remix-icon';
+import { getFileMeta } from '../../file-thumbnail';
 import { RejectedFiles } from '../components/rejected-files';
 import { MultiFilePreview } from '../components/multi-file-preview';
 import { SingleFilePreview } from '../components/single-file-preview';
@@ -48,6 +49,10 @@ export function Upload({
   });
 
   const isSingleFileSelected = !multiple && !!value && !Array.isArray(value);
+  const fileMeta = isSingleFileSelected ? getFileMeta(value) : null;
+  const showSingleImage =
+    fileMeta?.format === 'image' || (typeof value === 'string' && fileMeta?.format === 'unknown');
+  const compactPreview = isSingleFileSelected && !showSingleImage;
   const hasMultiFilesSelected = multiple && Array.isArray(value) && value.length > 0;
   const hasError = isDragReject || !!error;
   const showFilesRejected = !hideFilesRejected && fileRejections.length > 0;
@@ -83,7 +88,8 @@ export function Upload({
       />
     );
 
-  const renderSingleFilePreview = () => isSingleFileSelected && <SingleFilePreview file={value} />;
+  const renderSingleFilePreview = () =>
+    isSingleFileSelected && <SingleFilePreview file={value} showImage={showSingleImage} />;
 
   const renderMultiFilesPreview = () =>
     hasMultiFilesSelected && (
@@ -130,14 +136,28 @@ export function Upload({
           [uploadClasses.state.disabled]: disabled,
           [uploadClasses.state.error]: hasError,
         })}
-        sx={sx}
+        sx={[
+          compactPreview && {
+            justifyContent: 'flex-start',
+            minHeight: 64,
+            p: 1.5,
+            pr: onDelete ? 7 : 1.5,
+          },
+          ...(Array.isArray(sx) ? sx : [sx]),
+        ]}
       >
         <input {...getInputProps()} />
         {isSingleFileSelected ? renderSingleFilePreview() : renderPlaceholder()}
       </UploadArea>
 
-      {isSingleFileSelected && (
-        <DeleteButton size="small" onClick={onDelete}>
+      {isSingleFileSelected && onDelete && (
+        <DeleteButton
+          size="small"
+          disabled={disabled || loading}
+          aria-label={t('documentAttachments.remove', { name: fileMeta?.name })}
+          onClick={onDelete}
+          sx={compactPreview ? { top: 12, right: 12 } : undefined}
+        >
           <RemixIcon icon="mingcute:close-line" width={16} />
         </DeleteButton>
       )}

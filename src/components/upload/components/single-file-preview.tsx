@@ -2,20 +2,54 @@ import type { FileUploadType } from '../types';
 
 import { mergeClasses } from 'minimal-shared/utils';
 
+import Box from '@mui/material/Box';
 import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
+
+import { fData } from 'src/utils/format-number';
 
 import { uploadClasses } from '../classes';
-import { getFileMeta, useFilePreview } from '../../file-thumbnail';
+import { getFileIcon, getFileMeta, useFilePreview } from '../../file-thumbnail';
 
 // ----------------------------------------------------------------------
 
 export type SingleFilePreviewProps = React.ComponentProps<typeof PreviewRoot> & {
   file: FileUploadType;
+  showImage?: boolean;
 };
 
-export function SingleFilePreview({ sx, file, className, ...other }: SingleFilePreviewProps) {
+export function SingleFilePreview({
+  sx,
+  file,
+  className,
+  showImage = true,
+  ...other
+}: SingleFilePreviewProps) {
   const fileMeta = getFileMeta(file);
-  const { previewUrl } = useFilePreview(file);
+  const { previewUrl } = useFilePreview(showImage ? file : null);
+
+  if (!showImage) {
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, width: 1, minWidth: 0 }}>
+        <Box
+          component="img"
+          src={getFileIcon(fileMeta.format)}
+          alt=""
+          sx={{ width: 32, height: 32, flexShrink: 0 }}
+        />
+        <Box sx={{ minWidth: 0 }}>
+          <Typography variant="subtitle2" sx={{ overflowWrap: 'anywhere' }}>
+            {fileMeta.name}
+          </Typography>
+          {fileMeta.size > 0 && (
+            <Typography variant="caption" color="text.secondary">
+              {fData(fileMeta.size)}
+            </Typography>
+          )}
+        </Box>
+      </Box>
+    );
+  }
 
   return (
     <PreviewRoot

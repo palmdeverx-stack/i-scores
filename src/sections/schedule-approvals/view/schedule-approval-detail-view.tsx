@@ -15,11 +15,11 @@ import Typography from '@mui/material/Typography';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { fDateTime } from 'src/utils/format-time';
 
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -60,8 +60,7 @@ export function ScheduleApprovalDetailView({
   const { user } = useAuthContext();
   const isReadOnly =
     readOnly ||
-    (user?.role === 'teacher' &&
-      !(user?.manage_permissions ?? []).includes('schedule.approve'));
+    (user?.role === 'teacher' && !(user?.manage_permissions ?? []).includes('schedule.approve'));
   const [signature, setSignature] = useState('');
   const [pdfOpen, setPdfOpen] = useState(false);
 
@@ -111,14 +110,7 @@ export function ScheduleApprovalDetailView({
   if (approvalQuery.isError || !approval) {
     return (
       <Container maxWidth="md" sx={{ py: 8 }}>
-        <Alert
-          severity="error"
-          action={
-            <Button component={RouterLink} href={backPath} color="inherit">
-              กลับหน้ารายการ
-            </Button>
-          }
-        >
+        <Alert severity="error" action={<BackButton href={backPath} label="กลับหน้ารายการ" />}>
           {approvalQuery.error?.message ?? 'ไม่พบรายการอนุมัตินี้'}
         </Alert>
       </Container>
@@ -141,15 +133,7 @@ export function ScheduleApprovalDetailView({
 
   return (
     <Container maxWidth={false} sx={{ pb: 6 }}>
-      <Button
-        component={RouterLink}
-        href={backPath}
-        color="inherit"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้ารายการ
-      </Button>
+      <BackButton href={backPath} label="กลับหน้ารายการ" sx={{ mb: 2 }} />
 
       <Box
         sx={{

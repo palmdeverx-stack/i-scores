@@ -25,6 +25,7 @@ import { RouterLink } from 'src/routes/components';
 import { Upload } from 'src/components/upload';
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { getRoster } from 'src/sections/teacher-assignment/teacher-assignment-actions';
 
@@ -143,15 +144,7 @@ export function AssignmentCreateView({ teacherAssignmentId, returnTab }: Props) 
     : '-';
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
-      <Button
-        component={RouterLink}
-        href={successPath}
-        color="inherit"
-        startIcon={<RemixIcon icon="solar:reply-bold" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้ารายวิชา
-      </Button>
+      <BackButton href={successPath} label="กลับหน้ารายวิชา" sx={{ mb: 2 }} />
 
       <Card
         sx={{

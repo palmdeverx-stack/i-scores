@@ -33,7 +33,6 @@ import DialogContent from '@mui/material/DialogContent';
 import TableContainer from '@mui/material/TableContainer';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import {
   DEPARTMENT_PERMISSIONS,
@@ -42,6 +41,7 @@ import {
 
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { DepartmentWorkList } from './department-work-list';
 import {
@@ -153,14 +153,7 @@ export function DepartmentDetailView({ departmentId }: Props) {
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
       <Box sx={{ mb: 1 }}>
-        <Button
-          component={RouterLink}
-          href={paths.admin.department.root}
-          size="small"
-          startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        >
-          กลับไปหน้ารายการฝ่าย
-        </Button>
+        <BackButton href={paths.admin.department.root} label="กลับไปหน้ารายการฝ่าย" />
       </Box>
 
       <Typography component="h1" variant="h3" sx={{ mb: 3 }}>

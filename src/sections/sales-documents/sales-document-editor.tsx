@@ -19,11 +19,11 @@ import DialogContent from '@mui/material/DialogContent';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
-import { RouterLink } from 'src/routes/components';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
 import { editorClasses } from 'src/components/editor/classes';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { SalesDocumentPreview } from './sales-document-preview';
 import { SalesDocumentSection } from './sales-document-section';
@@ -262,9 +262,7 @@ export function SalesDocumentEditor({
               ดู / พิมพ์ฉบับที่บันทึก
             </Button>
           )}
-          <Button component={RouterLink} color="inherit" href={backHref} disabled={busy}>
-            กลับหน้ารายการ
-          </Button>
+          <BackButton href={backHref} label="กลับหน้ารายการ" disabled={busy} />
           {!readOnly && (
             <>
               <Button type="submit" variant={saved ? 'outlined' : 'contained'} loading={busy}>

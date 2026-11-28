@@ -49,11 +49,62 @@ import {
 import {
   listMyDocuments,
   updateMyDocumentStatus,
+  listMyInternalDocuments,
   listDocumentTypeOptions,
   listMyExternalCorrespondence,
 } from '../document-actions';
 
 // ----------------------------------------------------------------------
+
+function getDocumentTypeName(
+  document: UserDocument,
+  template = getSchoolDocumentTemplate(document.template_slug)
+) {
+  if (document.incoming_registration) {
+    return (
+      document.incoming_registration.documentTypeName?.trim() || EXTERNAL_DOCUMENT_TYPES.incoming
+    );
+  }
+  if (document.outgoing_registration) return EXTERNAL_DOCUMENT_TYPES.outgoing;
+  return document.content?.documentTypeName?.trim() || template?.code || 'ยังไม่ระบุประเภท';
+}
+
+function selectInternalDocuments(documents: UserDocument[]) {
+  return documents.filter((document) => {
+    const typeName = getDocumentTypeName(document);
+    return (
+      !document.incoming_registration &&
+      !document.outgoing_registration &&
+      typeName !== EXTERNAL_DOCUMENT_TYPES.incoming &&
+      typeName !== EXTERNAL_DOCUMENT_TYPES.outgoing &&
+      typeName !== 'หนังสือส่งออกภายนอก'
+    );
+  });
+}
+
+function getDocumentNumberLabel(document: UserDocument) {
+  if (document.incoming_registration) {
+    return `เลขทะเบียนรับ ${document.incoming_registration.registrationNumber}`;
+  }
+  return document.document_number ? `เลขที่ ${document.document_number}` : undefined;
+}
+
+function getSenderOrganization(document: UserDocument) {
+  return (
+    document.incoming_registration?.senderOrganizationName?.trim() ||
+    document.content?.externalOrganizationName?.trim()
+  );
+}
+
+function getListDocumentStatus(document: UserDocument) {
+  if (document.incoming_registration?.returnedToOriginAt) {
+    return { label: 'ส่งคืนต้นทาง', color: 'error' } as const;
+  }
+  if (document.status === 'submitted' && document.incoming_registration && document.returned_reviews?.length) {
+    return { label: 'ไม่รับพิจารณา', color: 'error' } as const;
+  }
+  return DOCUMENT_CARD_STATUS[document.status];
+}
 
 function DocumentCurrentLocation({
   document,
@@ -93,11 +144,15 @@ function DocumentCurrentLocation({
 export function MyDocumentListView({
   detailBasePath = paths.admin.documents.root,
   allowGrid = false,
+  showUpdatedAt = false,
+  showNumberUnderTitle = false,
   externalCorrespondence = false,
   initialDirection = 'incoming',
 }: {
   detailBasePath?: string;
   allowGrid?: boolean;
+  showUpdatedAt?: boolean;
+  showNumberUnderTitle?: boolean;
   externalCorrespondence?: boolean;
   initialDirection?: keyof typeof EXTERNAL_DOCUMENT_TYPES;
 }) {
@@ -106,11 +161,16 @@ export function MyDocumentListView({
   const queryClient = useQueryClient();
   const table = useTable({ defaultRowsPerPage: 10 });
   const [search, setSearch] = useState('');
+  const [selectedType, setSelectedType] = useState('');
+  const [selectedStatus, setSelectedStatus] = useState('');
+  const hideExternalDocuments = !externalCorrespondence;
+  const showTypeFilter = !externalCorrespondence && detailBasePath === paths.admin.documents.root;
   const [direction, setDirection] = useState(initialDirection);
   const typeName = EXTERNAL_DOCUMENT_TYPES[direction];
   const useIncomingRegistration =
     externalCorrespondence && detailBasePath === paths.admin.documents.root;
   const useIncomingForm = useIncomingRegistration && direction === 'incoming';
+  const columnCount = 5 + 3 * Number(useIncomingForm) + Number(showUpdatedAt);
   const useOutgoingForm = useIncomingRegistration && direction === 'outgoing';
   const useTeacherExternalEditor =
     externalCorrespondence && detailBasePath === paths.teacher.documents.root;
@@ -131,8 +191,13 @@ export function MyDocumentListView({
   } = useQuery({
     queryKey: useIncomingRegistration
       ? ['my-documents', user?.school_id, user?.id, 'external-correspondence']
-      : ['my-documents', user?.school_id, user?.id],
-    queryFn: useIncomingRegistration ? listMyExternalCorrespondence : listMyDocuments,
+      : ['my-documents', user?.school_id, user?.id, ...(hideExternalDocuments ? ['internal'] : [])],
+    queryFn: useIncomingRegistration
+      ? listMyExternalCorrespondence
+      : hideExternalDocuments
+        ? listMyInternalDocuments
+        : listMyDocuments,
+    select: hideExternalDocuments ? selectInternalDocuments : undefined,
   });
   const typeOptions = useQuery({
     queryKey: ['document-type-options', schoolId, 'with-source-rule'],
@@ -140,6 +205,13 @@ export function MyDocumentListView({
     enabled: externalCorrespondence && Boolean(schoolId),
   });
   const externalType = typeOptions.data?.find((type) => type.name.trim() === typeName);
+
+  const documentTypes = useMemo(() => {
+    if (!showTypeFilter) return [];
+    const names = new Set(documents.map((document) => getDocumentTypeName(document)));
+    if (selectedType) names.add(selectedType);
+    return [...names].sort((a, b) => a.localeCompare(b, 'th'));
+  }, [documents, selectedType, showTypeFilter]);
 
   const statusMutation = useMutation({
     mutationFn: (id: string) => updateMyDocumentStatus(id, 'cancel'),
@@ -163,15 +235,21 @@ export function MyDocumentListView({
               document.content?.documentTypeName?.trim() !== typeName)
       )
         return false;
+      if (showTypeFilter && selectedType && getDocumentTypeName(document) !== selectedType) {
+        return false;
+      }
+      if (showTypeFilter && selectedStatus && document.status !== selectedStatus) return false;
       if (!keyword) return true;
       const template = getSchoolDocumentTemplate(document.template_slug);
       return [
         document.title,
         document.purpose,
-        template?.code,
-        template?.name,
+        getDocumentTypeName(document, template),
+        document.incoming_registration || document.outgoing_registration
+          ? undefined
+          : template?.name,
         document.incoming_registration?.registrationNumber,
-        document.incoming_registration?.senderOrganizationName,
+        (document.incoming_registration || useIncomingForm) && getSenderOrganization(document),
         document.outgoing_registration?.organizationName,
       ]
         .filter(Boolean)
@@ -179,7 +257,18 @@ export function MyDocumentListView({
         .toLocaleLowerCase('th')
         .includes(keyword);
     });
-  }, [direction, documents, externalCorrespondence, externalType, search, typeName]);
+  }, [
+    direction,
+    documents,
+    externalCorrespondence,
+    externalType,
+    search,
+    selectedType,
+    selectedStatus,
+    showTypeFilter,
+    typeName,
+    useIncomingForm,
+  ]);
   const visibleDocuments = rowInPage(filteredDocuments, table.page, table.rowsPerPage);
   const documentHref = (document: UserDocument) =>
     useIncomingRegistration && document.outgoing_registration
@@ -323,6 +412,48 @@ export function MyDocumentListView({
                 },
               }}
             />
+            {showTypeFilter && (
+              <TextField
+                select
+                size="small"
+                label="ประเภท"
+                value={selectedType}
+                onChange={(event) => {
+                  setSelectedType(event.target.value);
+                  table.onResetPage();
+                }}
+                slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+                sx={{ width: { xs: 1, sm: 200 } }}
+              >
+                <MenuItem value="">ทั้งหมด</MenuItem>
+                {documentTypes.map((name) => (
+                  <MenuItem key={name} value={name}>
+                    {name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+            {showTypeFilter && (
+              <TextField
+                select
+                size="small"
+                label="สถานะ"
+                value={selectedStatus}
+                onChange={(event) => {
+                  setSelectedStatus(event.target.value);
+                  table.onResetPage();
+                }}
+                slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+                sx={{ width: { xs: 1, sm: 170 } }}
+              >
+                <MenuItem value="">ทั้งหมด</MenuItem>
+                {Object.entries(DOCUMENT_CARD_STATUS).map(([status, { label }]) => (
+                  <MenuItem key={status} value={status}>
+                    {label}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
             {allowGrid && (
               <ToggleButtonGroup
                 exclusive
@@ -377,8 +508,9 @@ export function MyDocumentListView({
               >
                 {visibleDocuments.map((document) => {
                   const template = getSchoolDocumentTemplate(document.template_slug);
-                  const status = DOCUMENT_CARD_STATUS[document.status];
+                  const status = getListDocumentStatus(document);
                   const detailPath = documentHref(document);
+                  const numberLabel = getDocumentNumberLabel(document);
                   const isExternal = document.content?.source === 'external';
                   const logoUrl = isExternal
                     ? document.content?.organizationLogoUrl
@@ -435,9 +567,10 @@ export function MyDocumentListView({
                               variant="caption"
                               color="text.secondary"
                               noWrap
-                              title={`อัปเดตล่าสุด ${formatThaiDate(document.updated_at)}`}
-                              aria-label={`อัปเดตล่าสุด ${formatThaiDate(document.updated_at)}`}
+                              title={`วันที่แก้ไขล่าสุด ${formatThaiDate(document.updated_at)}`}
+                              aria-label={`วันที่แก้ไขล่าสุด ${formatThaiDate(document.updated_at)}`}
                             >
+                              {showUpdatedAt && 'วันที่แก้ไขล่าสุด '}
                               {formatThaiDate(document.updated_at)}
                             </Typography>
                           </Box>
@@ -456,14 +589,25 @@ export function MyDocumentListView({
                         </IconButton>
                       }
                     >
+                      {showNumberUnderTitle && numberLabel && (
+                        <Typography component="div" variant="caption" color="text.secondary">
+                          {numberLabel}
+                        </Typography>
+                      )}
                       <DocumentCurrentLocation document={document} author={creatorName} />
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                        {document.incoming_registration
-                          ? `เลขทะเบียนรับ ${document.incoming_registration.registrationNumber}`
-                          : document.document_number
-                            ? `เลขที่ ${document.document_number}`
-                            : template?.name}
+                        {getDocumentTypeName(document, template)}
+                        {!showNumberUnderTitle && numberLabel && ` · ${numberLabel}`}
                       </Typography>
+                      {useIncomingForm && (
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                          sx={{ mt: 0.5, overflowWrap: 'anywhere' }}
+                        >
+                          จากหน่วยงาน {getSenderOrganization(document) ?? '—'}
+                        </Typography>
+                      )}
                       {document.purpose && (
                         <Typography
                           variant="body2"
@@ -490,9 +634,13 @@ export function MyDocumentListView({
             <Table sx={{ minWidth: 900 }}>
               <TableHead>
                 <TableRow>
+                  {useIncomingForm && <TableCell>เลขรับเข้า</TableCell>}
                   <TableCell>เอกสาร</TableCell>
-                  <TableCell>ประเภท</TableCell>
+                  <TableCell>{useIncomingForm ? 'กลุ่มเรียน' : 'ประเภท'}</TableCell>
+                  {useIncomingForm && <TableCell>จากหน่วยงาน</TableCell>}
+                  {useIncomingForm && <TableCell>คนรับเข้า</TableCell>}
                   <TableCell>วันที่สร้าง</TableCell>
+                  {showUpdatedAt && <TableCell>วันที่แก้ไขล่าสุด</TableCell>}
                   <TableCell>สถานะ</TableCell>
                   <TableCell align="right">จัดการ</TableCell>
                 </TableRow>
@@ -500,48 +648,97 @@ export function MyDocumentListView({
               <TableBody>
                 {isLoading && (
                   <TableRow>
-                    <TableCell colSpan={5}>กำลังโหลด...</TableCell>
+                    <TableCell colSpan={columnCount}>กำลังโหลด...</TableCell>
                   </TableRow>
                 )}
                 {!isLoading &&
                   visibleDocuments.map((document) => {
                     const template = getSchoolDocumentTemplate(document.template_slug);
-                    const status = DOCUMENT_CARD_STATUS[document.status];
+                    const status = getListDocumentStatus(document);
+                    const documentType = getDocumentTypeName(document, template);
+                    const registration = document.incoming_registration;
+                    const incomingDocumentNumber = registration?.documentNumber?.trim();
+                    const numberLabel =
+                      useIncomingForm && registration
+                        ? incomingDocumentNumber && `เลขที่ ${incomingDocumentNumber}`
+                        : getDocumentNumberLabel(document);
 
                     return (
                       <TableRow key={document.id} hover>
+                        {useIncomingForm && (
+                          <TableCell>{registration?.registrationNumber || '—'}</TableCell>
+                        )}
                         <TableCell sx={{ maxWidth: 360 }}>
                           <Typography variant="subtitle2">{document.title}</Typography>
+                          {!showNumberUnderTitle && numberLabel && (
+                            <Typography variant="caption" component="div" color="text.secondary">
+                              {numberLabel}
+                            </Typography>
+                          )}
+
                           {document.purpose && (
-                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              title={document.purpose}
+                              sx={{
+                                display: '-webkit-box',
+                                WebkitBoxOrient: 'vertical',
+                                WebkitLineClamp: 2,
+                                overflow: 'hidden',
+                                overflowWrap: 'anywhere',
+                              }}
+                            >
                               {document.purpose}
                             </Typography>
                           )}
                         </TableCell>
+                        {useIncomingForm ? (
+                          <TableCell sx={{ maxWidth: 240, overflowWrap: 'anywhere' }}>
+                            {registration?.recipient?.trim() || '—'}
+                          </TableCell>
+                        ) : (
+                          <TableCell>
+                            <Typography variant="body2">{documentType}</Typography>
+                            {!registration &&
+                              !document.outgoing_registration &&
+                              template?.name !== documentType && (
+                                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                                  {(template?.name && `แม่แบบ${template?.name}`) ??
+                                    (document.status === 'reserved'
+                                      ? 'เลือกแม่แบบเมื่อเริ่มเขียน'
+                                      : '-')}
+                                </Typography>
+                              )}
+                          </TableCell>
+                        )}
+                        {useIncomingForm && (
+                          <TableCell sx={{ maxWidth: 240, overflowWrap: 'anywhere' }}>
+                            {getSenderOrganization(document) ?? '—'}
+                          </TableCell>
+                        )}
+                        {useIncomingForm && (
+                          <TableCell sx={{ maxWidth: 240, overflowWrap: 'anywhere' }}>
+                            {registration?.registeredByName?.trim() || '—'}
+                          </TableCell>
+                        )}
                         <TableCell>
-                          <Typography variant="body2">{template?.code ?? '-'}</Typography>
-                          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                            {template?.name ??
-                              (document.status === 'reserved'
-                                ? 'เลือกแม่แบบเมื่อเริ่มเขียน'
-                                : 'ไม่ใช้แม่แบบ')}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          {formatThaiDate(document.created_at)}
+                          {externalCorrespondence || showUpdatedAt ? (
+                            <DocumentDateTime value={document.created_at} />
+                          ) : (
+                            formatThaiDate(document.created_at)
+                          )}
                           {document.planned_date && (
                             <Typography variant="caption" component="div">
                               วางแผน {document.planned_date}
                             </Typography>
                           )}
-                          {(document.incoming_registration || document.document_number) && (
-                            <Typography variant="caption" component="div">
-                              {document.incoming_registration
-                                ? `เลขทะเบียนรับ ${document.incoming_registration.registrationNumber}`
-                                : `เลขที่ ${document.document_number}`}
-                            </Typography>
-                          )}
                         </TableCell>
+                        {showUpdatedAt && (
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            <DocumentDateTime value={document.updated_at} />
+                          </TableCell>
+                        )}
                         <TableCell>
                           <Chip
                             size="small"
@@ -592,7 +789,7 @@ export function MyDocumentListView({
                 {!isLoading && !filteredDocuments.length && (
                   <TableRow>
                     <TableCell
-                      colSpan={5}
+                      colSpan={columnCount}
                       sx={{ py: 8, textAlign: 'center', color: 'text.secondary' }}
                     >
                       {documents.length
@@ -711,6 +908,27 @@ export function MyDocumentListView({
       </Menu>
       <DocumentDeleteDialog document={deletingDocument} onClose={() => setDeletingDocument(null)} />
     </>
+  );
+}
+
+const thaiDate = new Intl.DateTimeFormat('th-TH', {
+  dateStyle: 'medium',
+  timeZone: 'Asia/Bangkok',
+});
+const thaiTime = new Intl.DateTimeFormat('th-TH', {
+  timeStyle: 'short',
+  timeZone: 'Asia/Bangkok',
+});
+
+function DocumentDateTime({ value }: { value: string }) {
+  const date = new Date(value);
+  return (
+    <time dateTime={value}>
+      {thaiDate.format(date)}
+      <Typography component="span" variant="caption" color="text.secondary" display="block">
+        เวลา {thaiTime.format(date)} น.
+      </Typography>
+    </time>
   );
 }
 

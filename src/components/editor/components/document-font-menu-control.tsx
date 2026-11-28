@@ -1,7 +1,9 @@
 import type { KeyboardEvent } from 'react';
+import type { Editor } from '@tiptap/react';
 import type { DocumentFontFamily } from 'src/lib/document-text-format';
 
 import { useId, useState } from 'react';
+import { useEditorState } from '@tiptap/react';
 
 import Menu from '@mui/material/Menu';
 import Button from '@mui/material/Button';
@@ -9,9 +11,16 @@ import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
 import ListItemIcon from '@mui/material/ListItemIcon';
 
-import { DOCUMENT_FONT_FACES, DOCUMENT_FONT_WEIGHTS, DOCUMENT_FONT_FAMILIES } from 'src/lib/document-text-format';
+import {
+  DOCUMENT_FONT_FACES,
+  DOCUMENT_FONT_WEIGHTS,
+  DOCUMENT_FONT_FAMILIES,
+  DEFAULT_DOCUMENT_FONT_FAMILY,
+} from 'src/lib/document-text-format';
 
 import { RiCheckLine, RiArrowDownSLine, RiArrowRightSLine } from 'src/components/remix-icon';
+
+import { setDocumentTextFormat } from './document-text-colors';
 
 export function DocumentFontMenuControl({
   family,
@@ -134,5 +143,38 @@ export function DocumentFontMenuControl({
           })}
       </Menu>
     </>
+  );
+}
+
+export function DocumentFontMenu({
+  editor,
+  container,
+  defaultFontFamily = DEFAULT_DOCUMENT_FONT_FAMILY,
+}: {
+  editor: Editor;
+  defaultFontFamily?: DocumentFontFamily;
+  container?: () => HTMLElement | null;
+}) {
+  const { family, weight } = useEditorState({
+    editor,
+    selector: ({ editor: current }) => {
+      const format = current.getAttributes('documentTextFormat');
+      return {
+        family:
+          DOCUMENT_FONT_FAMILIES.find((font) => font === format.fontFamily) ?? defaultFontFamily,
+        weight: current.isActive('bold') ? 700 : (format.fontWeight ?? 400),
+      };
+    },
+  });
+
+  return (
+    <DocumentFontMenuControl
+      container={container}
+      family={family}
+      weight={weight}
+      onChange={(fontFamily, fontWeight) =>
+        setDocumentTextFormat(editor, { fontFamily, fontWeight })
+      }
+    />
   );
 }

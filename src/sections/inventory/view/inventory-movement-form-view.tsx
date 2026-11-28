@@ -11,8 +11,9 @@ import Typography from '@mui/material/Typography';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 import { useRouter, useSearchParams } from 'src/routes/hooks';
+
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -32,9 +33,7 @@ export function InventoryMovementFormView({ kind }: { kind: InventoryMovementKin
   });
   return (
     <Container maxWidth="xl" sx={{ pb: 6 }}>
-      <Button component={RouterLink} href={backPath} color="inherit" sx={{ mb: 2 }}>
-        กลับหน้ารายการ
-      </Button>
+      <BackButton href={backPath} label="กลับหน้ารายการ" sx={{ mb: 2 }} />
       <Typography component="h1" variant="h3">
         {kind === 'receive' ? 'รับเข้าพัสดุ' : 'สร้างใบขอเบิกพัสดุ'}
       </Typography>

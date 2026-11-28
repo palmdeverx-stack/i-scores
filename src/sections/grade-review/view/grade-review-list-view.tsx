@@ -27,6 +27,7 @@ import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import {
@@ -101,15 +102,7 @@ export function GradeReviewListView({
 
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
-      <Button
-        component={RouterLink}
-        href={summaryPath}
-        color="inherit"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้าชั้นปี
-      </Button>
+      <BackButton href={summaryPath} label="กลับหน้าชั้นปี" sx={{ mb: 2 }} />
       <Box sx={{ mb: 4 }}>
         <Typography component="h1" variant="h3">
           ตรวจสอบผลการเรียน · {gradeLabel}

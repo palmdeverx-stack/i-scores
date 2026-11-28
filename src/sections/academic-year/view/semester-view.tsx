@@ -30,10 +30,10 @@ import DialogContent from '@mui/material/DialogContent';
 import TableContainer from '@mui/material/TableContainer';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -199,18 +199,13 @@ export function SemesterView({ academicYearId }: Props) {
         }}
       >
         <Box>
-          <Button
-            component={RouterLink}
+          <BackButton
             href={
               isTeacher ? paths.teacher.departmentAcademicYear.root : paths.admin.academicYear.root
             }
-            color="inherit"
-            size="small"
-            startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-            sx={{ mb: 1.5, color: 'text.secondary' }}
-          >
-            กลับไปหน้าปีการศึกษา
-          </Button>
+            label="กลับไปหน้าปีการศึกษา"
+            sx={{ mb: 1.5 }}
+          />
           <Typography component="h1" variant="h3">
             ภาคเรียน
           </Typography>

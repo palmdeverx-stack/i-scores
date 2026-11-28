@@ -8,15 +8,14 @@ import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
 import Avatar from '@mui/material/Avatar';
-import Button from '@mui/material/Button';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { StudentAssignmentList } from '../components/student-assignment-list';
 import {
@@ -56,15 +55,7 @@ export function StudentSubjectDetailView({ teacherAssignmentId }: Props) {
   if (!item) {
     return (
       <Container maxWidth="lg" sx={{ py: 5 }}>
-        <Button
-          component={RouterLink}
-          href={paths.student.subjects}
-          color="inherit"
-          startIcon={<RemixIcon icon="solar:reply-bold" />}
-          sx={{ mb: 2 }}
-        >
-          กลับหน้าวิชาเรียน
-        </Button>
+        <BackButton href={paths.student.subjects} label="กลับหน้าวิชาเรียน" sx={{ mb: 2 }} />
         <Alert severity="warning">ไม่พบรายวิชานี้ หรือคุณไม่มีสิทธิ์เข้าถึง</Alert>
       </Container>
     );
@@ -76,15 +67,7 @@ export function StudentSubjectDetailView({ teacherAssignmentId }: Props) {
 
   return (
     <Container component="main" maxWidth="lg" sx={{ pb: 5 }}>
-      <Button
-        component={RouterLink}
-        href={paths.student.subjects}
-        color="inherit"
-        startIcon={<RemixIcon icon="solar:reply-bold" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้าวิชาเรียน
-      </Button>
+      <BackButton href={paths.student.subjects} label="กลับหน้าวิชาเรียน" sx={{ mb: 2 }} />
 
       <Card
         sx={{

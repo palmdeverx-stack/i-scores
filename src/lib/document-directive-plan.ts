@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { cleanDirectiveBlockText } from './document-directive-block';
 import { readElectronicSignatureImage } from './document-electronic-signatures';
 
 const LEGACY_STEPS = [
@@ -17,17 +18,28 @@ const SelectionSchema = z.object({
   directiveTypeId: z.union([z.uuid(), z.literal('')]),
 });
 
+export const DocumentDirectiveStepIdSchema = z.union([
+  z.uuid(),
+  z.enum(['departmentHead', 'deputyDirector', 'director']),
+]);
+
+export const DirectiveBlockTextSchema = z.string().max(12000).transform(cleanDirectiveBlockText);
+
 const StepSchema = SelectionSchema.extend({
   assigneeIds: z
     .array(z.uuid())
     .nonempty()
     .refine((ids) => new Set(ids).size === ids.length)
     .optional(),
-  id: z.union([z.uuid(), z.enum(['departmentHead', 'deputyDirector', 'director'])]),
+  id: DocumentDirectiveStepIdSchema,
   label: z.string().trim().max(120),
   addressee: z.string().trim().max(MAX_DOCUMENT_DIRECTIVE_ADDRESSEE_LENGTH).optional(),
   details: z.string().trim().max(MAX_DOCUMENT_DIRECTIVE_DETAILS_LENGTH).optional(),
   signatureDate: z.iso.date().optional(),
+  blockDate: z.iso.date().optional(),
+  blockTextIncludesAssignee: z.boolean().optional(),
+  blockTextHtml: DirectiveBlockTextSchema.optional(),
+  signatureCaptionHtml: z.string().max(12000).transform(cleanDirectiveBlockText).optional(),
   signedByName: z.string().trim().max(200).optional(),
   signatureImage: z
     .string()
@@ -67,4 +79,21 @@ export function getDocumentDirectiveSteps(
     const step = plan[id];
     return step && (step.assigneeId || step.directiveTypeId) ? [{ ...step, id, label, role }] : [];
   });
+}
+
+export function hasDocumentDirectiveChanged(
+  previous: DocumentDirectiveStep,
+  next: DocumentDirectiveStep
+) {
+  return (
+    previous.directiveTypeId !== next.directiveTypeId ||
+    previous.label !== next.label ||
+    previous.role !== next.role ||
+    previous.addressee !== next.addressee ||
+    previous.details !== next.details ||
+    previous.blockTextHtml !== next.blockTextHtml ||
+    previous.blockTextIncludesAssignee !== next.blockTextIncludesAssignee ||
+    getDocumentDirectiveAssigneeIds(previous).join(',') !==
+      getDocumentDirectiveAssigneeIds(next).join(',')
+  );
 }

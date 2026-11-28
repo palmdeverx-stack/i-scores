@@ -24,10 +24,10 @@ import TableContainer from '@mui/material/TableContainer';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { toast } from 'src/components/snackbar';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { getScoreReport } from 'src/sections/teacher-assignment/score-report-actions';
 import { useSchoolSubscription } from 'src/sections/school-subscription/use-school-subscription';
@@ -103,9 +103,9 @@ export function GradeResultDetailView({
   const lineDeliveries = lineDeliveryQuery.data;
   const canSendLine =
     user?.role === 'school_admin' || (user?.manage_permissions ?? []).includes('grades.review');
-  const lineFeatureEnabled = (
-    subscriptionQuery.data?.subscription.enabled_features ?? []
-  ).includes('admin.line_notifications');
+  const lineFeatureEnabled = (subscriptionQuery.data?.subscription.enabled_features ?? []).includes(
+    'admin.line_notifications'
+  );
   const resolvedBackPath = report
     ? `${backPath}/classroom/${report.classroom.id}/${report.semesterId}`
     : backPath;
@@ -128,11 +128,7 @@ export function GradeResultDetailView({
       <Container maxWidth="md">
         <Alert
           severity="warning"
-          action={
-            <Button component={RouterLink} href={backPath} color="inherit">
-              กลับหน้าผลการเรียน
-            </Button>
-          }
+          action={<BackButton href={backPath} label="กลับหน้าผลการเรียน" />}
         >
           ผลการเรียนนี้ยังไม่ผ่านการตรวจสอบและอนุมัติ
         </Alert>
@@ -142,15 +138,7 @@ export function GradeResultDetailView({
 
   return (
     <Container maxWidth={false} sx={{ pb: 6 }}>
-      <Button
-        component={RouterLink}
-        href={resolvedBackPath}
-        color="inherit"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้าผลการเรียน
-      </Button>
+      <BackButton href={resolvedBackPath} label="กลับหน้าผลการเรียน" sx={{ mb: 2 }} />
 
       <Box
         sx={{
@@ -408,8 +396,8 @@ export function GradeResultDetailView({
         <DialogTitle>ยืนยันส่งใบแจ้งผลการเรียนรวมทุกวิชา</DialogTitle>
         <DialogContent>
           <Alert severity="info" sx={{ mb: 2 }}>
-            ระบบจะสร้างรูปภาพใบแจ้งผลการเรียนแยกนักเรียนหนึ่งรูปต่อคน
-            และส่งเข้าแชท LINE ให้ผู้ปกครองที่เชื่อม LINE ไว้โดยตรง ไม่ต้องกดลิงก์
+            ระบบจะสร้างรูปภาพใบแจ้งผลการเรียนแยกนักเรียนหนึ่งรูปต่อคน และส่งเข้าแชท LINE
+            ให้ผู้ปกครองที่เชื่อม LINE ไว้โดยตรง ไม่ต้องกดลิงก์
           </Alert>
           <Typography>
             ห้อง {report.classroom.gradeLevel ?? ''} {report.classroom.name} · ภาคเรียนที่{' '}

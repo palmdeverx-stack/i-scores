@@ -19,10 +19,10 @@ import Typography from '@mui/material/Typography';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import {
   scanStudentQr,
@@ -210,26 +210,7 @@ export function AttendanceScanSessionView({ sessionId }: { sessionId: string }) 
           </Typography>
         </Box>
         <Box sx={{ gap: 0.5, display: 'flex' }}>
-          <Button
-            component={RouterLink}
-            href={paths.teacher.attendanceScan}
-            color="inherit"
-            variant="outlined"
-            aria-label="กลับไปเลือกรอบ"
-            sx={{
-              minWidth: { xs: 40, sm: 64 },
-              px: { xs: 1, sm: 2 },
-            }}
-          >
-            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
-              กลับไปเลือกรอบ
-            </Box>
-            <RemixIcon
-              icon="solar:reply-bold"
-              width={18}
-              sx={{ display: { xs: 'block', sm: 'none' } }}
-            />
-          </Button>
+          <BackButton href={paths.teacher.attendanceScan} label="กลับไปเลือกรอบ" />
           {isOpen && (
             <Button
               color="error"

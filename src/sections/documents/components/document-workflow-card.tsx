@@ -39,7 +39,13 @@ export function DocumentWorkflowCard({
             setOpen(true);
           }}
           endIcon={<RemixIcon icon="eva:chevron-right-fill" />}
-          sx={{ justifyContent: 'space-between', px: 2, py: 1.5, color: 'text.primary' }}
+          sx={{
+            justifyContent: 'space-between',
+            px: 2,
+            py: 1.5,
+            color: 'text.primary',
+            typography: 'h6',
+          }}
         >
           เส้นทางเอกสาร
         </Button>

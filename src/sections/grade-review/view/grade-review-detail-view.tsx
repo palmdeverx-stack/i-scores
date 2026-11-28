@@ -29,6 +29,7 @@ import { RouterLink } from 'src/routes/components';
 import { fDateTime } from 'src/utils/format-time';
 
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { getScoreReport } from 'src/sections/teacher-assignment/score-report-actions';
 
@@ -58,9 +59,7 @@ type ExternalScore = {
 };
 
 function cell(row: Record<string, unknown>, names: string[]) {
-  const key = Object.keys(row).find((item) =>
-    names.includes(item.trim().toLocaleLowerCase('th'))
-  );
+  const key = Object.keys(row).find((item) => names.includes(item.trim().toLocaleLowerCase('th')));
   return key ? row[key] : undefined;
 }
 
@@ -109,9 +108,7 @@ export function GradeReviewDetailView({
     user?.role === 'school_admin' || (user?.manage_permissions ?? []).includes('grades.review');
   const canApprove =
     user?.role === 'school_admin' || (user?.manage_permissions ?? []).includes('grades.approve');
-  const assessmentStudent = report?.students.find(
-    (student) => student.id === assessmentStudentId
-  );
+  const assessmentStudent = report?.students.find((student) => student.id === assessmentStudentId);
   const rows = useMemo(() => {
     if (!report) return [];
     const totalFullScore = report.assignments.reduce((total, item) => total + item.fullScore, 0);
@@ -194,15 +191,7 @@ export function GradeReviewDetailView({
 
   return (
     <Container maxWidth={false} sx={{ pb: 6 }}>
-      <Button
-        component={RouterLink}
-        href={backPath}
-        color="inherit"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้าตรวจสอบผลการเรียน
-      </Button>
+      <BackButton href={backPath} label="กลับหน้าตรวจสอบผลการเรียน" sx={{ mb: 2 }} />
 
       <Box
         sx={{

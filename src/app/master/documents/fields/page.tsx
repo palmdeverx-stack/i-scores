@@ -3,5 +3,5 @@ import { DocumentFieldListView } from 'src/sections/document-master/view/documen
 export const metadata = { title: 'ช่องข้อมูลเอกสาร' };
 
 export default function Page() {
-  return <DocumentFieldListView />;
+  return <DocumentFieldListView allowCreate />;
 }

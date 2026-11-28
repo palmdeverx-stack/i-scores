@@ -22,6 +22,7 @@ import { RouterLink } from 'src/routes/components';
 
 import { Form } from 'src/components/hook-form';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { listUsers } from 'src/sections/user/user-actions';
 import { listClassrooms } from 'src/sections/classroom/classroom-actions';
@@ -119,16 +120,7 @@ export function EnrollmentCreateView() {
         }}
       >
         <Box>
-          <Button
-            component={RouterLink}
-            href={backPath}
-            color="inherit"
-            size="small"
-            startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-            sx={{ mb: 1.5, color: 'text.secondary' }}
-          >
-            กลับไปหน้าชั้นเรียน
-          </Button>
+          <BackButton href={backPath} label="กลับไปหน้าชั้นเรียน" sx={{ mb: 1.5 }} />
           <Typography component="h1" variant="h3" sx={{ mb: 1 }}>
             เพิ่มนักเรียนกลุ่มเรียน (ห้องเรียน)
           </Typography>

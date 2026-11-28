@@ -14,10 +14,12 @@ export const documentPersonCardSx = {
 export function DocumentPerson({
   name,
   description,
+  descriptionColor = 'text.secondary',
   avatarUrl,
 }: {
   name: string;
   description: string;
+  descriptionColor?: string;
   avatarUrl?: string | null;
 }) {
   return (
@@ -31,7 +33,7 @@ export function DocumentPerson({
       />
       <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
         <Typography variant="subtitle2">{name}</Typography>
-        <Typography variant="caption" component="div" color="text.secondary">
+        <Typography variant="caption" component="div" color={descriptionColor}>
           {description}
         </Typography>
       </Box>

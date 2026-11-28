@@ -18,6 +18,7 @@ import { RouterLink } from 'src/routes/components';
 import { getTeachingScheduleStatus } from 'src/utils/teaching-schedule';
 
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -72,23 +73,7 @@ export const TeacherAssignmentDetailHeader = memo(function TeacherAssignmentDeta
 
   return (
     <>
-      <Button
-        component={RouterLink}
-        href={backPath}
-        color="inherit"
-        startIcon={<RemixIcon icon="solar:reply-bold" />}
-        aria-label="กลับหน้าครูประจำวิชา"
-        sx={{
-          mb: { xs: 1, sm: 2 },
-          minWidth: { xs: 40, sm: 64 },
-          px: { xs: 1, sm: 2 },
-          '& .MuiButton-startIcon': { mr: { xs: 0, sm: 1 } },
-        }}
-      >
-        <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
-          กลับหน้าครูประจำวิชา
-        </Box>
-      </Button>
+      <BackButton href={backPath} label="กลับหน้าครูประจำวิชา" sx={{ mb: { xs: 1, sm: 2 } }} />
 
       <Card
         sx={{

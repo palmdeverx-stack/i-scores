@@ -3,54 +3,93 @@ import type { ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Button from '@mui/material/Button';
-import Tooltip from '@mui/material/Tooltip';
 import CardHeader from '@mui/material/CardHeader';
-import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
 
 import { RouterLink } from 'src/routes/components';
 
-import { RiArrowLeftLine } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 export function RegistrationPage({
   title,
   backPath,
+  backLabel = 'กลับหน้ารายการ',
+  description,
+  titleAction,
+  actions,
   children,
 }: {
-  title: string;
+  title?: string;
   backPath: string;
+  backLabel?: string;
+  description?: string;
+  titleAction?: ReactNode;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, mb: 3 }}>
-        <Tooltip title="กลับหน้ารายการ">
-          <IconButton
-            component={RouterLink}
-            href={backPath}
-            aria-label="กลับหน้ารายการ"
-            sx={{ border: 1, borderColor: 'divider' }}
+        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, flex: '1 1 0', minWidth: 0 }}>
+          <BackButton href={backPath} label={backLabel} />
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Typography
+                component="h1"
+                variant="h3"
+                color={title?.trim() ? 'text.primary' : 'text.disabled'}
+                noWrap
+                title={title?.trim() || undefined}
+                sx={{ minWidth: 0 }}
+              >
+                {title?.trim() || 'ไม่มีชื่อเอกสาร'}
+              </Typography>
+              {titleAction}
+            </Box>
+            {description && (
+              <Typography color="text.secondary" noWrap title={description} sx={{ mt: 0.5 }}>
+                {description}
+              </Typography>
+            )}
+          </Box>
+        </Box>
+        {actions && (
+          <Box
+            sx={{
+              display: 'flex',
+              width: { xs: 1, md: 'auto' },
+              flexWrap: 'wrap',
+              justifyContent: 'flex-end',
+              gap: 1,
+            }}
           >
-            <RiArrowLeftLine size={22} />
-          </IconButton>
-        </Tooltip>
-        <Typography component="h1" variant="h3">
-          {title}
-        </Typography>
+            {actions}
+          </Box>
+        )}
       </Box>
       {children}
     </>
   );
 }
 
-export function RegistrationSections({ children }: { children: ReactNode }) {
+export function RegistrationSections({
+  children,
+  withSidebar = false,
+}: {
+  children: ReactNode;
+  withSidebar?: boolean;
+}) {
   return (
     <Box
       sx={{
         display: 'grid',
+        alignItems: 'start',
         gap: 3,
-        gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(2, minmax(0, 1fr))' },
+        gridTemplateColumns: {
+          xs: 'minmax(0, 1fr)',
+          lg: withSidebar ? 'minmax(0, 1fr) minmax(280px, 340px)' : 'repeat(2, minmax(0, 1fr))',
+        },
       }}
     >
       {children}
@@ -62,17 +101,23 @@ export function RegistrationSection({
   title,
   disabled,
   fullWidth,
+  compact = false,
   children,
 }: {
   title: string;
   disabled: boolean;
   fullWidth?: boolean;
+  compact?: boolean;
   children: ReactNode;
 }) {
   return (
     <Card variant="outlined" sx={{ minWidth: 0, gridColumn: fullWidth ? '1 / -1' : undefined }}>
-      <CardHeader title={title} slotProps={{ title: { component: 'h2', variant: 'h6' } }} />
-      <CardContent>
+      <CardHeader
+        title={title}
+        slotProps={{ title: { component: 'h2', variant: 'h6' } }}
+        sx={compact ? { p: 2 } : undefined}
+      />
+      <CardContent sx={compact ? { p: 2, pt: 0, '&:last-child': { pb: 2 } } : undefined}>
         <Box
           component="fieldset"
           disabled={disabled}

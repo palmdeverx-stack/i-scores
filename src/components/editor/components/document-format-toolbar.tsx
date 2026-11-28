@@ -1,7 +1,6 @@
 import type { Editor } from '@tiptap/react';
 
 import { useId, useState } from 'react';
-import { useEditorState } from '@tiptap/react';
 
 import Menu from '@mui/material/Menu';
 import Stack from '@mui/material/Stack';
@@ -12,21 +11,12 @@ import Typography from '@mui/material/Typography';
 import NativeSelect from '@mui/material/NativeSelect';
 import OutlinedInput from '@mui/material/OutlinedInput';
 
-import {
-  DOCUMENT_FONT_FAMILIES,
-  DEFAULT_DOCUMENT_FONT_FAMILY,
-} from 'src/lib/document-text-format';
+import { RiAddLine, RiSubtractLine, RiSparkling2Line } from 'src/components/remix-icon';
 
-import {
-  RiAddLine,
-  RiSubtractLine,
-  RiSparkling2Line,
-} from 'src/components/remix-icon';
-
+import { DocumentTextColors } from './document-text-colors';
+import { DocumentFontMenu } from './document-font-menu-control';
 import { DocumentParagraphMenu } from './document-paragraph-menu';
 import { DocumentFontSizeSelect } from './document-font-size-select';
-import { DocumentFontMenuControl } from './document-font-menu-control';
-import { DocumentTextColors, setDocumentTextFormat } from './document-text-colors';
 
 export function DocumentFormatToolbar({
   editor,
@@ -156,28 +146,5 @@ function DocumentQuickToolsMenu({ editor }: { editor: Editor }) {
         ))}
       </Menu>
     </>
-  );
-}
-
-function DocumentFontMenu({ editor }: { editor: Editor }) {
-  const { family, weight } = useEditorState({
-    editor,
-    selector: ({ editor: current }) => {
-      const format = current.getAttributes('documentTextFormat');
-      return {
-        family:
-          DOCUMENT_FONT_FAMILIES.find((font) => font === format.fontFamily) ??
-          DEFAULT_DOCUMENT_FONT_FAMILY,
-        weight: current.isActive('bold') ? 700 : (format.fontWeight ?? 400),
-      };
-    },
-  });
-
-  return (
-    <DocumentFontMenuControl
-      family={family}
-      weight={weight}
-      onChange={(fontFamily, fontWeight) => setDocumentTextFormat(editor, { fontFamily, fontWeight })}
-    />
   );
 }

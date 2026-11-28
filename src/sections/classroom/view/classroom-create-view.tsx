@@ -23,6 +23,7 @@ import { today, fIsBetween } from 'src/utils/format-time';
 
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { listSubjects } from 'src/sections/subject/subject-actions';
 import { listSemesters, listAcademicYears } from 'src/sections/academic-year/academic-year-actions';
@@ -150,16 +151,7 @@ export function ClassroomCreateView() {
         }}
       >
         <Box>
-          <Button
-            component={RouterLink}
-            href={backPath}
-            color="inherit"
-            size="small"
-            startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-            sx={{ mb: 1.5, color: 'text.secondary' }}
-          >
-            กลับไปหน้าชั้นเรียน
-          </Button>
+          <BackButton href={backPath} label="กลับไปหน้าชั้นเรียน" sx={{ mb: 1.5 }} />
           <Typography component="h1" variant="h3" sx={{ mb: 1 }}>
             สร้างกลุ่มเรียนใหม่ (ห้องเรียน)
           </Typography>

@@ -25,6 +25,7 @@ import { RouterLink } from 'src/routes/components';
 
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { listStaffMasterItems } from 'src/sections/staff-master/staff-master-actions';
 
@@ -191,20 +192,12 @@ export function StaffCreateView({ userId }: { userId?: string } = {}) {
 
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
-      <Button
-        component={RouterLink}
-        href={paths.admin.user.root}
-        color="inherit"
-        size="small"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 1.5, color: 'text.secondary' }}
-      >
-        กลับหน้าครู/บุคลากร
-      </Button>
-
-      <Typography component="h1" variant="h3">
-        {isEdit ? 'แก้ไขครู/บุคลากร' : 'เพิ่มครู/บุคลากร'}
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <BackButton href={paths.admin.user.root} label="กลับหน้าครู/บุคลากร" />
+        <Typography component="h1" variant="h3">
+          {isEdit ? 'แก้ไขครู/บุคลากร' : 'เพิ่มครู/บุคลากร'}
+        </Typography>
+      </Box>
       <Typography sx={{ mt: 1, mb: 4, color: 'text.secondary' }}>
         {isEdit
           ? 'แก้ไขข้อมูลส่วนตัว ข้อมูลเข้าใช้งาน และข้อมูลการทำงาน'

@@ -34,10 +34,10 @@ import TablePagination from '@mui/material/TablePagination';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -165,16 +165,7 @@ export function HomeroomAttendanceHistoryView() {
         }}
       >
         <Box>
-          <Button
-            component={RouterLink}
-            href={paths.teacher.students}
-            color="inherit"
-            size="small"
-            startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-            sx={{ mb: 1, ml: -1 }}
-          >
-            นักเรียนของฉัน
-          </Button>
+          <BackButton href={paths.teacher.students} label="กลับหน้านักเรียนของฉัน" sx={{ mb: 1 }} />
           <Typography component="h1" variant="h3">
             ประวัติการเข้าแถว
           </Typography>

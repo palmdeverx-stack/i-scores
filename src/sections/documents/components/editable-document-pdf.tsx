@@ -27,7 +27,6 @@ import {
   splitDocumentSignatureLines,
   readDocumentElectronicSignatures,
 } from 'src/lib/document-electronic-signatures';
-import { isDocumentLink, readDirectiveLineAlignment, DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE } from 'src/lib/document-directive-block';
 import {
   readDocumentImageSource,
   readDocumentImageDimension,
@@ -38,6 +37,13 @@ import {
   DOCUMENT_BULLET_ATTRIBUTE,
   DOCUMENT_BULLET_MARKER_PATHS,
 } from 'src/lib/document-bullets';
+import {
+  isDocumentLink,
+  readDirectiveLineAlignment,
+  readDirectiveTextTransform,
+  INCOMING_DIRECTIVE_FONT_SIZE,
+  DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE,
+} from 'src/lib/document-directive-block';
 import {
   readDocumentListGap,
   readDocumentNumbering,
@@ -171,10 +177,12 @@ function renderInline(node: RichNode, key: number): ReactNode {
   }
 
   const children = tree.getChildNodes(node).map(renderInline);
-  const { fontSize, color, backgroundColor, fontFamily, fontWeight } = readDocumentTextStyles(
-    tree.getAttrList(node).find((attr) => attr.name === 'style')?.value
-  );
+  const rawStyle = tree.getAttrList(node).find((attr) => attr.name === 'style')?.value;
+  const { fontSize, color, backgroundColor, fontFamily, fontWeight } =
+    readDocumentTextStyles(rawStyle);
+  const textTransform = readDirectiveTextTransform(rawStyle);
   const style: TextProps['style'] = {
+    ...(textTransform && { textTransform }),
     ...(fontFamily && { fontFamily }),
     ...(fontWeight && { fontWeight }),
     ...(fontSize && { fontSize: fontSize * CSS_PX_TO_POINTS }),
@@ -185,9 +193,14 @@ function renderInline(node: RichNode, key: number): ReactNode {
     ...(tag === 'u' && { textDecoration: 'underline' as const }),
     ...(tag === 's' && { textDecoration: 'line-through' as const }),
   };
-  const href = tag === 'a' ? tree.getAttrList(node).find(({ name }) => name === 'href')?.value : undefined;
+  const href =
+    tag === 'a' ? tree.getAttrList(node).find(({ name }) => name === 'href')?.value : undefined;
   if (href && isDocumentLink(href)) {
-    return <Link key={key} src={href} style={style}>{children}</Link>;
+    return (
+      <Link key={key} src={href} style={style}>
+        {children}
+      </Link>
+    );
   }
   return (
     <Text key={key} style={style}>
@@ -576,6 +589,100 @@ const styles = StyleSheet.create({
   paragraph: { textIndent: 35, marginBottom: 10 },
   richBody: { fontSize: DEFAULT_DOCUMENT_FONT_SIZE * CSS_PX_TO_POINTS },
 });
+function renderDirectiveBlock(
+  node: RichNode,
+  index: number,
+  width: number,
+  margins?: { left: number; right: number }
+): ReactNode {
+  if (
+    tree.isElementNode(node) &&
+    node.tagName === 'p' &&
+    node.attrs.some(({ name }) => name === DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE)
+  ) {
+    const lineAlignment = (child: RichNode) =>
+      tree.isElementNode(child)
+        ? readDirectiveLineAlignment(
+            child.attrs.find(({ name }) => name === DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE)?.value
+          )
+        : undefined;
+    if (node.childNodes.some(lineAlignment)) {
+      const lines: RichNode[][] = [[]];
+      for (const child of node.childNodes) {
+        if (tree.isElementNode(child) && child.tagName === 'br') lines.push([]);
+        else lines[lines.length - 1].push(child);
+      }
+      const baseStyle = node.attrs.find(({ name }) => name === 'style')?.value ?? '';
+      return (
+        <View key={index} wrap={false}>
+          {lines.map((children, line) => {
+            const first = children[0];
+            if (children.length === 1 && tree.isElementNode(first) && first.tagName === 'img') {
+              return (
+                <View key={line} style={{ alignItems: 'center' }}>
+                  {renderBlock(first, line, width, margins)}
+                </View>
+              );
+            }
+            const alignment = children.map(lineAlignment).find(Boolean);
+            const attrs = alignment
+              ? [
+                  ...node.attrs.filter(({ name }) => name !== 'style'),
+                  { name: 'style', value: `${baseStyle};text-align:${alignment}` },
+                ]
+              : node.attrs;
+            return renderBlock({ ...node, attrs, childNodes: children }, line, width, margins);
+          })}
+        </View>
+      );
+    }
+    const imageIndex = node.childNodes.findIndex(
+      (child) =>
+        tree.isElementNode(child) &&
+        child.tagName === 'img' &&
+        child.attrs.some(
+          ({ name, value }) => name === 'alt' && value === DIRECTIVE_SIGNATURE_IMAGE_ALT
+        )
+    );
+    if (imageIndex >= 0) {
+      const before = node.childNodes.slice(0, imageIndex);
+      const after = node.childNodes.slice(imageIndex + 1);
+      const last = before.at(-1);
+      if (last && tree.isElementNode(last) && last.tagName === 'br') before.pop();
+      if (after[0] && tree.isElementNode(after[0]) && after[0].tagName === 'br') after.shift();
+      return (
+        <View key={index} wrap={false}>
+          {renderBlock({ ...node, childNodes: before }, 0, width, margins)}
+          <View style={{ alignItems: 'center' }}>
+            {renderBlock(node.childNodes[imageIndex], 1, width, margins)}
+          </View>
+          {after.length > 0 && renderBlock({ ...node, childNodes: after }, 2, width, margins)}
+        </View>
+      );
+    }
+  }
+  return null;
+}
+
+export function DocumentDirectivePdfBlock({ html, width }: { html: string; width: number }) {
+  const fragment = parseFragment(html);
+  function applyDefaultSize(node: RichNode) {
+    if (!tree.isElementNode(node)) return;
+    if (node.tagName === 'p') {
+      const style = node.attrs.find((attr) => attr.name === 'style');
+      const defaultStyle = `font-size:${INCOMING_DIRECTIVE_FONT_SIZE}px;`;
+      if (style) style.value = defaultStyle + style.value;
+      else node.attrs.push({ name: 'style', value: defaultStyle });
+    }
+    node.childNodes.forEach(applyDefaultSize);
+  }
+  fragment.childNodes.forEach(applyDefaultSize);
+
+  return fragment.childNodes.map(
+    (node, index) => renderDirectiveBlock(node, index, width) ?? renderBlock(node, index, width)
+  );
+}
+
 export function EditableDocumentPdf({
   content,
   template,
@@ -589,8 +696,11 @@ export function EditableDocumentPdf({
   const bodyNodes =
     content.bodyHtml === undefined
       ? undefined
-      : parseFragment(stripEmptyMemoLabels(applyIssuedNumberToHtml(content.bodyHtml, documentNumber))).childNodes;
-  const documentLines = bodyNodes?.map(documentNodeText).join('\n') ?? stripEmptyMemoLabels(content.body);
+      : parseFragment(
+          stripEmptyMemoLabels(applyIssuedNumberToHtml(content.bodyHtml, documentNumber))
+        ).childNodes;
+  const documentLines =
+    bodyNodes?.map(documentNodeText).join('\n') ?? stripEmptyMemoLabels(content.body);
   const hasNumberLine = documentLines.split('\n').some((line) => {
     const value = line.trim().replace(/^(?:เลขที่(?:เอกสาร)?|ที่)\s*/, '');
     return value === documentNumber && /^(?:เลขที่|ที่)/.test(line.trim());
@@ -640,65 +750,9 @@ export function EditableDocumentPdf({
     margins?: { left: number; right: number },
     cellBoundary?: { first: boolean; last: boolean }
   ): ReactNode {
-    if (
-      tree.isElementNode(node) &&
-      node.tagName === 'p' &&
-      node.attrs.some(({ name }) => name === DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE)
-    ) {
-      const lineAlignment = (child: RichNode) => tree.isElementNode(child)
-        ? readDirectiveLineAlignment(child.attrs.find(({ name }) => name === DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE)?.value)
-        : undefined;
-      if (node.childNodes.some(lineAlignment)) {
-        const lines: RichNode[][] = [[]];
-        for (const child of node.childNodes) {
-          if (tree.isElementNode(child) && child.tagName === 'br') lines.push([]);
-          else lines[lines.length - 1].push(child);
-        }
-        const baseStyle = node.attrs.find(({ name }) => name === 'style')?.value ?? '';
-        return (
-          <View key={index} wrap={false}>
-            {lines.map((children, line) => {
-              const first = children[0];
-              if (children.length === 1 && tree.isElementNode(first) && first.tagName === 'img') {
-                return <View key={line} style={{ alignItems: 'center' }}>{renderBlock(first, line, width, margins)}</View>;
-              }
-              const alignment = children.map(lineAlignment).find(Boolean);
-              const attrs = alignment
-                ? [
-                    ...node.attrs.filter(({ name }) => name !== 'style'),
-                    { name: 'style', value: `${baseStyle};text-align:${alignment}` },
-                  ]
-                : node.attrs;
-              return renderBlock({ ...node, attrs, childNodes: children }, line, width, margins);
-            })}
-          </View>
-        );
-      }
-      const imageIndex = node.childNodes.findIndex(
-        (child) =>
-          tree.isElementNode(child) &&
-          child.tagName === 'img' &&
-          child.attrs.some(
-            ({ name, value }) => name === 'alt' && value === DIRECTIVE_SIGNATURE_IMAGE_ALT
-          )
-      );
-      if (imageIndex >= 0) {
-        const before = node.childNodes.slice(0, imageIndex);
-        const after = node.childNodes.slice(imageIndex + 1);
-        const last = before.at(-1);
-        if (last && tree.isElementNode(last) && last.tagName === 'br') before.pop();
-        if (after[0] && tree.isElementNode(after[0]) && after[0].tagName === 'br') after.shift();
-        return (
-          <View key={index} wrap={false}>
-            {renderBlock({ ...node, childNodes: before }, 0, width, margins)}
-            <View style={{ alignItems: 'center' }}>
-              {renderBlock(node.childNodes[imageIndex], 1, width, margins)}
-            </View>
-            {after.length > 0 && renderBlock({ ...node, childNodes: after }, 2, width, margins)}
-          </View>
-        );
-      }
-    }
+    const directive = renderDirectiveBlock(node, index, width, margins);
+    if (directive) return directive;
+
     const key =
       tree.isElementNode(node) && node.tagName === 'p'
         ? readDocumentSignatureSlot(

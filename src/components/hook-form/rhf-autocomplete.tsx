@@ -121,7 +121,7 @@ export function RHFAutocomplete({
 
       const newOptions = isAllSelected ? options : values;
 
-      updateValue(newOptions.map((option) => option[keyOption.value]));
+      updateValue(newOptions.map((option) => typeof option === 'string' ? option : option[keyOption.value]));
     } else {
       updateValue(value ?? null);
     }
@@ -158,7 +158,7 @@ export function RHFAutocomplete({
                 <Chip
                   {...tagProps}
                   key={option[keyOption.value] ?? key}
-                  label={option[keyOption.label]}
+                  label={typeof option === 'string' ? option : option[keyOption.label]}
                   size="small"
                   color="default"
                   variant="soft"
@@ -170,7 +170,7 @@ export function RHFAutocomplete({
       case 'TEXT': {
         const visibleTags = selected.slice(0, tagsProps.limitTags);
         const remainingCount = selected.length - visibleTags.length;
-        const tagText = visibleTags.map((option) => option[keyOption.label]).join(', ');
+        const tagText = visibleTags.map((option) => typeof option === 'string' ? option : option[keyOption.label]).join(', ');
         const displayText = remainingCount > 0 ? `${tagText}... +${remainingCount}` : tagText;
 
         return <Typography variant="subtitle1">{displayText}</Typography>;
@@ -202,7 +202,11 @@ export function RHFAutocomplete({
       control={control}
       render={({ field, fieldState: { error } }) => {
         const selectedOption = other.multiple
-          ? modifiedOptions.filter((option) => field.value?.includes(option[keyOption.value]))
+          ? other.freeSolo
+            ? (field.value ?? []).map(
+                (value: string) => modifiedOptions.find((option) => option[keyOption.value] === value) ?? value
+              )
+            : modifiedOptions.filter((option) => field.value?.includes(option[keyOption.value]))
           : other.freeSolo && typeof field.value === 'string'
             ? (modifiedOptions.find((option) => option[keyOption.value] === field.value) ??
               field.value)
@@ -262,7 +266,7 @@ export function RHFAutocomplete({
                     (other.multiple ? Boolean(field.value?.length) : Boolean(field.value)) ||
                     Boolean(params.inputProps?.value),
                 }}
-                error={!!error}
+                error={Boolean(error || textfield?.error)}
                 helperText={error ? error?.message : helperText}
                 sx={{
                   '& .MuiInputBase-root': {
@@ -291,7 +295,7 @@ export function RHFAutocomplete({
             )}
             isOptionEqualToValue={(option, value) =>
               typeof value === 'string'
-                ? option?.[keyOption.value] === value
+                ? (typeof option === 'string' ? option : option?.[keyOption.value]) === value
                 : option?.[keyOption.value] === value?.[keyOption.value]
             }
             getOptionLabel={(option) =>

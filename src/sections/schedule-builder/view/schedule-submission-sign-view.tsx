@@ -17,9 +17,9 @@ import Typography from '@mui/material/Typography';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -86,14 +86,7 @@ export function ScheduleSubmissionSignView({ classroomId, semesterId }: Props) {
   if (scheduleQuery.isError || approvalQuery.isError || !scheduleQuery.data) {
     return (
       <Container maxWidth="md" sx={{ py: 8 }}>
-        <Alert
-          severity="error"
-          action={
-            <Button component={RouterLink} href={backPath} color="inherit">
-              กลับหน้าจัดตาราง
-            </Button>
-          }
-        >
+        <Alert severity="error" action={<BackButton href={backPath} label="กลับหน้าจัดตาราง" />}>
           ไม่สามารถโหลดข้อมูลตารางเรียนได้
         </Alert>
       </Container>
@@ -102,23 +95,14 @@ export function ScheduleSubmissionSignView({ classroomId, semesterId }: Props) {
 
   return (
     <Container maxWidth="lg" sx={{ pb: 6 }}>
-      <Button
-        component={RouterLink}
-        href={backPath}
-        color="inherit"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้าจัดตาราง
-      </Button>
+      <BackButton href={backPath} label="กลับหน้าจัดตาราง" sx={{ mb: 2 }} />
 
       <Box sx={{ mb: 3 }}>
         <Typography component="h1" variant="h3">
           ลงนามส่งตารางเรียน
         </Typography>
         <Typography sx={{ mt: 0.75, color: 'text.secondary' }}>
-          ชั้น {scheduleQuery.data.classroom.grade_level ?? '-'}{' '}
-          {scheduleQuery.data.classroom.name}
+          ชั้น {scheduleQuery.data.classroom.grade_level ?? '-'} {scheduleQuery.data.classroom.name}
         </Typography>
       </Box>
 
@@ -142,11 +126,7 @@ export function ScheduleSubmissionSignView({ classroomId, semesterId }: Props) {
         <Alert
           severity="success"
           sx={{ mb: 3 }}
-          action={
-            <Button component={RouterLink} href={backPath} color="inherit">
-              กลับหน้าจัดตาราง
-            </Button>
-          }
+          action={<BackButton href={backPath} label="กลับหน้าจัดตาราง" />}
         >
           ลงลายเซ็นและส่งให้ผู้อำนวยการเรียบร้อยแล้ว ขณะนี้อยู่ระหว่างรออนุมัติ
         </Alert>

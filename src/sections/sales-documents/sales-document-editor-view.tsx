@@ -12,9 +12,8 @@ import Typography from '@mui/material/Typography';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
-import { RiArrowLeftSLine } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { getSalesDocument } from './sales-document-actions';
 import { SalesDocumentEditor } from './sales-document-editor';
@@ -49,15 +48,7 @@ export function SalesDocumentEditorView({
 
   return (
     <Container maxWidth="xl" sx={{ pb: { xs: 5, md: 7 } }}>
-      <Button
-        component={RouterLink}
-        href={backHref}
-        color="inherit"
-        startIcon={<RiArrowLeftSLine />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้ารายการ
-      </Button>
+      <BackButton href={backHref} label="กลับหน้ารายการ" sx={{ mb: 2 }} />
       <Box
         sx={{
           mb: 3,

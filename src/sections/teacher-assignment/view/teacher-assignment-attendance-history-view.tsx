@@ -32,10 +32,10 @@ import TablePagination from '@mui/material/TablePagination';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { getRoster } from '../teacher-assignment-actions';
 import {
@@ -149,16 +149,11 @@ export function TeacherAssignmentAttendanceHistoryView({
         }}
       >
         <Box>
-          <Button
-            component={RouterLink}
+          <BackButton
             href={`${paths.teacher.assignmentDetail(teacherAssignmentId)}?tab=attendance`}
-            color="inherit"
-            size="small"
-            startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-            sx={{ mb: 1, ml: -1 }}
-          >
-            กลับไปเช็คชื่อ
-          </Button>
+            label="กลับไปเช็คชื่อ"
+            sx={{ mb: 1 }}
+          />
           <Typography component="h1" variant="h3">
             ประวัติการเข้าเรียน
           </Typography>

@@ -7,12 +7,16 @@ import { parseFragment, defaultTreeAdapter as tree } from 'parse5';
 
 import { escapeHtml } from 'src/lib/escape-html';
 import { DOCUMENT_BODY_HTML_LIMIT } from 'src/lib/document-image';
-import { DocumentDirectivePlanSchema } from 'src/lib/document-directive-plan';
 import { documentEditorText, sanitizeDocumentRichText } from 'src/lib/document-rich-text';
 import {
   readDocumentSignatureSlot,
   DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
 } from 'src/lib/document-signature-slot';
+import {
+  DocumentDirectivePlanSchema,
+  MAX_DOCUMENT_DIRECTIVE_STEPS,
+  DocumentDirectiveStepIdSchema,
+} from 'src/lib/document-directive-plan';
 import {
   DOCUMENT_MARGIN_OPTIONS,
   DOCUMENT_HEADER_ALIGNMENTS,
@@ -28,7 +32,9 @@ import { OUTGOING_LETTER_TEMPLATE } from './document-catalog';
 import {
   DocumentAttachmentSchema,
   DOCUMENT_ATTACHMENT_LIMIT,
+  IncomingReviewerIdsSchema,
   IncomingRegistrationSchema,
+  IncomingProposalSubjectSchema,
 } from './incoming-registration-schema';
 
 const text = (max: number) => z.string().max(max);
@@ -75,7 +81,9 @@ export const DOCUMENT_TYPE_REQUIRED_MESSAGE = 'กรุณาเลือกป
 
 export const DocumentContentSchema = z.object({
   version: z.literal(1),
-  documentFieldValues: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/), text(2000)).optional(),
+  documentFieldValues: z
+    .record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/), text(2000))
+    .optional(),
   templateSourceKey: z.string().max(87).optional(),
   schoolName: text(200),
   source: z.enum(['internal', 'external']).optional(),
@@ -105,6 +113,24 @@ export const DocumentContentSchema = z.object({
   attachmentFiles: z.array(DocumentAttachmentSchema).max(DOCUMENT_ATTACHMENT_LIMIT).optional(),
   dueDate: IncomingRegistrationSchema.shape.dueDate.optional(),
   directivePlan: DocumentDirectivePlanSchema.nullish(),
+  incomingProposalSubject: IncomingProposalSubjectSchema.optional(),
+  incomingReviewerIds: IncomingReviewerIdsSchema.optional(),
+  incomingSendToRecipientGroup: z.boolean().optional(),
+  incomingRequireRecipientAcknowledgment: z.boolean().optional(),
+  incomingPdfDirectiveIds: z
+    .array(DocumentDirectiveStepIdSchema)
+    .max(MAX_DOCUMENT_DIRECTIVE_STEPS)
+    .optional(),
+  incomingPdfDirectivePositions: z
+    .array(
+      z.object({
+        id: DocumentDirectiveStepIdSchema,
+        x: z.number().min(0).max(1),
+        y: z.number().min(0).max(1),
+      })
+    )
+    .max(MAX_DOCUMENT_DIRECTIVE_STEPS)
+    .optional(),
   requireAcknowledgement: z.boolean().optional(),
   remark: text(2000).optional(),
   body: text(20000),
@@ -178,12 +204,17 @@ export function templateDocumentContent(
 
 export type DocumentSignatureTypography = { fontFamily?: string; fontSize?: number };
 
-export function formatDocumentSignatureLine(line: string, typography?: DocumentSignatureTypography) {
+export function formatDocumentSignatureLine(
+  line: string,
+  typography?: DocumentSignatureTypography
+) {
   const safeText = escapeHtml(line);
   const style = [
     typography?.fontFamily && `font-family:${typography.fontFamily}`,
     typography?.fontSize && `font-size:${typography.fontSize}px`,
-  ].filter(Boolean).join(';');
+  ]
+    .filter(Boolean)
+    .join(';');
   return style ? `<span style="${escapeHtml(style)}">${safeText}</span>` : safeText;
 }
 

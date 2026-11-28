@@ -58,6 +58,7 @@ export function DocumentDirectiveCard({
   authorName,
   compact = false,
   allowSignature = true,
+  autoInsert = true,
   disabled,
   steps,
   onChange,
@@ -70,12 +71,13 @@ export function DocumentDirectiveCard({
   authorName: string;
   compact?: boolean;
   allowSignature?: boolean;
+  autoInsert?: boolean;
   disabled: boolean;
   steps: DocumentDirectiveStep[];
   insertedIds: string[];
-  onRemoveBlock: (id: string) => boolean;
+  onRemoveBlock?: (id: string) => boolean;
   onChange: (steps: DocumentDirectiveStep[]) => void;
-  onInsert: (value: {
+  onInsert?: (value: {
     id: string;
     name: string;
     assignee: string;
@@ -135,6 +137,7 @@ export function DocumentDirectiveCard({
   }));
 
   function writeBlock(step: DocumentDirectiveStep) {
+    if (!onInsert) return true;
     return onInsert({
       id: step.id,
       name:
@@ -158,14 +161,28 @@ export function DocumentDirectiveCard({
     );
     const first = remaining[0];
     if (disabled || !first) return;
-    const updated = { ...step, assigneeId: first, assigneeIds: remaining };
-    if (insertedIds.includes(step.id) && !writeBlock(updated)) return;
+    const updated = {
+      ...step,
+      assigneeId: first,
+      assigneeIds: remaining,
+      ...(step.blockTextIncludesAssignee && {
+        blockTextHtml: undefined,
+        blockTextIncludesAssignee: undefined,
+      }),
+    };
+    if (autoInsert && insertedIds.includes(step.id) && !writeBlock(updated)) return;
     onChange(steps.map((item) => (item.id === step.id ? updated : item)));
   }
 
   function save() {
     if (!editing || !selectedType || !assigneeIds.length || disabled) return;
     const existing = editing.step;
+    const details = picker.getValues('details').trim();
+    const preserveBlockText =
+      existing?.directiveTypeId === selectedType.id &&
+      (existing.details ?? '') === details &&
+      (!existing.blockTextIncludesAssignee ||
+        getDocumentDirectiveAssigneeIds(existing).join(',') === assigneeIds.join(','));
     const step: DocumentDirectiveStep = {
       id: existing?.id ?? crypto.randomUUID(),
       label:
@@ -175,14 +192,20 @@ export function DocumentDirectiveCard({
       directiveTypeId: selectedType.id,
       assigneeId: assigneeIds[0],
       assigneeIds,
-      details: picker.getValues('details').trim() || undefined,
+      details: details || undefined,
       addressee: picker.getValues('addressee').trim() || undefined,
       signedByName: existing?.signedByName,
       signatureDate: existing?.signatureDate,
+      signatureCaptionHtml: existing?.signatureCaptionHtml,
+      blockDate: existing?.blockDate,
+      blockTextHtml: preserveBlockText ? existing?.blockTextHtml : undefined,
+      blockTextIncludesAssignee: preserveBlockText
+        ? existing?.blockTextIncludesAssignee
+        : undefined,
       signatureImage: existing?.signatureImage,
       role: existing?.role ?? '',
     };
-    if ((!existing || insertedIds.includes(step.id)) && !writeBlock(step)) return;
+    if (autoInsert && (!existing || insertedIds.includes(step.id)) && !writeBlock(step)) return;
     onChange(
       existing ? steps.map((item) => (item.id === existing.id ? step : item)) : [...steps, step]
     );
@@ -201,7 +224,8 @@ export function DocumentDirectiveCard({
             flexWrap: 'wrap',
           }}
         >
-          <Typography variant="subtitle1">การเกษียนหนังสือ</Typography>
+          <Typography variant="h6">การเกษียนหนังสือ</Typography>
+
           <Button
             type="button"
             size="small"
@@ -338,45 +362,49 @@ export function DocumentDirectiveCard({
                   แก้ไขการเกษียน
                 </MenuItem>
                 {allowSignature && (
-                <MenuItem
-                  disabled={disabled || !authorName.trim() || Boolean(step.signatureImage)}
-                  onClick={() => {
-                    setMenu(null);
-                    setSignatureImage('');
-                    setSignatureDate(
-                      dayjs(new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10))
-                    );
-                    setSigningStepId(step.id);
-                  }}
-                >
-                  <ListItemIcon>
-                    <RiPencilLine size={18} />
-                  </ListItemIcon>
-                  ลงชื่อกำกับการเกษียน
-                </MenuItem>
+                  <MenuItem
+                    disabled={disabled || !authorName.trim() || Boolean(step.signatureImage)}
+                    onClick={() => {
+                      setMenu(null);
+                      setSignatureImage('');
+                      setSignatureDate(
+                        dayjs(new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10))
+                      );
+                      setSigningStepId(step.id);
+                    }}
+                  >
+                    <ListItemIcon>
+                      <RiPencilLine size={18} />
+                    </ListItemIcon>
+                    ลงชื่อกำกับการเกษียน
+                  </MenuItem>
                 )}
-                <MenuItem
-                  disabled={
-                    disabled ||
-                    !ids.length ||
-                    !step.directiveTypeId ||
-                    insertedIds.includes(step.id)
-                  }
-                  onClick={() => {
-                    setMenu(null);
-                    writeBlock(step);
-                  }}
-                >
-                  <ListItemIcon>
-                    <RiAddLine size={18} />
-                  </ListItemIcon>
-                  {insertedIds.includes(step.id) ? 'แทรกในหนังสือแล้ว' : 'แทรกในหนังสือ'}
-                </MenuItem>
+                {onInsert && (
+                  <MenuItem
+                    disabled={
+                      disabled ||
+                      !ids.length ||
+                      !step.directiveTypeId ||
+                      insertedIds.includes(step.id)
+                    }
+                    onClick={() => {
+                      setMenu(null);
+                      writeBlock(step);
+                    }}
+                  >
+                    <ListItemIcon>
+                      <RiAddLine size={18} />
+                    </ListItemIcon>
+                    {insertedIds.includes(step.id) ? 'แทรกในหนังสือแล้ว' : 'แทรกในหนังสือ'}
+                  </MenuItem>
+                )}
                 <MenuItem
                   sx={{ color: 'error.main' }}
                   onClick={() => {
                     setMenu(null);
-                    if (onRemoveBlock(step.id)) onChange(steps.filter(({ id }) => id !== step.id));
+                    if (onRemoveBlock?.(step.id) ?? true) {
+                      onChange(steps.filter(({ id }) => id !== step.id));
+                    }
                   }}
                 >
                   <ListItemIcon sx={{ color: 'inherit' }}>
@@ -469,8 +497,9 @@ export function DocumentDirectiveCard({
                 signedByName,
                 signatureImage: image,
                 signatureDate: signatureDate.format('YYYY-MM-DD'),
+                signatureCaptionHtml: undefined,
               };
-              if (!writeBlock(updated)) return;
+              if (autoInsert && !writeBlock(updated)) return;
               onChange(steps.map((item) => (item.id === step.id ? updated : item)));
               setSigningStepId(null);
             }}

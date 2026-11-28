@@ -14,9 +14,8 @@ import Skeleton from '@mui/material/Skeleton';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 
-import { RouterLink } from 'src/routes/components';
-
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { getTeacherDashboardSummaryFor } from '../teacher-dashboard-actions';
 
@@ -59,14 +58,7 @@ export function TeacherTeachingOverviewView({ teacherId, backHref }: Props) {
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
       <Box sx={{ mb: 1 }}>
-        <Button
-          component={RouterLink}
-          href={backHref}
-          size="small"
-          startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        >
-          กลับ
-        </Button>
+        <BackButton href={backHref} label="กลับหน้ารายชื่อบุคลากร" />
       </Box>
 
       {isLoading && <OverviewSkeleton />}

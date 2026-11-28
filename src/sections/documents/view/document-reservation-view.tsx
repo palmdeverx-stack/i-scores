@@ -19,6 +19,7 @@ import TableContainer from '@mui/material/TableContainer';
 
 import { RouterLink } from 'src/routes/components';
 
+import { BackButton } from 'src/components/back-button/back-button';
 import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import { useAuthContext } from 'src/auth/hooks';
@@ -53,12 +54,12 @@ export function DocumentReservationView() {
   const root = user?.role === 'school_admin' ? '/admin/documents' : '/teacher/documents';
   return (
     <>
-      <Button component={RouterLink} href={`${root}/my`} color="inherit" sx={{ mb: 2 }}>
-        กลับหน้าเอกสารของฉัน
-      </Button>
-      <Typography component="h1" variant="h3">
-        จองเลขเอกสารล่วงหน้า
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <BackButton href={`${root}/my`} label="กลับหน้าเอกสารของฉัน" />
+        <Typography component="h1" variant="h3">
+          จองเลขเอกสารล่วงหน้า
+        </Typography>
+      </Box>
       <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
         จองเลขสำหรับเรื่องหรือโครงการที่วางแผนไว้ แล้วเลือกแม่แบบและเติมเนื้อหาในภายหลัง
       </Typography>

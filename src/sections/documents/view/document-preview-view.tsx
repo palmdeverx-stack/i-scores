@@ -10,9 +10,8 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
-import { RiArrowLeftLine } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { templateDocumentContent } from '../document-content';
 import { getSchoolDocumentTemplate } from '../document-catalog';
@@ -42,14 +41,11 @@ export function DocumentPreviewView({
   return (
     <Stack spacing={2}>
       {systemTemplateSlug !== undefined && (
-        <Button
-          component={RouterLink}
+        <BackButton
           href={`${paths.master.systemDocumentTemplates}/${encodeURIComponent(systemTemplateSlug ?? 'new')}`}
-          startIcon={<RiArrowLeftLine size={18} />}
+          label={systemTemplateSlug ? 'กลับไปแก้ไขแม่แบบ' : 'กลับไปสร้างแม่แบบ'}
           sx={{ alignSelf: 'flex-start' }}
-        >
-          {systemTemplateSlug ? 'กลับไปแก้ไขแม่แบบ' : 'กลับไปสร้างแม่แบบ'}
-        </Button>
+        />
       )}
       <DocumentPreviewContent systemTemplateSlug={systemTemplateSlug} />
     </Stack>
@@ -114,6 +110,7 @@ function DocumentPreviewContent({ systemTemplateSlug }: { systemTemplateSlug?: s
   return (
     <Preview
       content={preview.content}
+      hidePageLabels={systemTemplateSlug === undefined}
       title={preview.title}
       template={getSchoolDocumentTemplate(preview.templateSlug) ?? undefined}
     />

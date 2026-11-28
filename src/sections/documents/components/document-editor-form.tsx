@@ -49,19 +49,24 @@ import { getDocumentDirectiveSteps } from 'src/lib/document-directive-plan';
 import { mapMemoPageLabels, normalizeMemoLabels } from 'src/lib/document-memo-labels';
 import { DOCUMENT_SIGNATURE_ROLES_QUERY_KEY } from 'src/lib/document-signature-roles';
 import { formatElectronicSignatureDate } from 'src/lib/document-electronic-signatures';
-import { readDocumentImageSource, DIRECTIVE_SIGNATURE_IMAGE_ALT } from 'src/lib/document-image';
+import { directiveBlockKey, documentDirectiveBlockHtml } from 'src/lib/document-directive-block';
+import {
+  DEFAULT_DOCUMENT_FONT_SIZE,
+  DEFAULT_DOCUMENT_LINE_HEIGHT,
+  DEFAULT_DOCUMENT_PARAGRAPH_AFTER,
+} from 'src/lib/document-text-format';
 import {
   readDocumentSignatureSlot,
   readDocumentDirectiveBlock,
   DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER,
 } from 'src/lib/document-signature-slot';
 import {
-  CSS_PX_TO_POINTS,
-  DEFAULT_DOCUMENT_FONT_SIZE,
-  DEFAULT_DOCUMENT_LINE_HEIGHT,
-  DEFAULT_DOCUMENT_PARAGRAPH_AFTER,
-} from 'src/lib/document-text-format';
-import { isMultiDocumentField, isCustomDocumentField, getDocumentFieldPrompt, documentFieldPlaceholder, getDocumentFieldPresentation } from 'src/lib/document-fields';
+  isMultiDocumentField,
+  isCustomDocumentField,
+  getDocumentFieldPrompt,
+  documentFieldPlaceholder,
+  getDocumentFieldPresentation,
+} from 'src/lib/document-fields';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
@@ -94,14 +99,30 @@ import { documentCopyTitle, copyDocumentContent } from '../document-copy';
 import { DocumentCustomFieldDialog } from './document-custom-field-dialog';
 import { DocumentHeadingTextDialog } from './document-heading-text-dialog';
 import { SCHOOL_DOCUMENT_TEMPLATES, getSchoolDocumentTemplate } from '../document-catalog';
-import { DocumentTemplateSchema, DocumentTemplateSlugSchema, SchoolDocumentTemplateSchema } from '../document-template-schema';
-import { createMyDocument, updateMyDocument, assignDocumentWork, listDocumentSigners, updateMyDocumentStatus } from '../document-actions';
 import {
   DocumentPreviewSchema,
   DOCUMENT_PREVIEW_STORAGE_KEY,
   systemTemplatePreviewStorageKey,
 } from '../document-preview-session';
-import { getManagedHeadingFields, getManagedHeadingFieldAt, getDocumentHeadingValues, getClickableHeadingField, applyDocumentHeadingFields } from './document-heading-fields';
+import {
+  DocumentTemplateSlugSchema,
+  SchoolDocumentTemplateSchema,
+  SystemDocumentTemplateSchema,
+} from '../document-template-schema';
+import {
+  createMyDocument,
+  updateMyDocument,
+  assignDocumentWork,
+  listDocumentSigners,
+  updateMyDocumentStatus,
+} from '../document-actions';
+import {
+  getManagedHeadingFields,
+  getManagedHeadingFieldAt,
+  getDocumentHeadingValues,
+  getClickableHeadingField,
+  applyDocumentHeadingFields,
+} from './document-heading-fields';
 import {
   INCOMING_URGENCY,
   INCOMING_CONFIDENTIALITY,
@@ -146,7 +167,11 @@ const createDocumentEditorSchema = (
   z.object({
     templateSlug: z.string(),
     templateUrlSlug: templateMode
-      ? z.string().trim().pipe(z.union([z.literal(''), DocumentTemplateSlugSchema])).optional()
+      ? z
+          .string()
+          .trim()
+          .pipe(z.union([z.literal(''), DocumentTemplateSlugSchema]))
+          .optional()
       : z.string().optional(),
     issueNumber: z.boolean(),
     issueDepartmentId: z.union([z.uuid(), z.literal('')]).optional(),
@@ -236,16 +261,6 @@ function DocumentSigningWarning() {
   ) : null;
 }
 
-const legacyDirectiveBlockKeys: Record<string, string> = {
-  departmentHead: '00000000-0000-4000-8000-000000000001',
-  deputyDirector: '00000000-0000-4000-8000-000000000002',
-  director: '00000000-0000-4000-8000-000000000003',
-};
-
-function directiveBlockKey(id: string) {
-  return legacyDirectiveBlockKeys[id] ?? id;
-}
-
 function removeDirectiveBlocks(editor: Editor, key?: string) {
   return editor.commands.command(({ tr }) => {
     const ranges: { from: number; to: number }[] = [];
@@ -277,12 +292,14 @@ function readSignatureTypography(paragraph: ProseMirrorNode) {
 
 // The central memo keeps its example signature in a dedicated, borderless table.
 function findMemoSignaturePlaceholder(doc: Pick<ProseMirrorNode, 'forEach'>) {
-  let range: {
-    from: number;
-    to: number;
-    textPosition: number;
-    typography: DocumentSignatureTypography[];
-  } | undefined;
+  let range:
+    | {
+        from: number;
+        to: number;
+        textPosition: number;
+        typography: DocumentSignatureTypography[];
+      }
+    | undefined;
   doc.forEach((node, offset) => {
     if (range || node.type.name !== 'table' || node.childCount !== 1) return;
     const row = node.firstChild;
@@ -319,12 +336,14 @@ function findMemoSignaturePlaceholder(doc: Pick<ProseMirrorNode, 'forEach'>) {
 
 function findTableSignerBlock(editor: Editor, personId?: string) {
   if (!personId) return undefined;
-  let range: {
-    from: number;
-    to: number;
-    slotId: string;
-    typography: DocumentSignatureTypography[];
-  } | undefined;
+  let range:
+    | {
+        from: number;
+        to: number;
+        slotId: string;
+        typography: DocumentSignatureTypography[];
+      }
+    | undefined;
   editor.state.doc.descendants((node, position, parent) => {
     if (range) return false;
     if (node.type.name !== 'paragraph') return true;
@@ -355,7 +374,8 @@ function readCustomFieldValue(field: {
   if (text === documentFieldPlaceholder(label)) return '';
   if (isMultiDocumentField(kind)) return field.selections ?? '';
   if (kind === 'time') return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(text) ? `2000-01-01T${text}` : '';
-  if (kind === 'date') return field.dateValue ?? parseDocumentThaiDate(text)?.format('YYYY-MM-DD') ?? '';
+  if (kind === 'date')
+    return field.dateValue ?? parseDocumentThaiDate(text)?.format('YYYY-MM-DD') ?? '';
   if (kind === 'datetime') {
     const parts = /^(.+) ((?:[01]\d|2[0-3]):[0-5]\d)$/.exec(text);
     const date = parts && parseDocumentThaiDate(parts[1]);
@@ -438,7 +458,11 @@ export function DocumentEditorForm({
   const availableTemplates =
     templateList.data?.filter(({ published }) => canCopyTemplate || published) ?? [];
   const systemTemplateList = useQuery({
-    queryKey: [SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY, systemTemplateEditor ? 'master' : 'published', school.id],
+    queryKey: [
+      SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY,
+      systemTemplateEditor ? 'master' : 'published',
+      school.id,
+    ],
     queryFn: ({ signal }) => listSavedDocumentTemplates(signal, true),
     enabled: !templateMode || canCopyTemplate,
   });
@@ -469,9 +493,7 @@ export function DocumentEditorForm({
     })),
   ];
   const readOnly = Boolean(document && !['draft', 'reserved'].includes(document.status));
-  const schoolTemplate = templateMode && !systemTemplateEditor;
-  const canManageAttachments =
-    !systemTemplateEditor && adminEditorLayout && (!document || document.status === 'draft');
+  const canManageAttachments = adminEditorLayout && (!document || document.status === 'draft');
   const signers = useQuery({
     queryKey: ['document-signers', school.id],
     queryFn: ({ signal }) => listDocumentSigners(signal),
@@ -524,14 +546,16 @@ export function DocumentEditorForm({
     ...defaults.content,
     ...(!sourceContent && { pageMargin: 'normal' }),
     ...savedTemplate?.content,
-    templateSourceKey: sourceContent?.templateSourceKey ?? initialTemplateSourceKey ?? appliedTemplate?.slug,
-    attachmentFiles: document?.content?.attachmentFiles ?? (
-      schoolTemplate && templateEditorSlug ? savedTemplate?.content.attachmentFiles : undefined
-    ),
+    templateSourceKey:
+      sourceContent?.templateSourceKey ?? initialTemplateSourceKey ?? appliedTemplate?.slug,
+    attachmentFiles:
+      document?.content?.attachmentFiles ??
+      (templateMode && templateEditorSlug ? savedTemplate?.content.attachmentFiles : undefined),
     recipient,
     authorPosition: sourceContent?.authorPosition ?? '',
     signers: (
-      (savedTemplate?.content.signers ?? defaults.content.signers) ??
+      savedTemplate?.content.signers ??
+      defaults.content.signers ??
       (defaults.content.authorName.trim()
         ? [
             {
@@ -645,7 +669,9 @@ export function DocumentEditorForm({
       removeDirectiveBlocks(bodyEditor);
     }
   }, [bodyEditor, hasOrphanedDirectiveBlocks, readOnly]);
-  const [headingDialog, setHeadingDialog] = useState<ReturnType<typeof getClickableHeadingField> | null>(null);
+  const [headingDialog, setHeadingDialog] = useState<ReturnType<
+    typeof getClickableHeadingField
+  > | null>(null);
   const [activeManagedField, setActiveManagedField] =
     useState<ReturnType<typeof getManagedHeadingFieldAt>>();
   const [focusedDetailField, setFocusedDetailField] = useState<string>();
@@ -654,7 +680,10 @@ export function DocumentEditorForm({
     fields: FieldPathValues<Values, typeof documentDetailsFields>;
     paper: Pick<Values['content'], 'bodyHtml' | 'pageHeader' | 'pageFooter'>;
   } | null>(null);
-  const activeTemplateKey = useWatch({ control: methods.control, name: 'content.templateSourceKey' });
+  const activeTemplateKey = useWatch({
+    control: methods.control,
+    name: 'content.templateSourceKey',
+  });
   const [pendingTemplate, setPendingTemplate] = useState<string | null>(null);
   const [templateSearch, setTemplateSearch] = useState('');
   const [applyingTemplate, setApplyingTemplate] = useState(false);
@@ -672,7 +701,10 @@ export function DocumentEditorForm({
   }
   const [removeTemplateOpen, setRemoveTemplateOpen] = useState(false);
   const pendingAttachments = useWatch({ control: methods.control, name: 'attachmentFiles' });
-  const templateAttachments = useWatch({ control: methods.control, name: 'content.attachmentFiles' });
+  const templateAttachments = useWatch({
+    control: methods.control,
+    name: 'content.attachmentFiles',
+  });
   const additionalDetails = useWatch({ control: methods.control, name: additionalDetailsFields });
   const [additionalDetailsSnapshot, setAdditionalDetailsSnapshot] = useState<FieldPathValues<
     Values,
@@ -708,7 +740,12 @@ export function DocumentEditorForm({
   }
 
   async function changeTemplate() {
-    if (!pendingTemplate || applyingTemplate || (!templateMode && pendingTemplate === activeTemplateKey)) return;
+    if (
+      !pendingTemplate ||
+      applyingTemplate ||
+      (!templateMode && pendingTemplate === activeTemplateKey)
+    )
+      return;
     const system = pendingTemplate.startsWith('system:');
     const selected = system
       ? availableSystemTemplates.find((item) => `system:${item.slug}` === pendingTemplate)
@@ -729,13 +766,15 @@ export function DocumentEditorForm({
             : [DOCUMENT_TEMPLATES_QUERY_KEY, school.id, selected.slug, ...schoolTemplateScope],
           queryFn: ({ signal }) => getSavedDocumentTemplate(selected.slug, signal, system),
         });
-        stored =
-          canCopyTemplate && (!system || systemTemplateEditor)
-            ? (source.draft ?? source.published)
-            : source.published;
-        if (!system && stored?.content.attachmentFiles?.length) {
+        const draft = canCopyTemplate && (!system || systemTemplateEditor) ? source.draft : null;
+        stored = draft ?? source.published;
+        if (stored?.content.attachmentFiles?.length) {
           importedFiles = await copyTemplateAttachments(
-            selected.slug, stored.content.attachmentFiles, canCopyTemplate && source.draft ? 'draft' : 'published'
+            selected.slug,
+            stored.content.attachmentFiles,
+            draft ? 'draft' : 'published',
+            undefined,
+            system
           );
         }
       } catch (error) {
@@ -771,7 +810,10 @@ export function DocumentEditorForm({
         templateUrlSlug: methods.getValues('templateUrlSlug'),
         issueNumber: methods.getValues('issueNumber'),
         issueDepartmentId: methods.getValues('issueDepartmentId'),
-        title: canCopyTemplate && stored ? documentCopyTitle(stored.title) : (stored?.title ?? template.name),
+        title:
+          canCopyTemplate && stored
+            ? documentCopyTitle(stored.title)
+            : (stored?.title ?? template.name),
         purpose: stored?.purpose ?? (adminEditorLayout ? methods.getValues('purpose') : ''),
         attachmentFiles: [...methods.getValues('attachmentFiles'), ...importedFiles],
         content: {
@@ -836,10 +878,14 @@ export function DocumentEditorForm({
     const paperFields = getDocumentHeadingValues(bodyEditor, pageHeader, pageFooter);
     const managed = getManagedHeadingFields(bodyEditor);
     if (managed.some(({ kind }) => isCustomDocumentField(kind))) {
-      methods.setValue('content.documentFieldValues', Object.fromEntries(
-        managed.filter(({ kind }) => isCustomDocumentField(kind))
-          .map((field) => [field.key, readCustomFieldValue(field)])
-      ));
+      methods.setValue(
+        'content.documentFieldValues',
+        Object.fromEntries(
+          managed
+            .filter(({ kind }) => isCustomDocumentField(kind))
+            .map((field) => [field.key, readCustomFieldValue(field)])
+        )
+      );
     }
     if (paperFields.references && (templateMode || !methods.getValues('content.references'))) {
       methods.setValue('content.references', paperFields.references);
@@ -847,46 +893,78 @@ export function DocumentEditorForm({
     if (paperFields.phone && (templateMode || !methods.getValues('content.departmentPhone'))) {
       methods.setValue('content.departmentPhone', paperFields.phone);
     }
-    if (!templateMode || (!managed.length && paperFields.department === undefined && paperFields.date === undefined)) return;
+    if (
+      !templateMode ||
+      (!managed.length && paperFields.department === undefined && paperFields.date === undefined)
+    )
+      return;
 
-    if (paperFields.department !== undefined) methods.setValue('content.department', paperFields.department);
-    if (paperFields.number !== undefined) methods.setValue('content.documentNumber', paperFields.number);
+    if (paperFields.department !== undefined)
+      methods.setValue('content.department', paperFields.department);
+    if (paperFields.number !== undefined)
+      methods.setValue('content.documentNumber', paperFields.number);
     if (paperFields.subject !== undefined) methods.setValue('content.subject', paperFields.subject);
-    if (paperFields.recipient !== undefined) methods.setValue('content.recipient', paperFields.recipient);
+    if (paperFields.recipient !== undefined)
+      methods.setValue('content.recipient', paperFields.recipient);
     if (paperFields.date !== undefined) {
-      methods.setValue('content.documentDate', parseDocumentThaiDate(paperFields.date)?.format('YYYY-MM-DD') ?? '');
+      methods.setValue(
+        'content.documentDate',
+        parseDocumentThaiDate(paperFields.date)?.format('YYYY-MM-DD') ?? ''
+      );
     }
-    const urgency = (Object.keys(INCOMING_URGENCY) as (keyof typeof INCOMING_URGENCY)[])
-      .find((key) => INCOMING_URGENCY[key] === paperFields.urgency);
-    const confidentiality = (Object.keys(INCOMING_CONFIDENTIALITY) as (keyof typeof INCOMING_CONFIDENTIALITY)[])
-      .find((key) => INCOMING_CONFIDENTIALITY[key] === paperFields.confidentiality);
+    const urgency = (Object.keys(INCOMING_URGENCY) as (keyof typeof INCOMING_URGENCY)[]).find(
+      (key) => INCOMING_URGENCY[key] === paperFields.urgency
+    );
+    const confidentiality = (
+      Object.keys(INCOMING_CONFIDENTIALITY) as (keyof typeof INCOMING_CONFIDENTIALITY)[]
+    ).find((key) => INCOMING_CONFIDENTIALITY[key] === paperFields.confidentiality);
     methods.setValue('content.urgencyLevel', urgency ?? 'normal');
     methods.setValue('content.confidentialityLevel', confidentiality ?? 'normal');
   }
 
   function applyDetailsToPaper(content: Values['content']) {
     if (!bodyEditor || bodyEditor.isDestroyed || !bodyEditor.isEditable) return content;
-    const paperFields = getDocumentHeadingValues(bodyEditor, content.pageHeader, content.pageFooter);
-    if (paperFields.department === undefined && paperFields.date === undefined &&
-      !getManagedHeadingFields(bodyEditor).length) return content;
-    const { header, footer } = applyDocumentHeadingFields(bodyEditor, {
-      department: content.department,
-      phone: content.departmentPhone,
-      references: content.references?.replace(/\s*\r?\n\s*/g, ' '),
-      number: content.documentNumber,
-      date: content.documentDate ? formatElectronicSignatureDate(content.documentDate) : '',
-      subject: content.subject,
-      recipient: content.recipient,
-      urgency: content.urgencyLevel && content.urgencyLevel !== 'normal'
-        ? INCOMING_URGENCY[content.urgencyLevel] : '',
-      confidentiality: content.confidentialityLevel && content.confidentialityLevel !== 'normal'
-        ? INCOMING_CONFIDENTIALITY[content.confidentialityLevel] : '',
-    }, content.pageHeader, content.pageFooter, content.documentFieldValues);
+    const paperFields = getDocumentHeadingValues(
+      bodyEditor,
+      content.pageHeader,
+      content.pageFooter
+    );
+    if (
+      paperFields.department === undefined &&
+      paperFields.date === undefined &&
+      !getManagedHeadingFields(bodyEditor).length
+    )
+      return content;
+    const { header, footer } = applyDocumentHeadingFields(
+      bodyEditor,
+      {
+        department: content.department,
+        phone: content.departmentPhone,
+        references: content.references?.replace(/\s*\r?\n\s*/g, ' '),
+        number: content.documentNumber,
+        date: content.documentDate ? formatElectronicSignatureDate(content.documentDate) : '',
+        subject: content.subject,
+        recipient: content.recipient,
+        urgency:
+          content.urgencyLevel && content.urgencyLevel !== 'normal'
+            ? INCOMING_URGENCY[content.urgencyLevel]
+            : '',
+        confidentiality:
+          content.confidentialityLevel && content.confidentialityLevel !== 'normal'
+            ? INCOMING_CONFIDENTIALITY[content.confidentialityLevel]
+            : '',
+      },
+      content.pageHeader,
+      content.pageFooter,
+      content.documentFieldValues
+    );
 
     const bodyHtml = bodyEditor.getHTML();
     methods.setValue('content.bodyHtml', bodyHtml, { shouldDirty: true });
-    if (header !== content.pageHeader) methods.setValue('content.pageHeader', header, { shouldDirty: true });
-    if (footer !== content.pageFooter) methods.setValue('content.pageFooter', footer, { shouldDirty: true });
+    if (header !== content.pageHeader)
+      methods.setValue('content.pageHeader', header, { shouldDirty: true });
+    if (footer !== content.pageFooter)
+      methods.setValue('content.pageFooter', footer, { shouldDirty: true });
     return { ...content, bodyHtml, pageHeader: header, pageFooter: footer };
   }
 
@@ -899,7 +977,11 @@ export function DocumentEditorForm({
         }
       });
       const { paper } = detailsSnapshot;
-      if (bodyEditor && !bodyEditor.isDestroyed && methods.getValues('content.bodyHtml') !== paper.bodyHtml) {
+      if (
+        bodyEditor &&
+        !bodyEditor.isDestroyed &&
+        methods.getValues('content.bodyHtml') !== paper.bodyHtml
+      ) {
         bodyEditor.commands.setContent(paper.bodyHtml ?? '', { emitUpdate: false });
         methods.setValue('content.bodyHtml', paper.bodyHtml, { shouldDirty: true });
       }
@@ -1153,7 +1235,7 @@ export function DocumentEditorForm({
         files
       ),
     onSuccess: async ({ template }, { mode, slug: targetSlug }) => {
-      if (schoolTemplate) {
+      if (templateMode) {
         methods.setValue('content.attachmentFiles', template.content.attachmentFiles);
         methods.resetField('attachmentFiles', { defaultValue: [] });
         setRemovedAttachmentIds([]);
@@ -1171,11 +1253,15 @@ export function DocumentEditorForm({
   const saving = mutation.isPending || templateMutation.isPending;
 
   function saveTemplate(values: Values, mode: 'draft' | 'publish') {
-    const parsed = (schoolTemplate ? SchoolDocumentTemplateSchema : DocumentTemplateSchema).safeParse({
+    const parsed = (
+      systemTemplateEditor ? SystemDocumentTemplateSchema : SchoolDocumentTemplateSchema
+    ).safeParse({
       ...values,
       content: {
         ...values.content,
-        attachmentFiles: values.content.attachmentFiles?.filter(({ id }) => !removedAttachmentIds.includes(id)),
+        attachmentFiles: values.content.attachmentFiles?.filter(
+          ({ id }) => !removedAttachmentIds.includes(id)
+        ),
       },
     });
     if (!parsed.success) {
@@ -1188,7 +1274,7 @@ export function DocumentEditorForm({
       value: parsed.data,
       slug: targetSlug,
       mode,
-      files: schoolTemplate ? values.attachmentFiles : [],
+      files: values.attachmentFiles,
     });
   }
 
@@ -1210,7 +1296,12 @@ export function DocumentEditorForm({
   ) : (
     <>
       {!readOnly && (
-        <Button type="submit" variant={canSendDocument ? 'outlined' : 'contained'} color="primary" loading={saving}>
+        <Button
+          type="submit"
+          variant={canSendDocument ? 'outlined' : 'contained'}
+          color="primary"
+          loading={saving}
+        >
           {document?.status === 'reserved' ? 'บันทึกเนื้อหาโดยใช้เลขที่จอง' : 'บันทึกฉบับร่าง'}
         </Button>
       )}
@@ -1314,12 +1405,12 @@ export function DocumentEditorForm({
     />
   );
 
-  const savedAttachments = ((schoolTemplate ? templateAttachments : document?.content?.attachmentFiles) ?? []).filter(
-    ({ id }) => !removedAttachmentIds.includes(id)
-  );
+  const savedAttachments = (
+    (templateMode ? templateAttachments : document?.content?.attachmentFiles) ?? []
+  ).filter(({ id }) => !removedAttachmentIds.includes(id));
   const attachmentUrl = (fileId: string) =>
-    schoolTemplate && templateEditorSlug
-      ? templateAttachmentUrl(templateEditorSlug, fileId)
+    templateMode && templateEditorSlug
+      ? templateAttachmentUrl(templateEditorSlug, fileId, 'draft', systemTemplateEditor)
       : `/api/documents/${encodeURIComponent(document?.id ?? '')}?attachment=${encodeURIComponent(fileId)}`;
 
   function removePendingAttachment(file: File | string) {
@@ -1352,27 +1443,96 @@ export function DocumentEditorForm({
       </Stack>
     </Card>
   ) : undefined;
-  const documentCards = (
-    <>
-      <Card
-        component="fieldset"
-        aria-labelledby="document-additional-details-title"
-        disabled={readOnly || saving}
-        variant="outlined"
-        sx={{ m: 0, p: 0, minWidth: 0 }}
-      >
-        {adminEditorLayout ? (
+  const documentDetailsCard = (
+    <Card
+      component="fieldset"
+      aria-labelledby="document-additional-details-title"
+      disabled={readOnly || saving}
+      variant="outlined"
+      sx={{ m: 0, p: 0, minWidth: 0 }}
+    >
+      {adminEditorLayout ? (
+        <Box
+          sx={{
+            p: 2,
+            display: 'grid',
+            gap: 2.5,
+            gridTemplateColumns: 'minmax(0, 1fr)',
+          }}
+        >
           <Box
             sx={{
-              p: 2,
-              display: 'grid',
-              gap: 2.5,
-              gridTemplateColumns: 'minmax(0, 1fr)',
+              gridColumn: '1 / -1',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 1,
+            }}
+          >
+            <Typography id="document-additional-details-title" variant="subtitle1">
+              รายละเอียดอื่น ๆ
+            </Typography>
+            {!readOnly && (
+              <Button
+                type="button"
+                size="small"
+                startIcon={
+                  additionalDetailsSummary.length ? (
+                    <RiPencilLine size={16} />
+                  ) : (
+                    <RiAddLine size={16} />
+                  )
+                }
+                aria-haspopup="dialog"
+                disabled={saving}
+                onClick={openAdditionalDetails}
+              >
+                {additionalDetailsSummary.length ? 'แก้ไข' : 'เพิ่ม'}
+              </Button>
+            )}
+          </Box>
+          {!systemTemplateEditor && (
+            <Box sx={documentPersonCardSx}>
+              <DocumentPerson
+                name={authorName || '—'}
+                description="ผู้จัดทำหนังสือ"
+                avatarUrl={authorAvatarUrl}
+              />
+            </Box>
+          )}
+          {additionalDetailsSummary.length > 0 && (
+            <Box component="dl" sx={{ gridColumn: '1 / -1', m: 0, display: 'grid', gap: 1 }}>
+              {additionalDetailsSummary.map(({ label, value }) => (
+                <Box key={label}>
+                  <Typography component="dt" variant="caption" color="text.secondary">
+                    {label}
+                  </Typography>
+                  <Typography
+                    component="dd"
+                    variant="body2"
+                    sx={{ m: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+                  >
+                    {value}
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
+          )}
+
+          <Box
+            component="section"
+            aria-labelledby="document-attachments-label"
+            sx={{
+              gridColumn: '1 / -1',
+              minWidth: 0,
+              pt: 1.5,
+              borderTop: 1,
+              borderColor: 'divider',
             }}
           >
             <Box
               sx={{
-                gridColumn: '1 / -1',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
@@ -1380,163 +1540,51 @@ export function DocumentEditorForm({
                 gap: 1,
               }}
             >
-              <Typography id="document-additional-details-title" variant="subtitle1">
-                รายละเอียดอื่น ๆ
+              <Typography id="document-attachments-label" component="h3" variant="subtitle2">
+                {t('documentAttachments.heading')}
               </Typography>
-              {!readOnly && (
+              {canManageAttachments && (
                 <Button
                   type="button"
+                  variant="text"
                   size="small"
-                  startIcon={
-                    additionalDetailsSummary.length ? (
-                      <RiPencilLine size={16} />
-                    ) : (
-                      <RiAddLine size={16} />
-                    )
-                  }
+                  startIcon={<RiAddLine size={16} />}
+                  aria-label={t('documentAttachments.add')}
                   aria-haspopup="dialog"
-                  disabled={saving}
-                  onClick={openAdditionalDetails}
+                  disabled={readOnly || saving}
+                  onClick={() => setAttachmentsOpen(true)}
                 >
-                  {additionalDetailsSummary.length ? 'แก้ไข' : 'เพิ่ม'}
+                  เพิ่ม
                 </Button>
               )}
             </Box>
-            {additionalDetailsSummary.length > 0 && (
-              <Box component="dl" sx={{ gridColumn: '1 / -1', m: 0, display: 'grid', gap: 1 }}>
-                {additionalDetailsSummary.map(({ label, value }) => (
-                  <Box key={label}>
-                    <Typography component="dt" variant="caption" color="text.secondary">
-                      {label}
-                    </Typography>
-                    <Typography
-                      component="dd"
-                      variant="body2"
-                      sx={{ m: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-                    >
-                      {value}
-                    </Typography>
-                  </Box>
-                ))}
-              </Box>
-            )}
-
-            <Box
-              component="section"
-              aria-labelledby="document-attachments-label"
-              sx={{
-                gridColumn: '1 / -1',
-                minWidth: 0,
-                pt: 1.5,
-                borderTop: 1,
-                borderColor: 'divider',
-              }}
-            >
+            {savedAttachments.length + pendingAttachments.length ? (
               <Box
-                sx={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 1,
-                }}
+                component="ul"
+                sx={{ m: 0, mt: 1, p: 0, display: 'grid', gap: 0.75, listStyle: 'none' }}
               >
-                <Typography id="document-attachments-label" component="h3" variant="subtitle2">
-                  {t('documentAttachments.heading')}
-                </Typography>
-                {canManageAttachments && (
-                  <Button
-                    type="button"
-                    variant="text"
-                    size="small"
-                    startIcon={<RiAddLine size={16} />}
-                    aria-label={t('documentAttachments.add')}
-                    aria-haspopup="dialog"
-                    disabled={readOnly || saving}
-                    onClick={() => setAttachmentsOpen(true)}
+                {savedAttachments.map((file) => (
+                  <Box
+                    key={file.id}
+                    component="li"
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      pr: canManageAttachments ? 0.5 : 0,
+                      borderRadius: 1,
+                      bgcolor: 'background.neutral',
+                    }}
                   >
-                    เพิ่ม
-                  </Button>
-                )}
-              </Box>
-              {savedAttachments.length + pendingAttachments.length ? (
-                <Box
-                  component="ul"
-                  sx={{ m: 0, mt: 1, p: 0, display: 'grid', gap: 0.75, listStyle: 'none' }}
-                >
-                  {savedAttachments.map((file) => (
-                    <Box
-                      key={file.id}
-                      component="li"
+                    <ListItemButton
+                      component="a"
+                      href={attachmentUrl(file.id)}
                       sx={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        pr: canManageAttachments ? 0.5 : 0,
-                        borderRadius: 1,
-                        bgcolor: 'background.neutral',
-                      }}
-                    >
-                      <ListItemButton
-                        component="a"
-                        href={attachmentUrl(file.id)}
-                        sx={{
-                          gap: 1,
-                          pr: canManageAttachments ? 0 : undefined,
-                          borderRadius: 1,
-                          minWidth: 0,
-                          '&:hover': { bgcolor: 'transparent' },
-                          '&:hover .attachment-download-icon': { bgcolor: 'action.hover' },
-                        }}
-                      >
-                        <Box
-                          component="img"
-                          src={getFileIcon(file.name)}
-                          alt=""
-                          sx={{ width: 22, height: 22, flexShrink: 0 }}
-                        />
-                        <Typography variant="body2" sx={{ flex: 1, overflowWrap: 'anywhere' }}>
-                          {file.name}
-                        </Typography>
-                        <Box
-                          className="attachment-download-icon"
-                          sx={{
-                            display: 'grid',
-                            placeItems: 'center',
-                            width: 28,
-                            height: 28,
-                            borderRadius: '50%',
-                            flexShrink: 0,
-                          }}
-                        >
-                          <RiDownloadLine size={18} aria-hidden />
-                        </Box>
-                      </ListItemButton>
-                      {canManageAttachments && (
-                        <IconButton
-                          type="button"
-                          size="small"
-                          aria-label={t('documentAttachments.remove', { name: file.name })}
-                          disabled={saving}
-                          onClick={() => setRemovedAttachmentIds((ids) => [...ids, file.id])}
-                        >
-                          <RiCloseLine size={18} />
-                        </IconButton>
-                      )}
-                    </Box>
-                  ))}
-                  {pendingAttachments.map((file, index) => (
-                    <Box
-                      key={`${file.name}-${index}`}
-                      component="li"
-                      sx={{
-                        display: 'flex',
-                        alignItems: 'center',
                         gap: 1,
-                        pl: 1,
-                        pr: 0.5,
-                        py: 0.5,
+                        pr: canManageAttachments ? 0 : undefined,
                         borderRadius: 1,
-                        bgcolor: 'background.neutral',
+                        minWidth: 0,
+                        '&:hover': { bgcolor: 'transparent' },
+                        '&:hover .attachment-download-icon': { bgcolor: 'action.hover' },
                       }}
                     >
                       <Box
@@ -1545,97 +1593,152 @@ export function DocumentEditorForm({
                         alt=""
                         sx={{ width: 22, height: 22, flexShrink: 0 }}
                       />
-                      <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                        <Typography variant="body2">{file.name}</Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          {fData(file.size)} · {t('documentAttachments.pending')}
-                        </Typography>
+                      <Typography variant="body2" sx={{ flex: 1, overflowWrap: 'anywhere' }}>
+                        {file.name}
+                      </Typography>
+                      <Box
+                        className="attachment-download-icon"
+                        sx={{
+                          display: 'grid',
+                          placeItems: 'center',
+                          width: 28,
+                          height: 28,
+                          borderRadius: '50%',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <RiDownloadLine size={18} aria-hidden />
                       </Box>
+                    </ListItemButton>
+                    {canManageAttachments && (
                       <IconButton
                         type="button"
                         size="small"
                         aria-label={t('documentAttachments.remove', { name: file.name })}
-                        disabled={readOnly || saving}
-                        onClick={() => removePendingAttachment(file)}
+                        disabled={saving}
+                        onClick={() => setRemovedAttachmentIds((ids) => [...ids, file.id])}
                       >
                         <RiCloseLine size={18} />
                       </IconButton>
+                    )}
+                  </Box>
+                ))}
+                {pendingAttachments.map((file, index) => (
+                  <Box
+                    key={`${file.name}-${index}`}
+                    component="li"
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 1,
+                      pl: 1,
+                      pr: 0.5,
+                      py: 0.5,
+                      borderRadius: 1,
+                      bgcolor: 'background.neutral',
+                    }}
+                  >
+                    <Box
+                      component="img"
+                      src={getFileIcon(file.name)}
+                      alt=""
+                      sx={{ width: 22, height: 22, flexShrink: 0 }}
+                    />
+                    <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                      <Typography variant="body2">{file.name}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {fData(file.size)} · {t('documentAttachments.pending')}
+                      </Typography>
                     </Box>
-                  ))}
-                </Box>
-              ) : (
-                <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-                  {t('documentAttachments.empty')}
-                </Typography>
-              )}
-            </Box>
+                    <IconButton
+                      type="button"
+                      size="small"
+                      aria-label={t('documentAttachments.remove', { name: file.name })}
+                      disabled={readOnly || saving}
+                      onClick={() => removePendingAttachment(file)}
+                    >
+                      <RiCloseLine size={18} />
+                    </IconButton>
+                  </Box>
+                ))}
+              </Box>
+            ) : (
+              <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
+                {t('documentAttachments.empty')}
+              </Typography>
+            )}
           </Box>
-        ) : (
-          <>
-            <Box
-              sx={{
-                px: { xs: 2, sm: 3 },
-                py: 1.75,
-                display: 'flex',
-                gap: 1.25,
-                alignItems: 'center',
-                borderBottom: 1,
-                borderColor: 'divider',
-                bgcolor: 'background.neutral',
-              }}
-            >
-              <RemixIcon icon="solar:clipboard-text-linear" width={20} />
-              <Typography id="document-additional-details-title" component="h2" variant="h6">
-                รายละเอียดเพิ่มเติม
-              </Typography>
-            </Box>
-            <Box
-              sx={{
-                p: { xs: 2, sm: 3 },
-                display: 'grid',
-                gap: 2,
-                gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' },
-              }}
-            >
-              <Typography component="h2" variant="h6" sx={{ gridColumn: '1 / -1' }}>
-                รายละเอียดอื่น ๆ
-              </Typography>
-              <Field.Text
-                name="purpose"
-                label="รายละเอียดเอกสาร"
-                multiline
-                minRows={2}
-                sx={{ gridColumn: '1 / -1' }}
-              />
-              <Field.Text name="content.references" label="หนังสืออ้างถึง" multiline minRows={2} />
-              <Field.Text
-                name="content.attachments"
-                label="รายการเอกสารแนบ"
-                multiline
-                minRows={2}
-              />
-              {savedAttachments.map((file) => (
-                <Button
-                  key={file.id}
-                  href={attachmentUrl(file.id)}
-                  sx={{ gridColumn: '1 / -1', justifySelf: 'start' }}
-                >
-                  {file.name}
-                </Button>
-              ))}
-              {dueDateField}
-              {acknowledgementField}
-              <Field.Text
-                name="content.remark"
-                label="หมายเหตุ"
-                multiline
-                minRows={2}
-                sx={{ gridColumn: '1 / -1' }}
-              />
-            </Box>
-          </>
-        )}
-      </Card>
+        </Box>
+      ) : (
+        <>
+          <Box
+            sx={{
+              px: { xs: 2, sm: 3 },
+              py: 1.75,
+              display: 'flex',
+              gap: 1.25,
+              alignItems: 'center',
+              borderBottom: 1,
+              borderColor: 'divider',
+              bgcolor: 'background.neutral',
+            }}
+          >
+            <RemixIcon icon="solar:clipboard-text-linear" width={20} />
+            <Typography id="document-additional-details-title" component="h2" variant="h6">
+              รายละเอียดเพิ่มเติม
+            </Typography>
+          </Box>
+          <Box
+            sx={{
+              p: { xs: 2, sm: 3 },
+              display: 'grid',
+              gap: 2,
+              gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' },
+            }}
+          >
+            <Typography component="h2" variant="h6" sx={{ gridColumn: '1 / -1' }}>
+              รายละเอียดอื่น ๆ
+            </Typography>
+            <Field.Text
+              name="purpose"
+              label="รายละเอียดเอกสาร"
+              multiline
+              minRows={2}
+              sx={{ gridColumn: '1 / -1' }}
+            />
+            <Field.Text name="content.references" label="หนังสืออ้างถึง" multiline minRows={2} />
+            <Field.Text name="content.attachments" label="รายการเอกสารแนบ" multiline minRows={2} />
+            {savedAttachments.map((file) => (
+              <Button
+                key={file.id}
+                href={attachmentUrl(file.id)}
+                sx={{ gridColumn: '1 / -1', justifySelf: 'start' }}
+              >
+                {file.name}
+              </Button>
+            ))}
+            {dueDateField}
+            {acknowledgementField}
+            <Field.Text
+              name="content.remark"
+              label="หมายเหตุ"
+              multiline
+              minRows={2}
+              sx={{ gridColumn: '1 / -1' }}
+            />
+          </Box>
+        </>
+      )}
+    </Card>
+  );
+  const documentCards = systemTemplateEditor ? (
+    <>
+      {documentDetailsCard}
+      {templateSidebar}
+    </>
+  ) : (
+    <>
+      {documentDetailsCard}
       <Card
         component="fieldset"
         disabled={saving}
@@ -1652,16 +1755,20 @@ export function DocumentEditorForm({
           },
         }}
       >
-        <Typography variant="subtitle1" sx={{ gridColumn: '1 / -1' }}>
-          การลงนาม
-        </Typography>
-        <Box sx={documentPersonCardSx}>
-          <DocumentPerson
-            name={authorName || '—'}
-            description="ผู้จัดทำหนังสือ"
-            avatarUrl={authorAvatarUrl}
-          />
-        </Box>
+        {!adminEditorLayout && (
+          <>
+            <Typography variant="subtitle1" sx={{ gridColumn: '1 / -1' }}>
+              การลงนาม
+            </Typography>
+            <Box sx={documentPersonCardSx}>
+              <DocumentPerson
+                name={authorName || '—'}
+                description="ผู้จัดทำหนังสือ"
+                avatarUrl={authorAvatarUrl}
+              />
+            </Box>
+          </>
+        )}
         <Box
           sx={{
             gridColumn: '1 / -1',
@@ -1671,8 +1778,8 @@ export function DocumentEditorForm({
             gap: 1,
           }}
         >
-          <Typography component="h3" variant="subtitle2">
-            ผู้ลงนาม
+          <Typography component={adminEditorLayout ? 'h2' : 'h3'} variant={adminEditorLayout ? 'h6' : 'subtitle2'}>
+            {adminEditorLayout ? 'การลงนาม' : 'ผู้ลงนาม'}
           </Typography>
           {!readOnly && (
             <Button
@@ -1716,8 +1823,9 @@ export function DocumentEditorForm({
                   .join(' · ')}
                 avatarUrl={avatarUrl}
               />
-              {document?.status === 'submitted' && current.personId && (
-                signingTask ? (
+              {document?.status === 'submitted' &&
+                current.personId &&
+                (signingTask ? (
                   <Chip
                     size="small"
                     variant="soft"
@@ -1731,18 +1839,21 @@ export function DocumentEditorForm({
                     sx={{ flexShrink: 0 }}
                     disabled={assignSigner.isPending}
                     loading={
-                      assignSigner.isPending && assignSigner.variables?.assigneeId === current.personId
+                      assignSigner.isPending &&
+                      assignSigner.variables?.assigneeId === current.personId
                     }
                     onClick={() => {
                       if (current.personId) {
-                        assignSigner.mutate({ documentId: document.id, assigneeId: current.personId });
+                        assignSigner.mutate({
+                          documentId: document.id,
+                          assigneeId: current.personId,
+                        });
                       }
                     }}
                   >
                     มอบหมายลงนาม
                   </Button>
-                )
-              )}
+                ))}
               {!readOnly && (
                 <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
                   <IconButton
@@ -1860,9 +1971,12 @@ export function DocumentEditorForm({
                                 DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER,
                                 '([ชื่อ–นามสกุลผู้ลงนาม])',
                                 '[ตำแหน่ง]',
-                              ].map((label, line) =>
-                                `<p style="text-align:center">${formatDocumentSignatureLine(label, block.typography[line] ?? block.typography[0])}</p>`
-                              ).join('')
+                              ]
+                                .map(
+                                  (label, line) =>
+                                    `<p style="text-align:center">${formatDocumentSignatureLine(label, block.typography[line] ?? block.typography[0])}</p>`
+                                )
+                                .join('')
                             );
                           }
                         }
@@ -1925,61 +2039,31 @@ export function DocumentEditorForm({
                 attrs = { ...attrs, ...node.attrs };
               }
             });
-            const image = readDocumentImageSource(signatureImage);
-            const detailLines = details?.split(/\r?\n/) ?? [];
-            const signatureTextMarks = [
-              { type: 'documentTextFormat', attrs: { fontSize: 12 / CSS_PX_TO_POINTS } },
-            ];
-            const inserted = bodyEditor.commands.insertContentAt(position, {
-              type: 'paragraph',
-              attrs,
-              content: [
-                ...(addressee
-                  ? [{ type: 'text', text: `เรียน ${addressee}` }, { type: 'hardBreak' }]
-                  : []),
-                { type: 'text', text: name },
-                ...detailLines.flatMap((line) => [
-                  { type: 'hardBreak' },
-                  ...(line ? [{ type: 'text', text: line }] : []),
-                ]),
-                { type: 'hardBreak' },
-                { type: 'text', text: `ผู้รับผิดชอบ ${assignee}` },
-                ...(image
-                  ? [
-                      {
-                        type: 'hardBreak',
-                      },
-                      {
-                        type: 'directiveSignatureImage',
-                        attrs: {
-                          src: image,
-                          alt: DIRECTIVE_SIGNATURE_IMAGE_ALT,
-                          width: 150,
-                          height: 39,
-                        },
-                      },
-                    ]
-                  : []),
-                ...(signedByName
-                  ? [
-                      { type: 'hardBreak' },
-                      { type: 'text', text: `ลงชื่อ ${signedByName}`, marks: signatureTextMarks },
-                    ]
-                  : []),
-                ...(signatureDate
-                  ? [
-                      { type: 'hardBreak' },
-                      {
-                        type: 'text',
-                        text: formatElectronicSignatureDate(signatureDate),
-                        marks: signatureTextMarks,
-                      },
-                    ]
-                  : []),
-              ],
+            const block = documentDirectiveBlockHtml({
+              id: blockId,
+              name,
+              assignee,
+              details,
+              addressee,
+              signedByName,
+              signatureImage,
+              signatureDate,
+              lineFormats: {
+                'signed-name': { fontSize: DEFAULT_DOCUMENT_FONT_SIZE },
+                'signature-date': { fontSize: DEFAULT_DOCUMENT_FONT_SIZE },
+              },
             });
+            const paragraph = block
+              ? createNodeFromContent(block, bodyEditor.schema).firstChild
+              : null;
+            const inserted =
+              paragraph?.attrs.directiveBlock === blockId &&
+              bodyEditor.commands.insertContentAt(
+                position,
+                paragraph.type.create(attrs, paragraph.content)
+              );
             if (!inserted) toast.error('แทรกบล็อกเกษียนในหนังสือไม่สำเร็จ');
-            return inserted;
+            return Boolean(inserted);
           }}
         />
       )}
@@ -2116,7 +2200,12 @@ export function DocumentEditorForm({
               disabled={saving}
               inert={saving}
               onClick={(event) => {
-                if (saving || !bodyEditor || bodyEditor.isDestroyed || !(event.target instanceof Element)) {
+                if (
+                  saving ||
+                  !bodyEditor ||
+                  bodyEditor.isDestroyed ||
+                  !(event.target instanceof Element)
+                ) {
                   return;
                 }
                 const { view } = bodyEditor;
@@ -2125,7 +2214,9 @@ export function DocumentEditorForm({
                 if (!hit) return;
                 const managed = getManagedHeadingFieldAt(bodyEditor, hit.pos);
                 if (managed && (readOnly || getDocumentFieldPresentation(managed) === 'details')) {
-                  setFocusedDetailField(isCustomDocumentField(managed.kind) ? managed.key : managed.kind);
+                  setFocusedDetailField(
+                    isCustomDocumentField(managed.kind) ? managed.key : managed.kind
+                  );
                   openDetails();
                   return;
                 }
@@ -2170,9 +2261,7 @@ export function DocumentEditorForm({
                 slotProps={
                   adminEditorLayout ? { wrapper: { sx: { borderRadius: 'inherit' } } } : undefined
                 }
-                documentSidebar={
-                  systemTemplateEditor ? templateSidebar : adminEditorLayout ? documentCards : undefined
-                }
+                documentSidebar={adminEditorLayout ? documentCards : undefined}
                 documentSignatures={document?.content?.electronicSignatures}
                 documentPage={{
                   landscape: pageOrientation
@@ -2284,13 +2373,16 @@ export function DocumentEditorForm({
                 if (target) {
                   const slotId = existing?.slotId ?? crypto.randomUUID();
                   const originalHtml = savedTemplate?.content.bodyHtml;
-                  const originalTypography = existing &&
-                    !existing.typography.some(({ fontFamily, fontSize }) => fontFamily || fontSize) &&
+                  const originalTypography =
+                    existing &&
+                    !existing.typography.some(
+                      ({ fontFamily, fontSize }) => fontFamily || fontSize
+                    ) &&
                     originalHtml
-                    ? findMemoSignaturePlaceholder(
-                        createNodeFromContent(originalHtml, bodyEditor.schema)
-                      )?.typography
-                    : undefined;
+                      ? findMemoSignaturePlaceholder(
+                          createNodeFromContent(originalHtml, bodyEditor.schema)
+                        )?.typography
+                      : undefined;
                   const block = documentSignatureSlotHtml(
                     value,
                     slotId,
@@ -2298,9 +2390,13 @@ export function DocumentEditorForm({
                     originalTypography ?? target.typography
                   );
                   if (block) {
-                    bodyEditor.commands.insertContentAt({ from: target.from, to: target.to }, block, {
-                      updateSelection: false,
-                    });
+                    bodyEditor.commands.insertContentAt(
+                      { from: target.from, to: target.to },
+                      block,
+                      {
+                        updateSelection: false,
+                      }
+                    );
                   }
                 }
               }
@@ -2348,7 +2444,7 @@ export function DocumentEditorForm({
                 ข้อมูลประกอบ
               </Typography>
               <Field.Text name="content.references" label="หนังสืออ้างถึง" multiline minRows={1} />
-              {document && (
+              {(document || templateMode) && (
                 <Field.Text
                   name="content.attachments"
                   label="รายการเอกสารแนบ"
@@ -2370,8 +2466,14 @@ export function DocumentEditorForm({
                 if (!(await methods.trigger(additionalDetailsFields))) return;
                 const updatedReferences = methods.getValues('content.references');
                 const previousReferences =
-                  additionalDetailsSnapshot?.[additionalDetailsFields.indexOf('content.references')];
-                if (bodyEditor && !bodyEditor.isDestroyed && updatedReferences !== previousReferences) {
+                  additionalDetailsSnapshot?.[
+                    additionalDetailsFields.indexOf('content.references')
+                  ];
+                if (
+                  bodyEditor &&
+                  !bodyEditor.isDestroyed &&
+                  updatedReferences !== previousReferences
+                ) {
                   applyDocumentHeadingFields(bodyEditor, {
                     references: updatedReferences?.replace(/\s*\r?\n\s*/g, ' ') ?? '',
                   });
@@ -2451,8 +2553,11 @@ export function DocumentEditorForm({
           />
         )}
 
-        {activeManagedField && isCustomDocumentField(activeManagedField.kind) &&
-          bodyEditor && !bodyEditor.isDestroyed && !readOnly && (
+        {activeManagedField &&
+          isCustomDocumentField(activeManagedField.kind) &&
+          bodyEditor &&
+          !bodyEditor.isDestroyed &&
+          !readOnly && (
             <DocumentCustomFieldDialog
               key={activeManagedField.key}
               kind={activeManagedField.kind}
@@ -2497,44 +2602,44 @@ export function DocumentEditorForm({
                 methods.setValue('content.documentNumber', number, { shouldDirty: true });
               } else {
                 methods.setValue('issueNumber', issuance !== 'later', { shouldDirty: true });
-                methods.setValue('issueDepartmentId', issuance === 'department' ? unit : '', { shouldDirty: true });
+                methods.setValue('issueDepartmentId', issuance === 'department' ? unit : '', {
+                  shouldDirty: true,
+                });
               }
               closeHeadingDialog();
             }}
           />
         )}
 
-        {headingDialog && headingDialog !== 'number' &&
-          bodyEditor &&
-          !bodyEditor.isDestroyed && (
-            <DocumentHeadingTextDialog
-              key={headingDialog}
-              field={headingDialog}
-              source={activeManagedField?.optionSource}
-              prompt={activeManagedField && getDocumentFieldPrompt(activeManagedField)}
-              value={
-                getDocumentHeadingValues(bodyEditor)[headingDialog] ||
-                methods.getValues(
-                  headingDialog === 'phone' ? 'content.departmentPhone' : `content.${headingDialog}`
-                ) ||
-                ''
-              }
-              schoolId={school.id}
-              schoolName={school.name}
-              canListDepartments={adminEditorLayout && !systemTemplateEditor}
-              readOnly={readOnly}
-              onClose={closeHeadingDialog}
-              onApply={(selectedValue) => {
-                applyDocumentHeadingFields(bodyEditor, { [headingDialog]: selectedValue });
-                methods.setValue(
-                  headingDialog === 'phone' ? 'content.departmentPhone' : `content.${headingDialog}`,
-                  selectedValue,
-                  { shouldDirty: true }
-                );
-                closeHeadingDialog();
-              }}
-            />
-          )}
+        {headingDialog && headingDialog !== 'number' && bodyEditor && !bodyEditor.isDestroyed && (
+          <DocumentHeadingTextDialog
+            key={headingDialog}
+            field={headingDialog}
+            source={activeManagedField?.optionSource}
+            prompt={activeManagedField && getDocumentFieldPrompt(activeManagedField)}
+            value={
+              getDocumentHeadingValues(bodyEditor)[headingDialog] ||
+              methods.getValues(
+                headingDialog === 'phone' ? 'content.departmentPhone' : `content.${headingDialog}`
+              ) ||
+              ''
+            }
+            schoolId={school.id}
+            schoolName={school.name}
+            canListDepartments={adminEditorLayout && !systemTemplateEditor}
+            readOnly={readOnly}
+            onClose={closeHeadingDialog}
+            onApply={(selectedValue) => {
+              applyDocumentHeadingFields(bodyEditor, { [headingDialog]: selectedValue });
+              methods.setValue(
+                headingDialog === 'phone' ? 'content.departmentPhone' : `content.${headingDialog}`,
+                selectedValue,
+                { shouldDirty: true }
+              );
+              closeHeadingDialog();
+            }}
+          />
+        )}
 
         {bodyEditor && !bodyEditor.isDestroyed && !readOnly && (
           <DocumentFieldPicker editor={bodyEditor} scope={school.id || 'system'} />
@@ -2576,9 +2681,11 @@ export function DocumentEditorForm({
           showHeadingFields={
             !templateMode ||
             Boolean(
-              detailsSnapshot && bodyEditor && !bodyEditor.isDestroyed &&
-                (Object.keys(getDocumentHeadingValues(bodyEditor, pageHeader, pageFooter)).length ||
-                  getManagedHeadingFields(bodyEditor).length)
+              detailsSnapshot &&
+              bodyEditor &&
+              !bodyEditor.isDestroyed &&
+              (Object.keys(getDocumentHeadingValues(bodyEditor, pageHeader, pageFooter)).length ||
+                getManagedHeadingFields(bodyEditor).length)
             )
           }
         />
@@ -2778,7 +2885,9 @@ export function DocumentEditorForm({
             </Typography>
           </DialogContent>
           <DialogActions>
-            <Button type="button" onClick={() => setSubmitConfirmOpen(false)}>ยกเลิก</Button>
+            <Button type="button" onClick={() => setSubmitConfirmOpen(false)}>
+              ยกเลิก
+            </Button>
             <Button
               type="button"
               variant="contained"

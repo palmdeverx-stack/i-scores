@@ -4,15 +4,26 @@ import { useRef } from 'react';
 import { BubbleMenu } from '@tiptap/react/menus';
 
 import Divider from '@mui/material/Divider';
+import { useTheme } from '@mui/material/styles';
+
+import {
+  INCOMING_DIRECTIVE_FONT_SIZE,
+  INCOMING_DIRECTIVE_FONT_FAMILY,
+} from 'src/lib/document-directive-block';
 
 import { LinkBlock } from './link-block';
 import { toolbarIcons } from './toolbar-icons';
 import { useToolbarState } from './use-toolbar-state';
 import { DocumentTextColors } from './document-text-colors';
 import { BubbleToolbarSurface } from './bubble-toolbar-surface';
+import { DocumentFontMenu } from './document-font-menu-control';
 import { TextAlignmentControls } from './text-alignment-controls';
 import { DocumentFontSizeSelect } from './document-font-size-select';
-import { BubbleMarkButtons, BubbleClearButton, BubbleTransformButtons } from './bubble-text-buttons';
+import {
+  BubbleMarkButtons,
+  BubbleClearButton,
+  BubbleTransformButtons,
+} from './bubble-text-buttons';
 
 // ----------------------------------------------------------------------
 
@@ -20,6 +31,7 @@ type BubbleToolbarProps = React.ComponentProps<typeof BubbleToolbarSurface> & {
   editor: Editor;
   allowMedia?: boolean;
   documentFormat?: boolean;
+  showFontMenu?: boolean;
 };
 
 export function BubbleToolbar({
@@ -27,8 +39,10 @@ export function BubbleToolbar({
   sx,
   allowMedia = true,
   documentFormat = false,
+  showFontMenu = false,
   ...other
 }: BubbleToolbarProps) {
+  const theme = useTheme();
   const toolbarRef = useRef<HTMLDivElement>(null);
   const toolbarState = useToolbarState(editor);
 
@@ -37,13 +51,39 @@ export function BubbleToolbar({
   return (
     <BubbleMenu
       editor={editor}
+      appendTo={showFontMenu ? () => document.body : undefined}
+      options={
+        showFontMenu
+          ? {
+              strategy: 'fixed',
+              flip: { padding: 12 },
+              shift: { padding: 12 },
+            }
+          : undefined
+      }
       ref={(menu) => {
-        if (menu) menu.style.zIndex = '5';
+        if (menu) menu.style.zIndex = String(showFontMenu ? theme.zIndex.appBar + 1 : 5);
       }}
     >
-      <BubbleToolbarSurface ref={toolbarRef} sx={sx} {...other}>
+      <BubbleToolbarSurface
+        ref={toolbarRef}
+        sx={sx}
+        data-document-inline-toolbar={showFontMenu ? '' : undefined}
+        {...other}
+      >
+        {documentFormat && showFontMenu && (
+          <DocumentFontMenu
+            editor={editor}
+            container={() => toolbarRef.current}
+            defaultFontFamily={INCOMING_DIRECTIVE_FONT_FAMILY}
+          />
+        )}
         {documentFormat && (
-          <DocumentFontSizeSelect editor={editor} container={() => toolbarRef.current} />
+          <DocumentFontSizeSelect
+            editor={editor}
+            container={() => toolbarRef.current}
+            defaultFontSize={showFontMenu ? INCOMING_DIRECTIVE_FONT_SIZE : undefined}
+          />
         )}
         <BubbleMarkButtons
           isActive={(mark) => editor.isActive(mark)}

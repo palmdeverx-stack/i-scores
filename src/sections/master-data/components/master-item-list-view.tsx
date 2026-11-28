@@ -6,8 +6,8 @@ import type { DocumentSourceRule, DocumentApprovalRoute } from 'src/lib/document
 
 import * as z from 'zod';
 import { useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm, Controller } from 'react-hook-form';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
@@ -19,7 +19,6 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Tooltip from '@mui/material/Tooltip';
-import Checkbox from '@mui/material/Checkbox';
 import TableRow from '@mui/material/TableRow';
 import FormGroup from '@mui/material/FormGroup';
 import FormLabel from '@mui/material/FormLabel';
@@ -37,7 +36,6 @@ import DialogContent from '@mui/material/DialogContent';
 import FormHelperText from '@mui/material/FormHelperText';
 import TableContainer from '@mui/material/TableContainer';
 import TablePagination from '@mui/material/TablePagination';
-import FormControlLabel from '@mui/material/FormControlLabel';
 
 import {
   ExternalOrganizationDetailsSchema,
@@ -729,26 +727,13 @@ export function MasterItemListView<TItem extends MasterItem>({
                       ['allowExternal', 'external'],
                     ] as const
                   ).map(([name, rule]) => (
-                    <Controller
+                    <Field.Checkbox
                       key={name}
                       name={name}
-                      control={methods.control}
-                      render={({ field }) => (
-                        <FormControlLabel
-                          label={DOCUMENT_SOURCE_RULE_LABELS[rule]}
-                          sx={{ m: 0, ml: -1 }}
-                          control={
-                            <Checkbox
-                              name={field.name}
-                              size="small"
-                              checked={field.value}
-                              disabled={saveMutation.isPending}
-                              onBlur={field.onBlur}
-                              onChange={(event) => field.onChange(event.target.checked)}
-                            />
-                          }
-                        />
-                      )}
+                      label={DOCUMENT_SOURCE_RULE_LABELS[rule]}
+                      sx={{ m: 0, ml: -1 }}
+                      disabled={saveMutation.isPending}
+                      slotProps={{ checkbox: { size: 'small' } }}
                     />
                   ))}
                 </FormGroup>

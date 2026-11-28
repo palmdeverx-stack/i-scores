@@ -30,12 +30,12 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { SCHOOL_FEATURES, SUBSCRIPTION_STATUS_LABEL } from 'src/lib/school-subscription-config';
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { listSubscriptionPlans } from 'src/sections/subscription-plan/subscription-plan-actions';
 
@@ -205,15 +205,7 @@ export function SchoolSubscriptionView({ schoolId }: { schoolId: string }) {
 
   return (
     <Container maxWidth="xl" sx={{ pb: { xs: 5, md: 7 } }}>
-      <Button
-        component={RouterLink}
-        href={paths.master.school.root}
-        color="inherit"
-        startIcon={<RemixIcon icon="solar:reply-bold" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้ารายชื่อโรงเรียน
-      </Button>
+      <BackButton href={paths.master.school.root} label="กลับหน้ารายชื่อโรงเรียน" sx={{ mb: 2 }} />
 
       <Box
         sx={{

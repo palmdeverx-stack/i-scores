@@ -3,17 +3,15 @@ import type { LessonPlanAssignment } from '../../lesson-plan-actions';
 import type { LessonPlanFormValues } from '../lesson-plan-form.schema';
 
 import { memo } from 'react';
-import { Controller, useFieldArray, useFormContext } from 'react-hook-form';
+import { useFieldArray, useFormContext } from 'react-hook-form';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
-import TextField from '@mui/material/TextField';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
-import Autocomplete from '@mui/material/Autocomplete';
 
 import { Field } from 'src/components/hook-form';
 import { RemixIcon } from 'src/components/remix-icon';
@@ -255,65 +253,34 @@ export const StandardsTab = memo(function StandardsTab({
         </Button>
       </Box>
       {subject?.curriculum_indicators.length ? (
-        <Controller
+        <Field.Autocomplete
           name="indicatorIds"
-          control={control}
-          render={({ fieldState }) => (
-            <Autocomplete
-              multiple
-              disabled={!isEditable}
-              options={subject.curriculum_indicators}
-              value={subject.curriculum_indicators.filter((indicator) =>
-                selectedIndicatorIds.includes(indicator.id)
-              )}
-              getOptionLabel={(option) => `${option.code} · ${option.description}`}
-              isOptionEqualToValue={(option, value) => option.id === value.id}
-              onChange={(_, value) => {
-                onSelectIndicators(value.map((indicator) => indicator.id));
-              }}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  required
-                  label="ตัวชี้วัดจากคลังรายวิชา"
-                  error={Boolean(fieldState.error)}
-                  helperText={
-                    fieldState.error?.message ?? 'เลือกจาก object เดียวกับหน้า Template และหน้ารายวิชา'
-                  }
-                />
-              )}
-            />
+          label="ตัวชี้วัดจากคลังรายวิชา"
+          helperText="เลือกจาก object เดียวกับหน้า Template และหน้ารายวิชา"
+          multiple
+          required
+          disabled={!isEditable}
+          options={subject.curriculum_indicators}
+          value={subject.curriculum_indicators.filter((indicator) =>
+            selectedIndicatorIds.includes(indicator.id)
           )}
+          getOptionLabel={(option) => `${option.code} · ${option.description}`}
+          onChange={(_, ids: string[]) => onSelectIndicators(ids)}
         />
       ) : (
         <Alert severity="info">รายวิชานี้ยังไม่มีตัวชี้วัดแบบโครงสร้าง จึงใช้ข้อมูลข้อความเดิมได้ชั่วคราว</Alert>
       )}
       {subject?.learning_outcomes_structured.length ? (
-        <Controller
+        <Field.Autocomplete
           name="learningOutcomeIds"
-          control={control}
-          render={({ field }) => (
-            <Autocomplete
-              multiple
-              disabled={!isEditable}
-              options={subject.learning_outcomes_structured}
-              value={subject.learning_outcomes_structured.filter((item) =>
-                field.value.includes(item.id)
-              )}
-              getOptionLabel={(option) =>
-                `${option.code ? `${option.code} · ` : ''}${option.description}`
-              }
-              isOptionEqualToValue={(option, value) => option.id === value.id}
-              onChange={(_, value) => field.onChange(value.map((item) => item.id))}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="ผลลัพธ์การเรียนรู้รายวิชาที่ใช้ในแผน"
-                  helperText="เป็น reference จากรายวิชา ไม่ถูกนำไปเขียนทับจุดประสงค์ของแผน"
-                />
-              )}
-            />
-          )}
+          label="ผลลัพธ์การเรียนรู้รายวิชาที่ใช้ในแผน"
+          helperText="เป็น reference จากรายวิชา ไม่ถูกนำไปเขียนทับจุดประสงค์ของแผน"
+          multiple
+          disabled={!isEditable}
+          options={subject.learning_outcomes_structured}
+          getOptionLabel={(option) =>
+            `${option.code ? `${option.code} · ` : ''}${option.description}`
+          }
         />
       ) : null}
       <DynamicCurriculumField

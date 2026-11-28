@@ -142,12 +142,40 @@ export const documentFieldSchema = z
 export type DocumentField = z.infer<typeof documentFieldSchema>;
 export type DocumentFieldKind = DocumentField['kind'];
 
+export const DEFAULT_DOCUMENT_DATE_FIELDS: DocumentField[] = [
+  {
+    key: 'calendar-date',
+    label: 'วันเดือนปี',
+    kind: 'date',
+    active: true,
+    presentation: 'both',
+    dateDisplay: 'full',
+  },
+  {
+    key: 'effective-date',
+    label: 'วันที่มีผลบังคับใช้',
+    kind: 'date',
+    active: true,
+    presentation: 'both',
+    dateDisplay: 'full',
+  },
+  {
+    key: 'buddhist-year',
+    label: 'ปี พ.ศ.',
+    kind: 'date',
+    active: true,
+    presentation: 'both',
+    dateDisplay: 'year',
+  },
+];
+
 export const DEFAULT_DOCUMENT_FIELDS: DocumentField[] = [
   { key: 'references', label: 'หนังสือที่อ้างถึง (ถ้ามี)', kind: 'references', active: true },
   { key: 'phone', label: 'หมายเลขโทรศัพท์', kind: 'phone', active: true },
   { key: 'department', label: 'ส่วนราชการเจ้าของเรื่อง', kind: 'department', active: true },
   { key: 'recipient', label: 'ผู้รับหนังสือ', kind: 'recipient', active: true },
   { key: 'number', label: 'เลขที่หนังสือ', kind: 'number', active: true },
+  ...DEFAULT_DOCUMENT_DATE_FIELDS,
 ];
 
 export function readDocumentField(

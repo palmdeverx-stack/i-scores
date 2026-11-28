@@ -4,8 +4,8 @@ import type { TemplateAIAction } from 'src/features/ai/types/ai.types';
 import type { PublishTemplateScope } from '../components/template-publish-dialog';
 import type { TemplateType, TemplateInput, LessonPlanTemplateContent } from '../types';
 
+import { useForm, useWatch } from 'react-hook-form';
 import { useRef, useMemo, useState, useEffect } from 'react';
-import { useForm, useWatch, Controller } from 'react-hook-form';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
@@ -18,12 +18,10 @@ import MenuItem from '@mui/material/MenuItem';
 import Container from '@mui/material/Container';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import Autocomplete from '@mui/material/Autocomplete';
 import LinearProgress from '@mui/material/LinearProgress';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
-import { RouterLink } from 'src/routes/components';
 
 import { TemplateAIDialog } from 'src/features/ai/components/template-ai-dialog';
 
@@ -31,6 +29,7 @@ import { toast } from 'src/components/snackbar';
 import { UploadAvatar } from 'src/components/upload';
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { parseTemplateInput } from '../schemas';
 import { defaultTemplateContent } from '../template-defaults';
@@ -400,16 +399,7 @@ export function TemplateFormView({
   return (
     <Container maxWidth="xl" sx={{ py: 4 }}>
       {isFullPlanEditor ? (
-        <Button
-          component={RouterLink}
-          href={returnPath}
-          color="inherit"
-          size="small"
-          startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-          sx={{ mb: 1.5, color: 'text.secondary' }}
-        >
-          กลับไปหน้า Template แผนการสอน
-        </Button>
+        <BackButton href={returnPath} label="กลับไปหน้า Template แผนการสอน" sx={{ mb: 1.5 }} />
       ) : null}
       <Box
         sx={{
@@ -686,34 +676,19 @@ export function TemplateFormView({
                 </Box>
               ) : null}
               <Field.Text multiline minRows={3} name="description" label="คำอธิบาย" />
-              <Controller
+              <Field.Autocomplete
+                multiple
                 name="tags"
-                control={control}
-                render={({ field }) => (
-                  <Autocomplete
-                    multiple
-                    freeSolo
-                    options={[]}
-                    value={field.value ?? []}
-                    onChange={(_, value) => field.onChange(value)}
-                    renderInput={(params) => (
-                      <TextField {...params} label="Tags" helperText="พิมพ์แล้วกด Enter" />
-                    )}
-                  />
-                )}
+                label="Tags"
+                freeSolo
+                options={[]}
+                helperText="พิมพ์แล้วกด Enter"
               />
-              <Controller
+              <Field.Autocomplete
+                multiple
                 name="gradeLevels"
-                control={control}
-                render={({ field }) => (
-                  <Autocomplete
-                    multiple
-                    options={GRADE_LEVELS}
-                    value={field.value ?? []}
-                    onChange={(_, value) => field.onChange(value)}
-                    renderInput={(params) => <TextField {...params} label="ระดับชั้น" />}
-                  />
-                )}
+                label="ระดับชั้น"
+                options={GRADE_LEVELS.map((level) => ({ id: level, name: level }))}
               />
               <Box
                 sx={{ gap: 2, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}
@@ -723,81 +698,39 @@ export function TemplateFormView({
                   name="metadata.estimatedMinutes"
                   label="ระยะเวลาโดยประมาณ (นาที)"
                 />
-                <Controller
+                <Field.Autocomplete
+                  multiple
                   name="metadata.teachingMethods"
-                  control={control}
-                  render={({ field }) => (
-                    <Autocomplete
-                      multiple
-                      freeSolo
-                      options={[]}
-                      value={field.value ?? []}
-                      onChange={(_, value) => field.onChange(value)}
-                      renderInput={(params) => <TextField {...params} label="รูปแบบการสอน" />}
-                    />
-                  )}
+                  label="รูปแบบการสอน"
+                  freeSolo
+                  options={[]}
                 />
               </Box>
-              <Controller
+              <Field.Autocomplete
+                multiple
                 name="metadata.keywords"
-                control={control}
-                render={({ field }) => (
-                  <Autocomplete
-                    multiple
-                    freeSolo
-                    options={[]}
-                    value={field.value ?? []}
-                    onChange={(_, value) => field.onChange(value)}
-                    renderInput={(params) => (
-                      <TextField {...params} label="Keywords สำหรับค้นหา/AI" />
-                    )}
-                  />
-                )}
+                label="Keywords สำหรับค้นหา/AI"
+                freeSolo
+                options={[]}
               />
               {!isFullPlanEditor ? (
                 <>
-                  <Controller
+                  <Field.Autocomplete
+                    multiple
                     name="indicatorIds"
-                    control={control}
-                    render={({ field }) => (
-                      <Autocomplete
-                        multiple
-                        options={(optionsQuery.data?.indicators ?? []).filter(
-                          (indicator) => !subjectId || indicator.subject_id === subjectId
-                        )}
-                        value={(optionsQuery.data?.indicators ?? []).filter((indicator) =>
-                          (field.value ?? []).includes(indicator.id)
-                        )}
-                        getOptionLabel={(option) => `${option.code} · ${option.description}`}
-                        isOptionEqualToValue={(option, value) => option.id === value.id}
-                        onChange={(_, value) => field.onChange(value.map((item) => item.id))}
-                        renderInput={(params) => (
-                          <TextField {...params} label="ตัวชี้วัดที่เกี่ยวข้อง" />
-                        )}
-                      />
+                    label="ตัวชี้วัดที่เกี่ยวข้อง"
+                    options={(optionsQuery.data?.indicators ?? []).filter(
+                      (indicator) => !subjectId || indicator.subject_id === subjectId
                     )}
+                    getOptionLabel={(option) => `${option.code} · ${option.description}`}
                   />
                   {selectedSubject?.learning_outcomes_structured.length ? (
-                    <Controller
+                    <Field.Autocomplete
+                      multiple
                       name="learningOutcomeIds"
-                      control={control}
-                      render={({ field }) => (
-                        <Autocomplete
-                          multiple
-                          options={selectedSubject.learning_outcomes_structured}
-                          value={selectedSubject.learning_outcomes_structured.filter((item) =>
-                            field.value.includes(item.id)
-                          )}
-                          getOptionLabel={(option) =>
-                            `${option.code ? `${option.code} · ` : ''}${option.description}`
-                          }
-                          isOptionEqualToValue={(option, value) => option.id === value.id}
-                          onChange={(_, value) => field.onChange(value.map((item) => item.id))}
-                          renderInput={(params) => (
-                            <TextField {...params} label="ผลลัพธ์การเรียนรู้ที่เกี่ยวข้อง" />
-                          )}
-                        />
-                      )}
+                      label="ผลลัพธ์การเรียนรู้ที่เกี่ยวข้อง"
+                      options={selectedSubject.learning_outcomes_structured}
+                      getOptionLabel={(option) => `${option.code ? `${option.code} · ` : ''}${option.description}`}
                     />
                   ) : null}
                 </>
@@ -809,37 +742,19 @@ export function TemplateFormView({
                   gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
                 }}
               >
-                <Controller
+                <Field.Autocomplete
+                  multiple
                   name="metadata.competencyIds"
-                  control={control}
-                  render={({ field }) => (
-                    <Autocomplete
-                      multiple
-                      freeSolo
-                      options={[]}
-                      value={field.value ?? []}
-                      onChange={(_, value) => field.onChange(value)}
-                      renderInput={(params) => (
-                        <TextField {...params} label="สมรรถนะที่เกี่ยวข้อง" />
-                      )}
-                    />
-                  )}
+                  label="สมรรถนะที่เกี่ยวข้อง"
+                  freeSolo
+                  options={[]}
                 />
-                <Controller
+                <Field.Autocomplete
+                  multiple
                   name="metadata.characteristicIds"
-                  control={control}
-                  render={({ field }) => (
-                    <Autocomplete
-                      multiple
-                      freeSolo
-                      options={[]}
-                      value={field.value ?? []}
-                      onChange={(_, value) => field.onChange(value)}
-                      renderInput={(params) => (
-                        <TextField {...params} label="คุณลักษณะอันพึงประสงค์" />
-                      )}
-                    />
-                  )}
+                  label="คุณลักษณะอันพึงประสงค์"
+                  freeSolo
+                  options={[]}
                 />
               </Box>
             </Card>

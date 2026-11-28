@@ -22,10 +22,10 @@ import Typography from '@mui/material/Typography';
 import InputAdornment from '@mui/material/InputAdornment';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -121,15 +121,7 @@ export function GradebookView({ assignmentId }: Props) {
 
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
-      <Button
-        component={RouterLink}
-        href={assignmentDetailPath}
-        color="inherit"
-        startIcon={<RemixIcon icon="solar:reply-bold" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้ารายวิชา
-      </Button>
+      <BackButton href={assignmentDetailPath} label="กลับหน้ารายวิชา" sx={{ mb: 2 }} />
 
       <Card
         sx={{

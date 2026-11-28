@@ -37,10 +37,24 @@ export default function Layout({ children }: Props) {
   const documentId = pathname.startsWith(documentEditorPrefix)
     ? pathname.slice(documentEditorPrefix.length)
     : '';
+  const correspondencePrefix = `${paths.admin.documents.externalCorrespondence}/`;
+  const correspondenceId = pathname.startsWith(correspondencePrefix)
+    ? pathname.slice(correspondencePrefix.length)
+    : '';
+  const isIncomingDetail =
+    Boolean(correspondenceId && !correspondenceId.includes('/')) &&
+    !['new', 'outgoing'].includes(correspondenceId);
+  const workDetailPrefix = `${paths.admin.documents.work}/`;
+  const workId = pathname.startsWith(workDetailPrefix)
+    ? pathname.slice(workDetailPrefix.length)
+    : '';
   const hideHeader =
     pathname === paths.admin.documents.detail('new') ||
+    correspondenceId === 'new' ||
     pathname.startsWith(`${paths.admin.documents.templates}/`) ||
-    Boolean(documentId && !documentId.includes('/'));
+    Boolean(documentId && !documentId.includes('/')) ||
+    isIncomingDetail ||
+    Boolean(workId && !workId.includes('/'));
 
   const subscriptionQuery = useSchoolSubscription(user?.school_id);
   const uiSettingsQuery = useSystemUiSettings(Boolean(user));

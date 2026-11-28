@@ -20,6 +20,7 @@ import { RouterLink } from 'src/routes/components';
 
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { createUser } from 'src/sections/user/user-actions';
 import { listSchools } from 'src/sections/school/school-actions';
@@ -79,15 +80,7 @@ export function SchoolAdminCreateView() {
 
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
-      <Button
-        component={RouterLink}
-        href={paths.master.schoolAdmin.root}
-        color="inherit"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 2 }}
-      >
-        กลับไปหน้ารายการ
-      </Button>
+      <BackButton href={paths.master.schoolAdmin.root} label="กลับไปหน้ารายการ" sx={{ mb: 2 }} />
       <Box sx={{ mb: 4 }}>
         <Typography component="h1" variant="h3">
           เพิ่มผู้ดูแลโรงเรียน
@@ -225,7 +218,11 @@ export function SchoolAdminCreateView() {
               'รายวิชา การลงทะเบียน และคะแนน',
             ].map((label) => (
               <Box key={label} sx={{ gap: 1, mb: 1.5, display: 'flex', alignItems: 'center' }}>
-                <RemixIcon icon="solar:check-circle-bold" width={19} sx={{ color: 'success.main' }} />
+                <RemixIcon
+                  icon="solar:check-circle-bold"
+                  width={19}
+                  sx={{ color: 'success.main' }}
+                />
                 <Typography variant="body2">{label}</Typography>
               </Box>
             ))}

@@ -13,23 +13,29 @@ export default function EditableDocumentPreview({
   content,
   template,
   title,
+  label,
   hidePageLabels,
+  showPrint,
 }: {
   content: DocumentContent;
   template?: SchoolDocumentTemplate;
   title: string;
+  label?: string;
   hidePageLabels?: boolean;
+  showPrint?: boolean;
 }) {
+  const pdfTitle = title.replace(/[\\/:*?"<>|]/g, '-');
   const document = useMemo(
-    () => <EditableDocumentPdf content={content} template={template} title={title} />,
-    [content, template, title]
+    () => <EditableDocumentPdf content={content} template={template} title={pdfTitle} />,
+    [content, template, pdfTitle]
   );
   return (
     <PdfDocumentPreview
       document={document}
-      fileName={`${title.replace(/[\\/:*?"<>|]/g, '-')}.pdf`}
-      label={template?.name ?? title}
+      fileName={`${pdfTitle}.pdf`}
+      label={label ?? template?.name ?? title}
       hidePageLabels={hidePageLabels}
+      showPrint={showPrint}
     />
   );
 }

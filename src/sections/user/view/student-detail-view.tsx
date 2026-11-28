@@ -25,6 +25,7 @@ import { hasWorkspacePermission } from 'src/lib/workspace-access';
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { StudentGuardiansPanel } from 'src/sections/student-guardian/components/student-guardians-panel';
 
@@ -123,15 +124,7 @@ export function StudentDetailView({
 
   return (
     <Container maxWidth={false} sx={{ pb: 6 }}>
-      <Button
-        component={RouterLink}
-        href={backPath}
-        color="inherit"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้าทะเบียนนักเรียน
-      </Button>
+      <BackButton href={backPath} label="กลับหน้าทะเบียนนักเรียน" sx={{ mb: 2 }} />
 
       <Box
         sx={{

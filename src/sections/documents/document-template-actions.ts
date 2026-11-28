@@ -3,12 +3,13 @@ import type { DocumentTemplate } from './document-template-schema';
 import { DOCUMENT_ATTACHMENT_TYPES } from './incoming-registration-schema';
 
 const ENDPOINT = '/api/documents/templates';
+const SYSTEM_ENDPOINT = '/api/documents/system-templates';
 
 export const DOCUMENT_TEMPLATES_QUERY_KEY = 'school-document-templates';
 export const SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY = 'system-document-templates';
 
 async function request<T>(path = '', init?: RequestInit, system = false): Promise<T> {
-  const response = await fetch((system ? '/api/documents/system-templates' : ENDPOINT) + path, {
+  const response = await fetch((system ? SYSTEM_ENDPOINT : ENDPOINT) + path, {
     cache: 'no-store',
     ...init,
   });
@@ -70,20 +71,22 @@ function templateSaveBody(payload: object, files: File[]): RequestInit {
 export function templateAttachmentUrl(
   slug: string,
   id: string,
-  version: 'draft' | 'published' = 'draft'
+  version: 'draft' | 'published' = 'draft',
+  system = false
 ) {
-  return `${ENDPOINT}?${new URLSearchParams({ slug, attachment: id, version })}`;
+  return `${system ? SYSTEM_ENDPOINT : ENDPOINT}?${new URLSearchParams({ slug, attachment: id, version })}`;
 }
 
 export function copyTemplateAttachments(
   slug: string,
   files: NonNullable<DocumentTemplate['content']['attachmentFiles']>,
   version: 'draft' | 'published',
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  system = false
 ) {
   return Promise.all(
     files.map(async ({ id, name }) => {
-      const response = await fetch(templateAttachmentUrl(slug, id, version), {
+      const response = await fetch(templateAttachmentUrl(slug, id, version, system), {
         cache: 'no-store',
         signal,
       });

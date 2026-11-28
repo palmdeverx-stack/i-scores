@@ -76,7 +76,7 @@ export function DocumentDirectiveDialog({
     >
       <DialogTitle id={titleId}>{title}</DialogTitle>
       <DialogContent dividers>
-        <Stack spacing={2} py={2}>
+        <Stack spacing={2} pt={1}>
           {error && <Alert severity="error">{error}</Alert>}
           <FormProvider {...picker}>
             <Field.Text

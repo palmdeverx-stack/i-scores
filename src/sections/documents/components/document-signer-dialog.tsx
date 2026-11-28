@@ -114,7 +114,7 @@ export function DocumentSignerDialog({
             {initialValue ? 'แก้ไขผู้ลงนาม' : 'เพิ่มผู้ลงนาม'}
           </DialogTitle>
           <DialogContent dividers>
-            <Stack spacing={2} py={2}>
+            <Stack spacing={2} pt={1}>
               <Field.Autocomplete
                 name="person"
                 label="ชื่อผู้ลงนาม"

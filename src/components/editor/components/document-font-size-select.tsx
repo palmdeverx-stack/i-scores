@@ -18,8 +18,10 @@ const FONT_SIZES_PT = [6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 29, 30, 36, 48, 
 export function DocumentFontSizeSelect({
   editor,
   container,
+  defaultFontSize = DEFAULT_DOCUMENT_FONT_SIZE,
 }: {
   editor: Editor;
+  defaultFontSize?: number;
   container?: () => HTMLElement | null;
 }) {
   const fontSizePx = useEditorState({
@@ -27,7 +29,7 @@ export function DocumentFontSizeSelect({
     selector: ({ editor: current }) => {
       const { fontSize: explicitSize } = current.getAttributes('documentTextFormat');
       const { level } = current.getAttributes('heading');
-      return explicitSize ?? DOCUMENT_HEADING_FONT_SIZES[level - 1] ?? DEFAULT_DOCUMENT_FONT_SIZE;
+      return explicitSize ?? DOCUMENT_HEADING_FONT_SIZES[level - 1] ?? defaultFontSize;
     },
   });
   return (

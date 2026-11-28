@@ -10,6 +10,14 @@ import { editorClasses } from './classes';
 
 const MARGIN = '0.75em';
 
+export const documentBlockFrameSx = {
+  boxSizing: 'border-box',
+  border: '1px dashed',
+  borderColor: 'divider',
+  borderRadius: 1,
+  '&:hover, &:focus-within': { borderColor: 'primary.main' },
+} as const;
+
 export const EditorRoot = styled('div')(({ theme }) => ({
   ...theme.mixins.scrollbarStyles(theme),
   minHeight: 240,

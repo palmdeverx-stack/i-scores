@@ -38,6 +38,7 @@ export async function GET(request: Request) {
       {
         id: person.id,
         name,
+        fullName,
         position: person.position_title?.trim() ?? '',
         avatarUrl: person.avatar_url,
       },

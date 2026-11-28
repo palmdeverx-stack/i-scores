@@ -31,6 +31,7 @@ import { useRouter } from 'src/routes/hooks';
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import { listClassrooms } from 'src/sections/classroom/classroom-actions';
@@ -243,15 +244,11 @@ export function EnrollmentManagementView({
       >
         <Box>
           {classroomMode && (
-            <Button
-              color="inherit"
-              size="small"
+            <BackButton
               onClick={() => router.push(paths.admin.enrollment.root)}
-              startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-              sx={{ mb: 1.25, color: 'text.secondary' }}
-            >
-              กลับไปเลือกชั้นเรียน
-            </Button>
+              label="กลับไปเลือกชั้นเรียน"
+              sx={{ mb: 1.25 }}
+            />
           )}
           <Typography component="h1" variant="h3">
             {classroomMode

@@ -48,9 +48,9 @@ import {
   resolveDocumentHorizontalMargins,
 } from 'src/lib/document-paper';
 
-import { EditorRoot } from './styles';
 import { editorClasses } from './classes';
 import { Toolbar } from './components/toolbar';
+import { EditorRoot, documentBlockFrameSx } from './styles';
 import { DocumentRuler } from './components/document-ruler';
 import { BubbleToolbar } from './components/bubble-toolbar';
 import { DocumentMenuBar } from './components/document-menu-bar';
@@ -114,6 +114,8 @@ export function Editor({
   allowMedia = true,
   documentFormat = false,
   hideDocumentRulers = false,
+  inlineDocument = false,
+  additionalExtensions = [],
   onDocumentDateChange,
   documentSidebar,
   documentSignatures,
@@ -312,6 +314,7 @@ export function Editor({
     // Custom extensions
     TextTransformExtension,
     ClearFormatExtension,
+    ...additionalExtensions,
   ];
 
   const editor = useEditor({
@@ -775,19 +778,15 @@ export function Editor({
                 },
                 [`& p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}], & p[${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}]`]:
                   {
+                    ...documentBlockFrameSx,
                     position: 'relative',
-                    boxSizing: 'border-box',
                     width: 'max-content',
                     maxWidth: '100%',
                     lineHeight: DOCUMENT_SIGNATURE_LINE_HEIGHT,
                     px: 1.5,
                     pt: editable || directiveControlsEnabled ? 4 : 1,
                     pb: 1,
-                    border: '1px dashed',
-                    borderColor: 'divider',
-                    borderRadius: 1,
                     overflowWrap: 'anywhere',
-                    '&:hover, &:focus-within': { borderColor: 'primary.main' },
                   },
                 [`& p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]:has(.${DOCUMENT_SIGNATURE_PREVIEW_CLASS} img)`]: {
                   borderColor: 'transparent',
@@ -870,7 +869,7 @@ export function Editor({
         >
           {editor && !editor.isDestroyed && (
             <>
-              {documentFormat && editable && (
+              {documentFormat && editable && !inlineDocument && (
                 <DocumentMenuBar
                   editor={toolbarEditor ?? editor}
                   fullscreen={fullscreen}
@@ -893,7 +892,7 @@ export function Editor({
                   }
                 />
               )}
-              {(editable || (!documentSidebar && !directiveControlsEnabled)) && (
+              {!inlineDocument && (editable || (!documentSidebar && !directiveControlsEnabled)) && (
                 <Toolbar
                   editor={toolbarEditor ?? editor}
                   fullItem={fullItem}
@@ -988,6 +987,7 @@ export function Editor({
                       editor={toolbarEditor ?? editor}
                       allowMedia={allowMedia}
                       documentFormat={documentFormat}
+                      showFontMenu={inlineDocument}
                     />
                   )}
                   <EditorContent

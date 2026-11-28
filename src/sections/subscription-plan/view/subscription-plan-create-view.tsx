@@ -35,6 +35,7 @@ import { MASTER_ADMIN_SCHOOL_FEATURES } from 'src/lib/school-subscription-config
 
 import { toast } from 'src/components/snackbar';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { CapabilityBundleSelector } from '../components/capability-bundle-selector';
 import { createSubscriptionPlan, featureKeysFromPlanBundles } from '../subscription-plan-actions';
@@ -227,15 +228,11 @@ export function SubscriptionPlanCreateView() {
 
   return (
     <Container maxWidth="xl" sx={{ pb: 7 }}>
-      <Button
-        component={RouterLink}
+      <BackButton
         href={paths.master.subscriptionPlan.root}
-        color="inherit"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
+        label="กลับไปหน้ารายการ"
         sx={{ mb: 2 }}
-      >
-        กลับไปหน้ารายการ
-      </Button>
+      />
 
       <Box sx={{ mb: 4 }}>
         <Typography component="h1" variant="h3">

@@ -4,10 +4,9 @@ import type { ReactNode } from 'react';
 import type { DocumentFieldOptionSource } from 'src/lib/document-fields';
 
 import { useQuery } from '@tanstack/react-query';
-import { Controller, useFormContext } from 'react-hook-form';
+import { useWatch, useFormContext } from 'react-hook-form';
 
-import TextField from '@mui/material/TextField';
-import Autocomplete from '@mui/material/Autocomplete';
+import { Field } from 'src/components/hook-form';
 
 export function useDocumentMasterOptions(
   source: DocumentFieldOptionSource | undefined,
@@ -46,43 +45,32 @@ export function DocumentMasterFieldInput({
   autoFocus?: boolean;
   children?: ReactNode;
 }) {
-  const { control } = useFormContext();
+  const { control, setValue } = useFormContext();
+  const value = useWatch({ control, name });
   const catalog = useDocumentMasterOptions(source, schoolId, disabled);
   if (!source || source === 'manual') return children;
   const values = [...new Set((catalog.data ?? []).map(({ name: option }) => option))];
 
+  const selected = typeof value === 'string' ? value : '';
+  const options = (selected && !values.includes(selected) ? [selected, ...values] : values)
+    .map((option) => ({ id: option, name: option }));
+
   return (
-    <Controller
+    <Field.Autocomplete
+      id={id}
       name={name}
-      control={control}
-      render={({ field, fieldState: { error } }) => {
-        const selected = typeof field.value === 'string' ? field.value : '';
-        return (
-          <Autocomplete
-            id={id}
-            options={selected && !values.includes(selected) ? [selected, ...values] : values}
-            value={selected || null}
-            onChange={(_, value) => field.onChange(value ?? '')}
-            onBlur={field.onBlur}
-            disabled={disabled}
-            loading={catalog.isFetching}
-            loadingText="กำลังโหลดรายการ…"
-            noOptionsText={schoolId ? 'ไม่พบรายการ' : 'เลือกข้อมูลได้เมื่อเปิดในโรงเรียน'}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                inputRef={field.ref}
-                autoFocus={autoFocus}
-                label={label}
-                error={Boolean(error || catalog.isError)}
-                helperText={
-                  error?.message ?? (catalog.isError ? 'โหลดตัวเลือกไม่สำเร็จ' : undefined)
-                }
-              />
-            )}
-          />
-        );
-      }}
+      label={label}
+      options={options}
+      value={options.find((option) => option.id === selected) ?? null}
+      onChange={(_, option) =>
+        setValue(name, option?.id ?? '', { shouldDirty: true, shouldValidate: true })
+      }
+      disabled={disabled}
+      loading={catalog.isFetching}
+      loadingText="กำลังโหลดรายการ…"
+      noOptionsText={schoolId ? 'ไม่พบรายการ' : 'เลือกข้อมูลได้เมื่อเปิดในโรงเรียน'}
+      slotProps={{ textfield: { autoFocus, ...(catalog.isError && { error: true }) } }}
+      helperText={catalog.isError ? 'โหลดตัวเลือกไม่สำเร็จ' : undefined}
     />
   );
 }

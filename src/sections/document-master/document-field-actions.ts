@@ -15,9 +15,9 @@ export async function listDocumentFields(
   return body.items;
 }
 
-export async function saveDocumentField(field: DocumentField, remove = false) {
+export async function createDocumentField(field: DocumentField) {
   const response = await fetch(endpoint, {
-    method: remove ? 'DELETE' : 'PUT',
+    method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(field),
   });

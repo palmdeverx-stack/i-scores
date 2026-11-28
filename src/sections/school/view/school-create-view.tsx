@@ -29,6 +29,7 @@ import { RouterLink } from 'src/routes/components';
 import { toast } from 'src/components/snackbar';
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { getSchool, createSchool, updateSchool, resendSchoolInvite } from '../school-actions';
 import {
@@ -86,9 +87,7 @@ export function SchoolEditView({
 
   return (
     <Container maxWidth="xl" sx={{ pb: 5 }}>
-      <Button component={RouterLink} href={paths.master.school.root} color="inherit" sx={{ mb: 2 }}>
-        กลับไปหน้ารายการ
-      </Button>
+      <BackButton href={paths.master.school.root} label="กลับไปหน้ารายการ" sx={{ mb: 2 }} />
       <Typography component="h1" variant="h3" sx={{ mb: 3 }}>
         แก้ไขโรงเรียน
       </Typography>
@@ -226,15 +225,7 @@ export function SchoolCreateView({ emailPreview, school }: SchoolFormProps) {
 
   return (
     <Container maxWidth="xl" sx={{ pb: { xs: 5, md: 7 } }}>
-      <Button
-        component={RouterLink}
-        href={paths.master.school.root}
-        color="inherit"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 2 }}
-      >
-        กลับไปหน้ารายการ
-      </Button>
+      <BackButton href={paths.master.school.root} label="กลับไปหน้ารายการ" sx={{ mb: 2 }} />
       <Box sx={{ mb: 4 }}>
         <Typography component="h1" variant="h3">
           {school ? 'แก้ไขโรงเรียน' : 'เพิ่มโรงเรียนใหม่'}

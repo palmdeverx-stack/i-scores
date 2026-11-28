@@ -27,6 +27,7 @@ import { listCurricula, createCurriculum } from 'src/features/curriculum/curricu
 import { Upload } from 'src/components/upload';
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { listSubjectMasterItems } from 'src/sections/subject-master/subject-master-actions';
 import { listSemesters, listAcademicYears } from 'src/sections/academic-year/academic-year-actions';
@@ -412,20 +413,12 @@ export function SubjectFormView({
 
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
-      <Button
-        component={RouterLink}
-        href={basePath}
-        color="inherit"
-        size="small"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 1.5, color: 'text.secondary' }}
-      >
-        กลับหน้ารายวิชา
-      </Button>
-
-      <Typography component="h1" variant="h3">
-        {isEdit ? 'แก้ไขรายวิชา' : 'เพิ่มรายวิชา'}
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <BackButton href={basePath} label="กลับหน้ารายวิชา" />
+        <Typography component="h1" variant="h3">
+          {isEdit ? 'แก้ไขรายวิชา' : 'เพิ่มรายวิชา'}
+        </Typography>
+      </Box>
       <Typography sx={{ mt: 1, mb: 4, color: 'text.secondary' }}>
         {isEdit
           ? 'ปรับข้อมูลหลักสูตร หน่วยกิต คำอธิบาย และรูปภาพรายวิชา'

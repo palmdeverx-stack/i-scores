@@ -33,6 +33,7 @@ import { useRouter } from 'src/routes/hooks';
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import { listClassrooms } from 'src/sections/classroom/classroom-actions';
@@ -250,19 +251,15 @@ export function EnrollmentListView({ initialClassroomId, classroomMode = false }
       >
         <Box>
           {classroomMode && (
-            <Button
-              color="inherit"
-              size="small"
+            <BackButton
               onClick={() =>
                 router.push(
                   isTeacher ? paths.teacher.departmentEnrollment.root : paths.admin.enrollment.root
                 )
               }
-              startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-              sx={{ mb: 1.25, color: 'text.secondary' }}
-            >
-              กลับไปเลือกชั้นเรียน
-            </Button>
+              label="กลับไปเลือกชั้นเรียน"
+              sx={{ mb: 1.25 }}
+            />
           )}
           <Typography component="h1" variant="h3">
             {classroomMode
@@ -448,7 +445,7 @@ export function EnrollmentListView({ initialClassroomId, classroomMode = false }
             sx={{
               gap: 2,
               pr: { xs: 2, md: 2.5 },
-              py:2,
+              py: 2,
               display: 'flex',
               alignItems: { xs: 'stretch', md: 'center' },
               flexDirection: { xs: 'column', md: 'row' },

@@ -15,6 +15,7 @@ import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -60,15 +61,7 @@ export function DocumentDetailView({
 
   return (
     <>
-      <Button
-        component={RouterLink}
-        href={backPath}
-        color="inherit"
-        startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-        sx={{ mb: 2 }}
-      >
-        กลับหน้ารายการเอกสาร
-      </Button>
+      <BackButton href={backPath} label="กลับหน้ารายการเอกสาร" sx={{ mb: 2 }} />
 
       <Box
         sx={{

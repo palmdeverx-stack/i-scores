@@ -14,6 +14,8 @@ import CircularProgress from '@mui/material/CircularProgress';
 
 import { RouterLink } from 'src/routes/components';
 
+import { BackButton } from 'src/components/back-button/back-button';
+
 import { useAuthContext } from 'src/auth/hooks';
 
 import { loadInventoryPurchaseDetail } from '../inventory-purchase-actions';
@@ -51,14 +53,11 @@ export function InventoryPurchaseDetailView({ id }: { id: string }) {
   const purchase = detail?.purchase;
   return (
     <Container maxWidth={false} sx={{ pb: 6 }}>
-      <Button
-        component={RouterLink}
+      <BackButton
         href={`${root}/${detail && !detail.canManage ? 'purchase-approvals' : 'purchases'}`}
-        color="inherit"
+        label="กลับหน้ารายการจัดซื้อ"
         sx={{ mb: 2 }}
-      >
-        กลับหน้ารายการจัดซื้อ
-      </Button>
+      />
       {query.isPending && <CircularProgress aria-label="กำลังโหลดเอกสารจัดซื้อ" />}
       {query.error && (
         <Alert severity="error" action={<Button onClick={() => query.refetch()}>ลองใหม่</Button>}>

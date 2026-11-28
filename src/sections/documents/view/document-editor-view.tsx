@@ -10,9 +10,7 @@ import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
-import Tooltip from '@mui/material/Tooltip';
 import TextField from '@mui/material/TextField';
-import IconButton from '@mui/material/IconButton';
 import ButtonBase from '@mui/material/ButtonBase';
 import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
@@ -21,10 +19,9 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 import { useRouter, useSearchParams } from 'src/routes/hooks';
 
-import { RiArrowLeftLine } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { getSchool } from 'src/sections/school/school-actions';
 
@@ -155,7 +152,7 @@ export function DocumentEditorView({
   const attachmentVersion = copiedSchoolSlug && storedTemplate.data?.draft ? 'draft' : 'published';
   const templateFiles = templateData?.content.attachmentFiles;
   const importTemplateFiles = Boolean(
-    !id && !systemSlug && !templateEditorSlug && chosenSlug && templateFiles?.length
+    !id && !templateEditorSlug && chosenSlug && templateFiles?.length
   );
   const templateAttachments = useQuery({
     queryKey: [
@@ -164,10 +161,11 @@ export function DocumentEditorView({
       user?.id,
       chosenSlug,
       attachmentVersion,
+      Boolean(systemSlug),
       templateFiles,
     ],
     queryFn: ({ signal }) =>
-      copyTemplateAttachments(chosenSlug!, templateFiles!, attachmentVersion, signal),
+      copyTemplateAttachments(chosenSlug!, templateFiles!, attachmentVersion, signal, Boolean(systemSlug)),
     enabled: importTemplateFiles,
   });
   const loading =
@@ -202,11 +200,7 @@ export function DocumentEditorView({
         gap: 1,
       }}
     >
-      <Tooltip title={backLabel}>
-        <IconButton component={RouterLink} href={backPath} aria-label={backLabel}>
-          <RiArrowLeftLine size={22} />
-        </IconButton>
-      </Tooltip>
+      <BackButton href={backPath} label={backLabel} />
       <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
         <Typography
           component="h1"

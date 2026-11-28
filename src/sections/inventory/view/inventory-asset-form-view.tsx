@@ -9,7 +9,8 @@ import Typography from '@mui/material/Typography';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import { useRouter } from 'src/routes/hooks';
-import { RouterLink } from 'src/routes/components';
+
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -36,9 +37,7 @@ export function InventoryAssetFormView() {
   };
   return (
     <Container maxWidth="xl" sx={{ pb: 6 }}>
-      <Button component={RouterLink} href={back} color="inherit" sx={{ mb: 2 }}>
-        กลับหน้าทะเบียนครุภัณฑ์
-      </Button>
+      <BackButton href={back} label="กลับหน้าทะเบียนครุภัณฑ์" sx={{ mb: 2 }} />
       <Typography variant="h3" component="h1">
         ขึ้นทะเบียนครุภัณฑ์รายชิ้น
       </Typography>

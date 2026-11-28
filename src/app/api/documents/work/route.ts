@@ -10,21 +10,25 @@ import { readDocumentSignaturePosition } from 'src/lib/document-signature-slot';
 import { readDocumentImageSource, DOCUMENT_BODY_HTML_LIMIT } from 'src/lib/document-image';
 import { DOCUMENT_FONT_WEIGHTS, DOCUMENT_FONT_FAMILIES } from 'src/lib/document-text-format';
 import {
-  MAX_DOCUMENT_DIRECTIVE_STEPS,
-  MAX_DOCUMENT_DIRECTIVE_DETAILS_LENGTH,
-  MAX_DOCUMENT_DIRECTIVE_ADDRESSEE_LENGTH,
-} from 'src/lib/document-directive-plan';
-import {
   documentSignatureBlocks,
   readElectronicSignatureImage,
   readDocumentElectronicSignatures,
   DOCUMENT_SIGNATURE_MAX_DATA_LENGTH,
 } from 'src/lib/document-electronic-signatures';
-import { isDocumentLink, isDirectiveColor, readDirectiveLine, isDirectiveFontSize, DIRECTIVE_ALIGNMENTS, DIRECTIVE_TEXT_TRANSFORMS, documentDirectiveBlockHtml, appendDocumentDirectiveBlocks } from 'src/lib/document-directive-block';
+import {
+  DirectiveBlockTextSchema,
+  MAX_DOCUMENT_DIRECTIVE_STEPS,
+  MAX_DOCUMENT_DIRECTIVE_DETAILS_LENGTH,
+  MAX_DOCUMENT_DIRECTIVE_ADDRESSEE_LENGTH,
+} from 'src/lib/document-directive-plan';
+import { isDocumentLink, isDirectiveColor, readDirectiveLine, isDirectiveFontSize, DIRECTIVE_ALIGNMENTS, DIRECTIVE_TEXT_TRANSFORMS, documentDirectiveBlockHtml, appendDocumentDirectiveBlocks, positionedIncomingDirectiveHtml } from 'src/lib/document-directive-block';
 
+import { EXTERNAL_DOCUMENT_TYPES } from 'src/sections/documents/document-catalog';
 import {
   incomingDocumentPath,
   documentAttachmentPath,
+  incomingReceiptFilename,
+  INCOMING_DOCUMENT_TYPES,
   INCOMING_DOCUMENT_BUCKET,
   DocumentAttachmentSchema,
 } from 'src/sections/documents/incoming-registration-schema';
@@ -79,6 +83,8 @@ const WORK_FIELDS =
 const DOCUMENT_FIELDS =
   'title, purpose, status, template_slug, updated_at, document_number, reference_number:content->>documentNumber, author:app_users!school_user_documents_created_by_fkey(first_name, last_name, avatar_url)';
 
+const ACKNOWLEDGMENT_ONLY_ROLES = ['CONTACT_GROUP', 'ACKNOWLEDGER', 'WORKFLOW_NOTICE'];
+
 export async function GET(request: Request) {
   const caller = await authorize(request);
   if (!caller) return fail('ไม่มีสิทธิ์เข้าถึงงานเอกสาร', 403);
@@ -93,7 +99,7 @@ export async function GET(request: Request) {
     const findTask = (filter: string) => {
       const query = supabaseAdmin
         .from('school_document_work')
-        .select(`${workFields}, document:school_user_documents!school_document_work_document_id_fkey(id, created_by, title, purpose, document_number, content, incoming_registration, status, created_at, submitted_at, updated_at, template_slug, author:app_users!school_user_documents_created_by_fkey(first_name, last_name, avatar_url))`)
+        .select(`${workFields}, document:school_user_documents!school_document_work_document_id_fkey(id, created_by, title, purpose, document_number, content, incoming_registration, outgoing_registration, status, created_at, submitted_at, updated_at, template_slug, author:app_users!school_user_documents_created_by_fkey(first_name, last_name, avatar_url))`)
         .eq('school_id', caller.schoolId)
         .eq('document.school_id', caller.schoolId)
         .not('document.status', 'in', '(reserved,cancelled)')
@@ -127,7 +133,8 @@ export async function GET(request: Request) {
       document.content?.attachmentFiles
     );
     const files = parsedFiles.data ?? [];
-    const original = document.incoming_registration?.documentFile;
+    const registration = document.incoming_registration;
+    const original = registration?.documentFile;
     const attachment = params.get('attachment');
     if (attachment !== null) {
       const selected = files.find((file) => file.id === attachment);
@@ -136,6 +143,39 @@ export async function GET(request: Request) {
       const path = selected
         ? documentAttachmentPath(caller.schoolId, document.created_by, document.id, selected.id)
         : incomingDocumentPath(caller.schoolId, document.created_by, document.id);
+      const previewOriginal = attachment === 'original' && params.get('preview') === '1';
+      if (previewOriginal || (attachment === 'original' && registration?.receiptStampSchoolName)) {
+        try {
+          const stored = await supabaseAdmin.storage.from(INCOMING_DOCUMENT_BUCKET).download(path);
+          if (stored.error) return fail('เปิดไฟล์แนบไม่สำเร็จ', 500);
+          if (!registration?.receiptStampSchoolName) {
+            if (!INCOMING_DOCUMENT_TYPES.some((type) => type === stored.data.type)) {
+              return fail('ไฟล์นี้ไม่รองรับการแสดงตัวอย่าง', 415);
+            }
+            return new NextResponse(stored.data, {
+              headers: {
+                ...headers,
+                'Content-Type': stored.data.type,
+                'X-Content-Type-Options': 'nosniff',
+              },
+            });
+          }
+          const { stampedIncomingReceipt } = await import('src/lib/incoming-receipt-stamp-pdf');
+          const stamped = await stampedIncomingReceipt(stored.data, registration);
+          return new NextResponse(stamped, {
+            headers: {
+              ...headers,
+              'Content-Type': 'application/pdf',
+              'X-Content-Type-Options': 'nosniff',
+              ...(!previewOriginal && {
+                'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(incomingReceiptFilename(file.name))}`,
+              }),
+            },
+          });
+        } catch {
+          return fail('สร้างไฟล์ประทับตรารับเข้าไม่สำเร็จ', 500);
+        }
+      }
       const { data: signed, error: storageError } = await supabaseAdmin.storage
         .from(INCOMING_DOCUMENT_BUCKET)
         .createSignedUrl(path, 60, { download: file.name });
@@ -145,13 +185,16 @@ export async function GET(request: Request) {
     const sourceWork = task.source_work_id
       ? await supabaseAdmin
           .from('school_document_work')
-          .select('assignee_name, note')
+          .select('assignee_name, note, assignee:app_users!school_document_work_assignee_id_fkey(avatar_url)')
+          .eq('assignee.school_id', caller.schoolId)
           .eq('id', task.source_work_id)
           .eq('school_id', caller.schoolId)
           .eq('document_id', document.id)
           .maybeSingle()
       : null;
     if (sourceWork?.error) return fail('โหลดข้อมูลการส่งต่อไม่สำเร็จ', 500);
+    const sourceAssignee = sourceWork?.data?.assignee;
+    const sourcePerson = Array.isArray(sourceAssignee) ? sourceAssignee[0] : sourceAssignee;
     const signatures = readDocumentElectronicSignatures(document.content?.electronicSignatures);
     const signatureSlots =
       document.status === 'submitted' &&
@@ -162,18 +205,30 @@ export async function GET(request: Request) {
             .blocks.map(({ key, index }) => ({ key, index }))
             .filter(({ key }) => key.split(':')[1] === caller.sub && !signatures[key])
         : [];
+    const documentTypeName = registration
+      ? registration.documentTypeName?.trim() || EXTERNAL_DOCUMENT_TYPES.incoming
+      : document.content?.documentTypeName?.trim() ||
+        (document.outgoing_registration ? EXTERNAL_DOCUMENT_TYPES.outgoing : 'เอกสารภายใน');
     return NextResponse.json(
       {
         title: document.title,
+        documentTypeName,
         documentId: document.id,
         createdAt: document.created_at,
         submittedAt: document.submitted_at,
         author: document.author,
         forwardedFrom: sourceWork?.data
-          ? { ...sourceWork.data, note: task.forward_note ?? sourceWork.data.note }
+          ? {
+              assignee_name: sourceWork.data.assignee_name,
+              avatar_url: sourcePerson?.avatar_url ?? null,
+              note: task.forward_note ?? sourceWork.data.note,
+            }
           : null,
         canManageWork:
-          task.assignee_id === caller.sub && !task.completed_at && document.status === 'submitted',
+          task.assignee_id === caller.sub &&
+          !task.completed_at &&
+          !ACKNOWLEDGMENT_ONLY_ROLES.includes(task.role_code) &&
+          document.status === 'submitted',
 
         task: {
           role_code: task.role_code,
@@ -184,6 +239,7 @@ export async function GET(request: Request) {
         },
         canComplete:
           !task.completed_at &&
+          task.role_code !== 'CONTACT_GROUP_NOTICE' &&
           (task.assignee_id === caller.sub ||
             (task.assignee_id === null &&
               ((task.role_code === 'WORKFLOW_NUMBER' && queues?.canIssue) ||
@@ -193,11 +249,19 @@ export async function GET(request: Request) {
         revision: document.updated_at,
         status: document.status,
         number: document.document_number || document.content?.documentNumber,
+        issuedNumber: document.document_number,
         content: document.content,
         templateSlug: document.template_slug,
         purpose: document.purpose,
         files: [
-          ...(original ? [{ id: 'original', name: original.name }] : []),
+          ...(original
+            ? [{
+                id: 'original',
+                name: registration?.receiptStampSchoolName
+                  ? incomingReceiptFilename(original.name)
+                  : original.name,
+              }]
+            : []),
           ...files.map(({ id: fileId, name }) => ({ id: fileId, name })),
         ],
       },
@@ -283,7 +347,7 @@ export async function POST(request: Request) {
   if (sourceWorkId) {
     const { data: source, error: sourceError } = await supabaseAdmin
       .from('school_document_work')
-      .select('id')
+      .select('role_code')
       .eq('school_id', caller.schoolId)
       .eq('id', sourceWorkId)
       .eq('document_id', documentId)
@@ -292,6 +356,9 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (sourceError) return fail('ตรวจสอบงานต้นทางไม่สำเร็จ', 500);
     if (!source) return fail('ไม่พบงานที่คุณสามารถส่งต่อได้', 404);
+    if (ACKNOWLEDGMENT_ONLY_ROLES.includes(source.role_code)) {
+      return fail('งานนี้มีสิทธิ์รับทราบเท่านั้น', 403);
+    }
   }
 
   const documentQuery = supabaseAdmin
@@ -416,6 +483,8 @@ const DirectiveStepSchema = z.object({
     .refine((image) => Boolean(readElectronicSignatureImage(image) && readDocumentImageSource(image))).optional(),
   signatureDate: z.iso.date().optional(),
   blockDate: z.iso.date().optional(),
+  blockTextHtml: DirectiveBlockTextSchema.optional(),
+  signatureCaptionHtml: DirectiveBlockTextSchema.optional(),
   ...DirectiveLineFormatSchema.shape,
   lineFormats: z.record(z.string().refine(readDirectiveLine), DirectiveLineFormatSchema).optional(),
   position: z.string().refine((value) => Boolean(readDocumentSignaturePosition(value))).optional(),
@@ -442,11 +511,14 @@ const CompletionSchema = z.object({
 async function confirmDirectives(
   caller: NonNullable<Awaited<ReturnType<typeof authorize>>>,
   { id, directives, result, note, signature }: z.infer<typeof CompletionSchema>,
-  document: { content: { bodyHtml?: string; body: string } },
+  document: { content: { bodyHtml?: string; body: string }; incoming_registration: unknown },
   senderName: string
 ) {
   if (!directives) return fail('ไม่พบการเกษียนที่แทรกในหนังสือ', 400);
   const { steps, revision } = directives;
+  if (steps.some((step) => (step.blockTextHtml !== undefined || step.signatureCaptionHtml !== undefined) && (!step.position || !document.incoming_registration))) {
+    return fail('แก้ข้อความบน PDF ได้เฉพาะบล็อกเกษียนของหนังสือรับที่จัดวางแล้ว', 400);
+  }
   const personIds = [...new Set(steps.flatMap(({ assigneeIds }) => assigneeIds))];
   if (personIds.length > 100) return fail('เลือกผู้รับได้สูงสุด 100 คนต่อการยืนยัน', 400);
   const typeIds = [...new Set(steps.map(({ directiveTypeId }) => directiveTypeId))];
@@ -475,12 +547,18 @@ async function confirmDirectives(
   const groups = steps.map((step) => {
     const name = typesById.get(step.directiveTypeId)!;
     const recipients = step.assigneeIds.map((personId) => ({ id: personId, name: names.get(personId)! }));
-    blocks.push(documentDirectiveBlockHtml({
+    const block = {
       ...step,
       name,
       assignee: recipients.map((person) => person.name).join(', '),
       signedByName: step.signatureImage ? senderName.trim().slice(0, 200) : undefined,
-    }));
+      blockTextIncludesAssignee: Boolean(step.blockTextHtml),
+    };
+    blocks.push(
+      step.blockTextHtml || step.signatureCaptionHtml !== undefined
+        ? positionedIncomingDirectiveHtml(block)
+        : documentDirectiveBlockHtml(block)
+    );
     return {
       code: `DIRECTIVE_${step.directiveTypeId}`,
       name,
@@ -519,6 +597,17 @@ export async function PATCH(request: Request) {
       .object({ id: z.uuid(), note: z.string().trim().min(1).max(2000) })
       .safeParse(body);
     if (!input.success) return fail('กรุณาระบุข้อความเกษียนไม่เกิน 2,000 ตัวอักษร', 400);
+    const { data: task, error: taskError } = await supabaseAdmin
+      .from('school_document_work')
+      .select('role_code')
+      .eq('id', input.data.id)
+      .eq('school_id', caller.schoolId)
+      .eq('assignee_id', caller.sub)
+      .maybeSingle();
+    if (taskError) return fail('ตรวจสอบสิทธิ์เกษียนไม่สำเร็จ', 500);
+    if (!task || ACKNOWLEDGMENT_ONLY_ROLES.includes(task.role_code)) {
+      return fail('ไม่มีสิทธิ์เกษียนงานนี้', 403);
+    }
     const { data, error } = await supabaseAdmin.rpc('annotate_document_work', {
       target_school: caller.schoolId,
       target_work: input.data.id,
@@ -536,16 +625,22 @@ export async function PATCH(request: Request) {
   if (!queues) return fail('ตรวจสอบคิวงานไม่สำเร็จ', 500);
   const { data: task, error: taskError } = await supabaseAdmin
     .from('school_document_work')
-    .select('role_code, assignee_id, assignee_name, document_id, document:school_user_documents!inner(id)')
+    .select('role_code, assignee_id, assignee_name, sender_id, document_id, completed_at, document:school_user_documents!inner(id)')
     .eq('school_id', caller.schoolId)
     .eq('id', id)
     .or(queues.filter)
     .eq('document.school_id', caller.schoolId)
     .not('document.status', 'in', '(reserved,cancelled)')
-    .is('completed_at', null)
     .maybeSingle();
   if (taskError) return fail('ตรวจสอบงานไม่สำเร็จ', 500);
   if (!task) return fail('ไม่พบงานที่รอดำเนินการ', 404);
+  if (task.role_code === 'CONTACT_GROUP_NOTICE' && !directives) {
+    return fail('หนังสือนี้แจ้งเพื่อทราบและไม่ต้องยืนยันรับทราบ', 400);
+  }
+  if (task.completed_at) return fail('งานนี้ดำเนินการแล้ว', 409);
+  if (directives && ACKNOWLEDGMENT_ONLY_ROLES.includes(task.role_code)) {
+    return fail('งานนี้มีสิทธิ์รับทราบเท่านั้น', 403);
+  }
   if (task.role_code === 'SIGNATORY') {
     if (!signature) return fail('กรุณาลงลายเซ็นก่อนยืนยัน', 400);
     const image = readElectronicSignatureImage(signature.image);
@@ -569,7 +664,7 @@ export async function PATCH(request: Request) {
 
     const { data: document, error: documentError } = await supabaseAdmin
       .from('school_user_documents')
-      .select('content, updated_at, status')
+      .select('content, updated_at, status, incoming_registration')
       .eq('id', task.document_id)
       .eq('school_id', caller.schoolId)
       .maybeSingle();
@@ -592,7 +687,7 @@ export async function PATCH(request: Request) {
       if (slots.length !== 1 || directives.revision !== signature.revision || !document.content) {
         return fail('กรุณาแทรกการเกษียนและตรวจเอกสารก่อนยืนยันลายเซ็นสุดท้าย', 409);
       }
-      return confirmDirectives(caller, input.data, { content: document.content }, task.assignee_name);
+      return confirmDirectives(caller, input.data, document, task.assignee_name);
     }
     const { data: signed, error: signError } = await supabaseAdmin.rpc('sign_document_work_slot', {
       target_school: caller.schoolId,
@@ -608,6 +703,68 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ success: true, completed: slots.length === 1 }, { headers });
   }
   if (signature) return fail('งานนี้ไม่มีสิทธิ์ลงลายเซ็น', 403);
+  if (task.role_code === 'INCOMING_REVIEW' && result === 'returned') {
+    if (task.assignee_id !== caller.sub) return fail('ไม่มีสิทธิ์ส่งคืนงานนี้', 403);
+    if (!note || directives) return fail('กรุณาระบุเหตุผลที่ไม่รับพิจารณา', 400);
+    if (!task.sender_id) return fail('ไม่พบผู้ส่งหนังสือสำหรับส่งคืน', 409);
+
+    const [document, sender] = await Promise.all([
+      supabaseAdmin
+        .from('school_user_documents')
+        .select('content, updated_at')
+        .eq('id', task.document_id)
+        .eq('school_id', caller.schoolId)
+        .eq('status', 'submitted')
+        .not('incoming_registration', 'is', null)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('app_users')
+        .select('id, name_prefix, first_name, last_name, role')
+        .eq('id', task.sender_id)
+        .eq('school_id', caller.schoolId)
+        .eq('is_active', true)
+        .in('role', ['teacher', 'school_admin'])
+        .maybeSingle(),
+    ]);
+    if (document.error || sender.error) return fail('ตรวจสอบข้อมูลส่งคืนไม่สำเร็จ', 500);
+    if (!document.data?.content) return fail('หนังสือฉบับนี้ส่งคืนไม่ได้แล้ว', 409);
+    if (
+      !sender.data ||
+      !(await canViewViaPermission(
+        { ...caller, sub: sender.data.id, role: sender.data.role },
+        'documents.access'
+      ))
+    ) {
+      return fail('ผู้ส่งหนังสือไม่พร้อมรับงานคืน', 409);
+    }
+
+    const recipientName =
+      [sender.data.name_prefix, sender.data.first_name, sender.data.last_name]
+        .filter(Boolean)
+        .join(' ') || 'ผู้ส่งหนังสือ';
+    const { data, error } = await supabaseAdmin.rpc('confirm_document_work_directives', {
+      target_school: caller.schoolId,
+      target_work: id,
+      sender: caller.sub,
+      expected_revision: document.data.updated_at,
+      rendered_body: appendDocumentDirectiveBlocks(document.data.content, []),
+      directives: [{
+        code: `INCOMING_REVIEW_RETURN_${id}`,
+        name: 'ส่งคืนจากการพิจารณา',
+        recipients: [{ id: sender.data.id, name: recipientName }],
+        annotation: note,
+      }],
+      work_result: 'returned',
+      work_note: note,
+      signature_slot: null,
+      signature_image: null,
+    });
+    if (['23505', '23514'].includes(error?.code ?? '') || (!error && !data)) {
+      return fail('สถานะงานเปลี่ยนแล้ว กรุณาโหลดใหม่', 409);
+    }
+    if (error) return fail('ส่งหนังสือคืนไม่สำเร็จ', 500);
+    return NextResponse.json({ success: true }, { headers });
+  }
   if ((task.role_code === 'APPROVER') === (result === 'done')) {
     return fail('ผลดำเนินการไม่ตรงกับหน้าที่', 400);
   }
@@ -615,7 +772,7 @@ export async function PATCH(request: Request) {
     if (task.assignee_id !== caller.sub) return fail('ไม่มีสิทธิ์เกษียนหนังสือฉบับนี้', 403);
     const { data: document, error } = await supabaseAdmin
       .from('school_user_documents')
-      .select('content, updated_at')
+      .select('content, updated_at, incoming_registration')
       .eq('id', task.document_id)
       .eq('school_id', caller.schoolId)
       .eq('status', 'submitted')
@@ -624,7 +781,7 @@ export async function PATCH(request: Request) {
     if (!document?.content || document.updated_at !== directives.revision) {
       return fail('เอกสารเปลี่ยนแล้ว กรุณาโหลดใหม่ก่อนยืนยัน', 409);
     }
-    return confirmDirectives(caller, input.data, { content: document.content }, task.assignee_name);
+    return confirmDirectives(caller, input.data, document, task.assignee_name);
   }
   let claim: { assignee_id: string; assignee_name: string } | undefined;
   if (task.assignee_id === null) {

@@ -34,7 +34,6 @@ import LinearProgress from '@mui/material/LinearProgress';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
-import { RouterLink } from 'src/routes/components';
 
 import { TemplateAIDialog } from 'src/features/ai/components/template-ai-dialog';
 import { defaultTemplateContent } from 'src/features/templates/template-defaults';
@@ -52,6 +51,7 @@ import {
 import { toast } from 'src/components/snackbar';
 import { Form } from 'src/components/hook-form';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -1433,16 +1433,11 @@ export function LessonPlanFormView({
       }}
     >
       <Box>
-        <Button
-          component={RouterLink}
+        <BackButton
           href={returnPath}
-          color="inherit"
-          size="small"
-          startIcon={<RemixIcon icon="eva:arrow-ios-back-fill" />}
-          sx={{ mb: 1.5, color: 'text.secondary' }}
-        >
-          {isTemplateMode ? 'กลับไปหน้า Template แผนการสอน' : 'กลับไปหน้าแผนการสอน'}
-        </Button>
+          label={isTemplateMode ? 'กลับไปหน้า Template แผนการสอน' : 'กลับไปหน้าแผนการสอน'}
+          sx={{ mb: 1.5 }}
+        />
       </Box>
       <Box
         sx={{

@@ -22,7 +22,7 @@ export const DocumentTemplateSchema = z.object({
   }),
 });
 
-export const SchoolDocumentTemplateSchema = DocumentTemplateSchema.extend({
+export const SystemDocumentTemplateSchema = DocumentTemplateSchema.extend({
   content: DocumentTemplateSchema.shape.content.extend({
     ...DocumentContentSchema.pick({
       dueDate: true,
@@ -30,13 +30,17 @@ export const SchoolDocumentTemplateSchema = DocumentTemplateSchema.extend({
       references: true,
       remark: true,
       attachments: true,
-      signers: true,
-      directivePlan: true,
     }).shape,
     attachmentFiles: z
       .array(DocumentAttachmentSchema.extend({ size: z.number().int().positive().optional() }))
       .max(DOCUMENT_ATTACHMENT_LIMIT)
       .optional(),
+  }),
+});
+
+export const SchoolDocumentTemplateSchema = SystemDocumentTemplateSchema.extend({
+  content: SystemDocumentTemplateSchema.shape.content.extend({
+    ...DocumentContentSchema.pick({ signers: true, directivePlan: true }).shape,
   }),
 });
 

@@ -179,6 +179,16 @@ export function sanitizeDocumentRichText(html: string, preserveSpacing = false):
         )
       )
       .join('');
+    if (tag === 'div') {
+      const attributes = tree.getAttrList(node);
+      const id = readDocumentDirectiveBlock(
+        attributes.find(({ name }) => name === DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE)?.value
+      );
+      const position = attributes.find(({ name }) => name === DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE)?.value;
+      if (id && position && readDocumentSignaturePosition(position)) {
+        return `<div ${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}="${id}" ${DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE}="${position}">${content}</div>`;
+      }
+    }
     if (!allowedTags.has(tag)) return content;
 
     const attributes = tree.getAttrList(node);

@@ -9,7 +9,7 @@ import {
   DOCUMENT_NUMBER_PERMISSION_DENIED,
 } from 'src/lib/document-number-permission';
 
-import { getSchoolDocumentTemplate } from 'src/sections/documents/document-catalog';
+import { EXTERNAL_DOCUMENT_TYPES, getSchoolDocumentTemplate } from 'src/sections/documents/document-catalog';
 import {
   DocumentContentSchema,
   getDocumentSigningError,
@@ -31,6 +31,7 @@ import { validateDocumentDepartments } from './validate-document-department';
 
 const DOCUMENT_FIELDS =
   'id, school_id, created_by, template_slug, title, purpose, content, incoming_registration, document_number, document_sequence, requested_document_sequence, planned_date, reserved_at, status, submitted_at, completed_at, created_at, updated_at';
+const EXTERNAL_TYPE_NAMES = [...Object.values(EXTERNAL_DOCUMENT_TYPES), 'หนังสือส่งออกภายนอก'];
 
 async function authorize(request: Request) {
   const caller = requireRole(request, ['school_admin', 'teacher']);
@@ -49,7 +50,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์เข้าถึงเอกสาร' }, { status: 403 });
   }
 
-  const { data, error } = await supabaseAdmin
+  const internalOnly = new URL(request.url).searchParams.get('scope') === 'internal';
+  const query = supabaseAdmin
     .from('school_user_documents')
     .select(`${DOCUMENT_FIELDS}, current_work:school_document_work!school_document_work_document_id_fkey(assignee_name, role_name)`)
     .eq('current_work.school_id', caller.schoolId)
@@ -57,12 +59,35 @@ export async function GET(request: Request) {
     .eq('school_id', caller.schoolId)
     .eq('created_by', caller.sub)
     .order('updated_at', { ascending: false });
+  if (internalOnly) query.is('incoming_registration', null).is('outgoing_registration', null);
+
+  const [{ data, error }, externalTypes] = await Promise.all([
+    query,
+    internalOnly
+      ? supabaseAdmin
+          .from('school_document_types')
+          .select('id')
+          .eq('school_id', caller.schoolId)
+          .in('name', EXTERNAL_TYPE_NAMES)
+      : null,
+  ]);
 
   if (error) {
     return NextResponse.json({ message: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ documents: data ?? [] });
+  if (externalTypes?.error) {
+    return NextResponse.json({ message: 'โหลดประเภทเอกสารไม่สำเร็จ' }, { status: 500 });
+  }
+
+  const externalIds = new Set(externalTypes?.data?.map(({ id }) => id));
+  const documents = (data ?? []).filter(({ content, template_slug }) => {
+    if (!internalOnly) return true;
+    const typeName =
+      content?.documentTypeName?.trim() || getSchoolDocumentTemplate(template_slug)?.code || '';
+    return !externalIds.has(content?.documentTypeId) && !EXTERNAL_TYPE_NAMES.includes(typeName);
+  });
+  return NextResponse.json({ documents });
 }
 
 export async function POST(request: Request) {

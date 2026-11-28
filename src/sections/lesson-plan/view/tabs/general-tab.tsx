@@ -2,15 +2,13 @@ import type { ComponentProps } from 'react';
 import type { LessonPlanAssignment } from '../../lesson-plan-actions';
 
 import { memo } from 'react';
-import { Controller, useFormContext } from 'react-hook-form';
+import { useWatch, useFormContext } from 'react-hook-form';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import Autocomplete from '@mui/material/Autocomplete';
 
 import { TemplateCoverFields } from 'src/features/templates/components/template-cover-fields';
 
@@ -58,7 +56,8 @@ export const GeneralTab = memo(function GeneralTab({
   onLogoDrop,
   onLogoRemove,
 }: GeneralTabProps) {
-  const { control } = useFormContext();
+  const { control, setValue } = useFormContext();
+  const unitId = useWatch({ control, name: 'unitId' });
   const learningUnits = selectedAssignment?.subject?.learning_units_structured ?? [];
 
   return (
@@ -121,78 +120,44 @@ export const GeneralTab = memo(function GeneralTab({
                 gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(0, 1fr) 112px' },
               }}
             >
-              <Controller
+              <Field.Autocomplete
                 name="teacherAssignmentId"
-                control={control}
-                render={({ field, fieldState: { error } }) => (
-                  <Autocomplete
-                    size="small"
-                    disabled={!isEditable}
-                    options={assignmentOptions}
-                    value={selectedAssignment ?? null}
-                    getOptionKey={(option) => option.id}
-                    getOptionLabel={(option) =>
-                      [
-                        option.subject?.code,
-                        option.subject?.name,
-                        option.classroom?.name,
-                        option.semester?.name,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
-                    }
-                    onBlur={field.onBlur}
-                    onChange={(_, option) => {
-                      const id = option?.id ?? '';
-                      field.onChange(id);
-                      onSelectAssignment(id);
-                    }}
-                    noOptionsText="ไม่พบรายวิชาและห้องเรียน"
-                    renderInput={(params) => (
-                      <TextField
-                        {...params}
-                        inputRef={field.ref}
-                        required
-                        label="รายวิชาและห้องเรียน"
-                        error={!!error}
-                        helperText={error?.message}
-                      />
-                    )}
-                    sx={{ gridColumn: learningUnits.length ? '1 / -1' : undefined }}
-                  />
-                )}
+                label="รายวิชาและห้องเรียน"
+                required
+                size="small"
+                disabled={!isEditable}
+                options={assignmentOptions}
+                value={selectedAssignment ?? null}
+                getOptionKey={(option) => option.id}
+                getOptionLabel={(option) =>
+                  [option.subject?.code, option.subject?.name, option.classroom?.name, option.semester?.name]
+                    .filter(Boolean)
+                    .join(' · ')
+                }
+                onChange={(_, option) => {
+                  const assignmentId = option?.id ?? '';
+                  setValue('teacherAssignmentId', assignmentId, { shouldDirty: true, shouldValidate: true });
+                  onSelectAssignment(assignmentId);
+                }}
+                noOptionsText="ไม่พบรายวิชาและห้องเรียน"
+                sx={{ gridColumn: learningUnits.length ? '1 / -1' : undefined }}
               />
               {learningUnits.length ? (
-                <Controller
+                <Field.Autocomplete
                   name="unitId"
-                  control={control}
-                  render={({ field, fieldState: { error } }) => (
-                    <Autocomplete
-                      size="small"
-                      disabled={!isEditable}
-                      options={learningUnits}
-                      value={learningUnits.find((unit) => unit.id === field.value) ?? null}
-                      getOptionKey={(unit) => unit.id}
-                      getOptionLabel={(unit) => [unit.code, unit.name].filter(Boolean).join(' · ')}
-                      onBlur={field.onBlur}
-                      onChange={(_, unit) => {
-                        field.onChange(unit?.id ?? null);
-                        onSelectUnit(unit?.id ?? '');
-                      }}
-                      noOptionsText="ไม่พบหน่วยการเรียนรู้"
-                      renderInput={(params) => (
-                        <TextField
-                          {...params}
-                          inputRef={field.ref}
-                          label="หน่วยการเรียนรู้จากรายวิชา"
-                          error={!!error}
-                          helperText={
-                            error?.message ?? 'เลือกแล้วระบบจะเติมชื่อหน่วยและจำนวนคาบตั้งต้นให้'
-                          }
-                        />
-                      )}
-                    />
-                  )}
+                  label="หน่วยการเรียนรู้จากรายวิชา"
+                  helperText="เลือกแล้วระบบจะเติมชื่อหน่วยและจำนวนคาบตั้งต้นให้"
+                  size="small"
+                  disabled={!isEditable}
+                  options={learningUnits}
+                  value={learningUnits.find((unit) => unit.id === unitId) ?? null}
+                  getOptionKey={(unit) => unit.id}
+                  getOptionLabel={(unit) => [unit.code, unit.name].filter(Boolean).join(' · ')}
+                  onChange={(_, unit) => {
+                    setValue('unitId', unit?.id ?? null, { shouldDirty: true, shouldValidate: true });
+                    onSelectUnit(unit?.id ?? '');
+                  }}
+                  noOptionsText="ไม่พบหน่วยการเรียนรู้"
                 />
               ) : null}
               <Field.Text

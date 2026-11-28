@@ -19,10 +19,10 @@ import LinearProgress from '@mui/material/LinearProgress';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { paths } from 'src/routes/paths';
-import { RouterLink } from 'src/routes/components';
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { BackButton } from 'src/components/back-button/back-button';
 
 import {
   getStudentQuiz,
@@ -123,15 +123,7 @@ export function StudentQuizView({ assignmentId }: Props) {
 
   return (
     <Container maxWidth="lg" sx={{ pb: 6 }}>
-      <Button
-        component={RouterLink}
-        href={paths.student.assignments}
-        color="inherit"
-        startIcon={<RemixIcon icon="solar:reply-bold" />}
-        sx={{ mb: 2 }}
-      >
-        กลับไปรายการงาน
-      </Button>
+      <BackButton href={paths.student.assignments} label="กลับไปรายการงาน" sx={{ mb: 2 }} />
 
       <Card
         sx={{
@@ -214,14 +206,7 @@ export function StudentQuizView({ assignmentId }: Props) {
               ครูผู้สอนตั้งค่าไม่แสดงคะแนนทันที สามารถตรวจสอบคะแนนได้เมื่อครูประกาศผล
             </Alert>
           )}
-          <Button
-            component={RouterLink}
-            href={paths.student.assignments}
-            variant="contained"
-            sx={{ mt: 3 }}
-          >
-            กลับไปรายการงาน
-          </Button>
+          <BackButton href={paths.student.assignments} label="กลับไปรายการงาน" sx={{ mt: 3 }} />
         </Card>
       ) : !quiz.attempt ? (
         <Card variant="outlined" sx={{ p: { xs: 2.5, sm: 4 } }}>
