@@ -55,6 +55,9 @@ export function DocumentEditorView({
   const schoolId = user?.school_id;
   const params = useSearchParams();
   const templateMode = templateEditorSlug !== undefined;
+  const teacherView = user?.role === 'teacher';
+  const adminEditorLayout = user?.role === 'school_admin' || (teacherView && !templateMode);
+  const schoolTemplateScope = teacherView ? [{ publishedOnly: true }] : [];
   const copyDocumentId = !id && !templateMode ? params.get('copyDocument') : null;
   const copiedSchoolSlug = templateEditorSlug === null ? params.get('copyTemplate') : null;
   const copiedSystemSlug = templateEditorSlug === null ? params.get('copySystemTemplate') : null;
@@ -69,7 +72,7 @@ export function DocumentEditorView({
     systemSlug ??
     (templateMode ? templateEditorSlug : copyDocumentId ? null : params.get('template'));
   const needsSavedTemplate = Boolean(
-    (systemSlug || user?.role === 'school_admin') &&
+    (systemSlug || adminEditorLayout) &&
     !id &&
     chosenSlug &&
     (systemSlug || templateMode || !getSchoolDocumentTemplate(chosenSlug))
@@ -77,10 +80,10 @@ export function DocumentEditorView({
   const storedTemplate = useQuery({
     queryKey: systemSlug
       ? [SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY, 'published', schoolId, chosenSlug]
-      : [DOCUMENT_TEMPLATES_QUERY_KEY, schoolId, chosenSlug],
+      : [DOCUMENT_TEMPLATES_QUERY_KEY, schoolId, chosenSlug, ...schoolTemplateScope],
     queryFn: ({ signal }) => getSavedDocumentTemplate(chosenSlug!, signal, Boolean(systemSlug)),
     enabled: Boolean(
-      (systemSlug || user?.role === 'school_admin') && schoolId && !id && chosenSlug
+      (systemSlug || adminEditorLayout) && schoolId && !id && chosenSlug
     ),
   });
   const templateData =
@@ -183,7 +186,6 @@ export function DocumentEditorView({
   const editorReady = Boolean(
     school.data && (!id || doc.data) && (!copyDocumentId || copyDocument.data)
   );
-  const adminEditorLayout = user?.role === 'school_admin';
   const heading = (
     action?: ReactNode,
     title = doc.data?.title,
@@ -294,6 +296,7 @@ export function DocumentEditorView({
             key={`${user?.id}:${user?.school_id}:${id ?? (templateMode ? `template:${chosenSlug ?? 'new'}:${copyTitle}` : `new:${copyDocumentId ?? chosenSlug ?? ''}:${copyTitle}`)}`}
             heading={heading}
             adminEditorLayout={adminEditorLayout}
+            teacherView={teacherView}
             document={doc.data}
             copiedDocument={copyDocument.data?.source}
             copiedAttachments={copyDocument.data?.attachments ?? templateAttachments.data}
@@ -317,7 +320,7 @@ export function DocumentEditorView({
               (templateEditorSlug || systemSlug) && params.get('preview') === '1'
             )}
             onTemplateCreated={(slug) => router.replace(`${documents.templates}/${slug}`)}
-            defaultTemplateSlug={templateMode || user?.role === 'teacher' ? 'memo' : undefined}
+            defaultTemplateSlug={templateMode || (teacherView && fromExternalCorrespondence) ? 'memo' : undefined}
             initialDocumentType={
               user?.role === 'teacher' && fromExternalCorrespondence
                 ? (params.get('documentType') ?? undefined)

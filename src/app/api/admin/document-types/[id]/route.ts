@@ -3,7 +3,9 @@ import { NextResponse } from 'next/server';
 
 import { requireRole } from 'src/lib/auth-token';
 import { supabaseAdmin } from 'src/lib/supabase-admin';
-import { DOCUMENT_TYPE_FIELDS, UpdateDocumentTypeSchema } from 'src/lib/document-types';
+import { UpdateDocumentTypeSchema, DOCUMENT_TYPE_ADMIN_FIELDS } from 'src/lib/document-types';
+
+import { validateApprovalRoute } from '../approval-route';
 
 type RouteParams = { params: Promise<{ id: string }> };
 
@@ -19,7 +21,10 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return NextResponse.json({ message: 'ข้อมูลประเภทเอกสารไม่ถูกต้อง' }, { status: 400 });
   }
 
-  const { nameTh, nameEn, description, sourceRule, sortOrder, isActive } = result.data;
+  const { nameTh, nameEn, description, sourceRule, approvalRoute, sortOrder, isActive } = result.data;
+  const invalidRoute = await validateApprovalRoute(caller.schoolId, approvalRoute);
+  if (invalidRoute) return invalidRoute;
+
   const { data, error } = await supabaseAdmin
     .from('school_document_types')
     .update({
@@ -27,12 +32,13 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       name_en: nameEn || null,
       ...(description !== undefined && { description: description || null }),
       ...(sourceRule !== undefined && { source_rule: sourceRule }),
+      ...(approvalRoute !== undefined && { approval_route: approvalRoute }),
       sort_order: sortOrder,
       is_active: isActive,
     })
     .eq('school_id', caller.schoolId)
     .eq('id', id)
-    .select(DOCUMENT_TYPE_FIELDS)
+    .select(DOCUMENT_TYPE_ADMIN_FIELDS)
     .maybeSingle();
 
   if (error) {

@@ -18,7 +18,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
   import.meta.url
 ).toString();
-function PdfPages({ url }: { url: string }) {
+function PdfPages({ url, hidePageLabels }: { url: string; hidePageLabels: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [pages, setPages] = useState(0);
@@ -48,18 +48,20 @@ function PdfPages({ url }: { url: string }) {
                 '& canvas': { display: 'block', maxWidth: '100%', height: 'auto !important' },
               }}
             >
-              <Typography
-                variant="caption"
-                component="div"
-                sx={{
-                  p: 1,
-                  color: 'text.secondary',
-                  bgcolor: 'background.neutral',
-                  textAlign: 'center',
-                }}
-              >
-                หน้า {index + 1} / {pages}
-              </Typography>
+              {!hidePageLabels && (
+                <Typography
+                  variant="caption"
+                  component="div"
+                  sx={{
+                    p: 1,
+                    color: 'text.secondary',
+                    bgcolor: 'background.neutral',
+                    textAlign: 'center',
+                  }}
+                >
+                  หน้า {index + 1} / {pages}
+                </Typography>
+              )}
               <Page
                 pageNumber={index + 1}
                 width={width}
@@ -77,10 +79,12 @@ export default function PdfDocumentPreview({
   document,
   fileName,
   label,
+  hidePageLabels = false,
 }: {
   document: ReactElement<ComponentProps<typeof RenderDocument>>;
   fileName: string;
   label: string;
+  hidePageLabels?: boolean;
 }) {
   return (
     <BlobProvider document={document}>
@@ -117,7 +121,7 @@ export default function PdfDocumentPreview({
               กำลังสร้างเอกสาร…
             </Typography>
           ) : (
-            <PdfPages key={url} url={url} />
+            <PdfPages key={url} url={url} hidePageLabels={hidePageLabels} />
           )}
         </Box>
       )}

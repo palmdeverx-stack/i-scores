@@ -19,16 +19,22 @@ export type UserDocument = {
   id: string;
   school_id: string;
   created_by: string;
+  current_work?: { assignee_name: string; role_name: string }[];
   workflow?:
     | {
         id: string;
-        assignee_id: string;
+        assignee_id: string | null;
         assignee_name: string;
         role_code: string;
         role_name: string;
         created_at: string;
         due_date: string | null;
         note: string | null;
+        forward_note?: string | null;
+        source_work_id?: string | null;
+        directive_author_name?: string | null;
+        directive_author_avatar_url?: string | null;
+        assignee_avatar_url?: string | null;
         completed_at: string | null;
         result: 'done' | 'approved' | 'rejected' | 'returned' | null;
       }[]
@@ -77,6 +83,24 @@ export async function listExternalOrganizationOptions(): Promise<{ id: string; n
   if (!response.ok) throw new Error('โหลดหน่วยงานภายนอกไม่สำเร็จ');
   const { items } = await response.json();
   return items;
+}
+
+export async function assignDocumentWork(input: {
+  documentId: string;
+  assigneeId: string;
+  role: string;
+  dueDate?: string;
+  sourceWorkId?: string;
+}) {
+  const response = await fetch('/api/documents/work', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.message ?? 'มอบหมายงานไม่สำเร็จ');
+  }
 }
 
 export async function listMyDocuments(): Promise<UserDocument[]> {

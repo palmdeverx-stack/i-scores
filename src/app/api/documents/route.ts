@@ -13,6 +13,7 @@ import { getSchoolDocumentTemplate } from 'src/sections/documents/document-catal
 import {
   DocumentContentSchema,
   getDocumentSigningError,
+  DOCUMENT_TYPE_REQUIRED_MESSAGE,
 } from 'src/sections/documents/document-content';
 import {
   documentAttachmentPath,
@@ -50,7 +51,9 @@ export async function GET(request: Request) {
 
   const { data, error } = await supabaseAdmin
     .from('school_user_documents')
-    .select(DOCUMENT_FIELDS)
+    .select(`${DOCUMENT_FIELDS}, current_work:school_document_work!school_document_work_document_id_fkey(assignee_name, role_name)`)
+    .eq('current_work.school_id', caller.schoolId)
+    .is('current_work.completed_at', null)
     .eq('school_id', caller.schoolId)
     .eq('created_by', caller.sub)
     .order('updated_at', { ascending: false });
@@ -151,6 +154,9 @@ export async function POST(request: Request) {
       { message: 'เนื้อหาเอกสารไม่ถูกต้องหรือยาวเกินกำหนด' },
       { status: 400 }
     );
+  if (!reserve && !content?.data?.documentTypeId) {
+    return NextResponse.json({ message: DOCUMENT_TYPE_REQUIRED_MESSAGE }, { status: 400 });
+  }
   if (!reserve && content?.success) {
     const message = getDocumentSigningError(content.data);
     if (message) return NextResponse.json({ message }, { status: 400 });
@@ -186,9 +192,6 @@ export async function POST(request: Request) {
   if (reserve) {
     const existing = await findReservation();
     if (existing) return existing;
-  }
-  if (attachments.length && caller.role !== 'school_admin') {
-    return NextResponse.json({ message: 'ไม่มีสิทธิ์แนบไฟล์กับเอกสาร' }, { status: 403 });
   }
   const documentId = attachments.length ? crypto.randomUUID() : undefined;
   if (!(await validateDocumentDepartments(caller.schoolId, issueDepartmentId, (content?.success ? content.data.departmentId : undefined)))) {

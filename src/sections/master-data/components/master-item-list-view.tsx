@@ -1,8 +1,8 @@
 'use client';
 
-import type { DocumentSourceRule } from 'src/lib/document-types';
 import type { DocumentContactPerson } from 'src/lib/document-contact-groups';
 import type { ExternalOrganizationDetails } from 'src/lib/external-organizations';
+import type { DocumentSourceRule, DocumentApprovalRoute } from 'src/lib/document-types';
 
 import * as z from 'zod';
 import { useMemo, useState } from 'react';
@@ -50,8 +50,10 @@ import {
 } from 'src/lib/document-contact-groups';
 import {
   DOCUMENT_SOURCE_RULE_LABELS,
+  DocumentApprovalRouteSchema,
   allowsExternalOrganizations,
   allowsInternalOrganizations,
+  DEFAULT_DOCUMENT_APPROVAL_ROUTE,
   documentSourceRuleFromSelection,
 } from 'src/lib/document-types';
 
@@ -59,7 +61,10 @@ import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
 
 import { listSchoolTeachers } from 'src/sections/school/school-actions';
+import { listDocumentSigners } from 'src/sections/documents/document-actions';
+import { listDepartments } from 'src/sections/department-management/department-management-actions';
 import { ExternalOrganizationFields } from 'src/sections/document-master/view/external-organization-fields';
+import { DocumentApprovalRouteFields } from 'src/sections/document-master/view/document-approval-route-fields';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -73,6 +78,7 @@ type MasterItem = {
   description?: string | null;
   details?: ExternalOrganizationDetails | null;
   source_rule?: DocumentSourceRule;
+  approval_route?: DocumentApprovalRoute | null;
   sort_order?: number;
   is_active: boolean;
   is_system?: boolean;
@@ -94,6 +100,7 @@ const ItemSchema = z.object({
       }
     })
     .optional(),
+  approvalRoute: DocumentApprovalRouteSchema.optional(),
   allowInternal: z.boolean(),
   allowExternal: z.boolean(),
   sortOrder: z.string().regex(/^\d+$/, { error: 'ลำดับต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป' }),
@@ -103,6 +110,14 @@ const ItemSchema = z.object({
 const ContactGroupFormSchema = ItemSchema.extend({ nameTh: DocumentContactGroupNameSchema });
 
 type ItemForm = z.infer<typeof ItemSchema>;
+
+const approvalDestinationLabels: Record<DocumentApprovalRoute['destination'], string> = {
+  manual: 'กำหนดภายหลัง',
+  close: 'ปิดเรื่องและแจ้งผู้จัดทำ',
+  author: 'ส่งคืนผู้จัดทำ',
+  department: 'ส่งให้ฝ่ายหรือส่วนงาน',
+  person: 'ส่งให้ผู้รับผิดชอบ',
+};
 
 type Props<TItem extends MasterItem> = {
   title: string;
@@ -114,6 +129,7 @@ type Props<TItem extends MasterItem> = {
   showPeople?: boolean;
   showDescription?: boolean;
   showSourceRule?: boolean;
+  showApprovalRoute?: boolean;
   showExternalOrganizationDetails?: boolean;
   showSortOrder?: boolean;
   readOnly?: boolean;
@@ -126,6 +142,7 @@ type Props<TItem extends MasterItem> = {
     sortOrder: number;
     description?: string;
     sourceRule?: DocumentSourceRule;
+    approvalRoute?: DocumentApprovalRoute;
     details?: ExternalOrganizationDetails;
     people?: DocumentContactPerson[];
   }) => Promise<TItem>;
@@ -138,6 +155,7 @@ type Props<TItem extends MasterItem> = {
       isActive: boolean;
       description?: string;
       sourceRule?: DocumentSourceRule;
+      approvalRoute?: DocumentApprovalRoute;
       details?: ExternalOrganizationDetails;
       people?: DocumentContactPerson[];
     }
@@ -155,6 +173,7 @@ export function MasterItemListView<TItem extends MasterItem>({
   showPeople = false,
   showDescription = false,
   showSourceRule = false,
+  showApprovalRoute = false,
   showExternalOrganizationDetails = false,
   showSortOrder = true,
   readOnly = false,
@@ -175,6 +194,44 @@ export function MasterItemListView<TItem extends MasterItem>({
   const itemsQuery = useQuery({ queryKey, queryFn: listItems });
   const { user } = useAuthContext();
   const schoolId = user?.school_id ?? '';
+  const approvalDepartments = useQuery({
+    queryKey: ['departments'],
+    queryFn: listDepartments,
+    enabled:
+      showApprovalRoute &&
+      Boolean(
+        itemsQuery.data?.some(({ approval_route }) => approval_route?.destination === 'department')
+      ),
+  });
+  const approvalPeople = useQuery({
+    queryKey: ['document-approval-route-people', user?.school_id],
+    queryFn: ({ signal }) => listDocumentSigners(signal, { forWork: true }),
+    enabled:
+      showApprovalRoute &&
+      Boolean(
+        itemsQuery.data?.some(({ approval_route }) => approval_route?.destination === 'person')
+      ),
+  });
+
+  function approvalDestinationLabel(route?: DocumentApprovalRoute | null) {
+    if (route?.destination === 'department') {
+      const department = approvalDepartments.data?.find(({ id }) => id === route.departmentId);
+      if (department) {
+        const parent = approvalDepartments.data?.find(({ id }) => id === department.parent_id);
+        return parent ? `${parent.name} / ${department.name}` : department.name;
+      }
+      return approvalDepartments.isPending ? 'กำลังโหลดชื่อฝ่าย…' : 'ไม่พบชื่อฝ่ายปลายทาง';
+    }
+    if (route?.destination === 'person') {
+      const person = approvalPeople.data?.find(({ id }) => id === route.personId);
+      return (
+        person?.name ??
+        (approvalPeople.isPending ? 'กำลังโหลดชื่อผู้รับ…' : 'ไม่พบชื่อผู้รับผิดชอบ')
+      );
+    }
+    return approvalDestinationLabels[route?.destination ?? 'manual'];
+  }
+
   const staffQuery = useQuery({
     queryKey: ['school-teachers', schoolId],
     queryFn: () => listSchoolTeachers(schoolId),
@@ -200,6 +257,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       personNames: showPeople ? [] : undefined,
       description: '',
       details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
+      approvalRoute: showApprovalRoute ? DEFAULT_DOCUMENT_APPROVAL_ROUTE : undefined,
       allowInternal: false,
       allowExternal: false,
       sortOrder: '0',
@@ -213,6 +271,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       description: itemDescription,
       details,
       personNames,
+      approvalRoute,
       allowInternal,
       allowExternal,
       sortOrder,
@@ -223,6 +282,7 @@ export function MasterItemListView<TItem extends MasterItem>({
         ...values,
         ...(editableCode && !editingItem && { code }),
         sortOrder: Number(sortOrder),
+        ...(showApprovalRoute && { approvalRoute }),
         ...(showDescription && { description: itemDescription }),
         ...(showPeople && { people: (personNames ?? []).map((name) => ({ name })) }),
         ...(showSourceRule && {
@@ -291,6 +351,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       personNames: showPeople ? [] : undefined,
       description: '',
       details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
+      approvalRoute: showApprovalRoute ? DEFAULT_DOCUMENT_APPROVAL_ROUTE : undefined,
       allowInternal: false,
       allowExternal: false,
       sortOrder: '0',
@@ -308,6 +369,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       personNames: showPeople ? [] : undefined,
       description: '',
       details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
+      approvalRoute: showApprovalRoute ? DEFAULT_DOCUMENT_APPROVAL_ROUTE : undefined,
       allowInternal: false,
       allowExternal: false,
       sortOrder: String(filteredItems.length * 10 + 10),
@@ -328,6 +390,9 @@ export function MasterItemListView<TItem extends MasterItem>({
       details: showExternalOrganizationDetails
         ? (item.details ?? EMPTY_EXTERNAL_ORGANIZATION_DETAILS)
         : undefined,
+      approvalRoute: showApprovalRoute
+        ? { ...DEFAULT_DOCUMENT_APPROVAL_ROUTE, ...item.approval_route }
+        : undefined,
       allowInternal: allowsInternalOrganizations(item.source_rule),
       allowExternal: allowsExternalOrganizations(item.source_rule),
       sortOrder: String(item.sort_order ?? 0),
@@ -343,7 +408,8 @@ export function MasterItemListView<TItem extends MasterItem>({
     Number(showSecondaryName) +
     Number(showCode) +
     Number(showSortOrder) +
-    Number(showSourceRule);
+    Number(showSourceRule) +
+    Number(showApprovalRoute);
 
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
@@ -409,6 +475,7 @@ export function MasterItemListView<TItem extends MasterItem>({
                 {showCode && <TableCell>รหัสระบบ</TableCell>}
                 {showSortOrder && <TableCell align="center">ลำดับ</TableCell>}
                 {showSourceRule && <TableCell>เลือกหน่วยงานภายนอก</TableCell>}
+                {showApprovalRoute && <TableCell>หลังอนุมัติ</TableCell>}
                 <TableCell align="center">สถานะ</TableCell>
                 <TableCell align="right">จัดการ</TableCell>
               </TableRow>
@@ -464,6 +531,40 @@ export function MasterItemListView<TItem extends MasterItem>({
                           allowsExternalOrganizations(item.source_rule) ? 'เลือกได้' : 'เลือกไม่ได้'
                         }
                       />
+                    </TableCell>
+                  )}
+                  {showApprovalRoute && (
+                    <TableCell>
+                      <Stack spacing={0.5} alignItems="flex-start">
+                        <Chip
+                          size="small"
+                          variant="soft"
+                          color={
+                            item.approval_route?.numbering &&
+                            item.approval_route.numbering !== 'none'
+                              ? 'info'
+                              : 'default'
+                          }
+                          label={
+                            item.approval_route?.numbering === 'department'
+                              ? 'เลขตามหน่วยงาน'
+                              : item.approval_route?.numbering === 'issue'
+                                ? 'ออกเลขกลาง'
+                                : 'ไม่ออกเลข'
+                          }
+                        />
+                        {(item.approval_route?.numbering === 'issue' ||
+                          item.approval_route?.numbering === 'department') && (
+                          <Typography variant="caption" color="text.secondary">
+                            {item.approval_route.numberingTiming === 'before_signing'
+                              ? 'ก่อนส่งลงนาม'
+                              : 'หลังอนุมัติ'}
+                          </Typography>
+                        )}
+                        <Typography variant="caption" color="text.secondary">
+                          {approvalDestinationLabel(item.approval_route)}
+                        </Typography>
+                      </Stack>
                     </TableCell>
                   )}
                   <TableCell align="center">
@@ -525,11 +626,34 @@ export function MasterItemListView<TItem extends MasterItem>({
         open={dialogOpen}
         onClose={saveMutation.isPending ? undefined : closeDialog}
         fullWidth
-        maxWidth="sm"
+        maxWidth={showApprovalRoute ? 'md' : 'sm'}
+        scroll="paper"
+        slotProps={{
+          paper: showApprovalRoute
+            ? {
+                sx: {
+                  '& > form': {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    minHeight: 0,
+                  },
+                },
+              }
+            : undefined,
+        }}
       >
         <Form methods={methods} onSubmit={handleSubmit((values) => saveMutation.mutate(values))}>
           <DialogTitle>{editingItem ? `แก้ไข${itemLabel}` : `เพิ่ม${itemLabel}`}</DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+          <DialogContent
+            dividers={showApprovalRoute}
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+              pt: 1,
+              ...(showApprovalRoute && { minHeight: 0, py: 2.5, '& > *': { flexShrink: 0 } }),
+            }}
+          >
             {showExternalOrganizationDetails ? (
               <ExternalOrganizationFields />
             ) : showPeople ? (
@@ -562,7 +686,11 @@ export function MasterItemListView<TItem extends MasterItem>({
                 />
               </Stack>
             ) : (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} pt={2}>
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                spacing={2}
+                pt={showApprovalRoute ? 0 : 2}
+              >
                 {editableCode && (
                   <Field.Text
                     name="code"
@@ -579,7 +707,12 @@ export function MasterItemListView<TItem extends MasterItem>({
               </Stack>
             )}
             {showDescription && (
-              <Field.Text name="description" label="รายละเอียด" multiline minRows={3} />
+              <Field.Text
+                name="description"
+                label="รายละเอียด"
+                multiline
+                minRows={showApprovalRoute ? 2 : 3}
+              />
             )}
             {showSourceRule && (
               <FormControl component="fieldset" variant="standard">
@@ -624,6 +757,7 @@ export function MasterItemListView<TItem extends MasterItem>({
                 </FormHelperText>
               </FormControl>
             )}
+            {showApprovalRoute && dialogOpen && <DocumentApprovalRouteFields />}
             {showSortOrder && <Field.Text name="sortOrder" label="ลำดับการแสดง" type="number" />}
             {(editingItem || showExternalOrganizationDetails) && (
               <Field.Switch

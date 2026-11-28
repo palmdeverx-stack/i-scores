@@ -30,8 +30,11 @@ export type EditorProps = UseEditorOptions & {
   fullItem?: boolean;
   allowMedia?: boolean;
   documentFormat?: boolean;
+  hideDocumentRulers?: boolean;
   onDocumentDateChange?: (date: string) => void;
   documentSidebar?: React.ReactNode;
+  onEditDirective?: (id: string) => void;
+  canEditDirective?: (id: string) => boolean;
   documentSignatures?: DocumentElectronicSignatures;
   documentPage?: {
     landscape: boolean;

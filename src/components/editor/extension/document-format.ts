@@ -3,6 +3,12 @@ import { Mark, Extension } from '@tiptap/react';
 import { readDocumentBulletStyle, DOCUMENT_BULLET_ATTRIBUTE } from 'src/lib/document-bullets';
 import { readDocumentTextStyles, DOCUMENT_PARAGRAPH_FLAGS } from 'src/lib/document-text-format';
 import {
+  readDirectiveLine,
+  DIRECTIVE_LINE_ATTRIBUTE,
+  readDirectiveLineAlignment,
+  DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE,
+} from 'src/lib/document-directive-block';
+import {
   readDocumentListGap,
   readDocumentNumbering,
   readDocumentListIndent,
@@ -21,6 +27,37 @@ import {
   DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE,
   DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
 } from 'src/lib/document-signature-slot';
+
+export const DocumentDirectiveLine = Mark.create({
+  name: 'documentDirectiveLine',
+  priority: 110,
+  addAttributes() {
+    return {
+      line: { default: null, rendered: false },
+      alignment: { default: null, rendered: false },
+    };
+  },
+  parseHTML() {
+    return [{
+      tag: `span[${DIRECTIVE_LINE_ATTRIBUTE}]`,
+      getAttrs: (element) => {
+        const line = readDirectiveLine(element.getAttribute(DIRECTIVE_LINE_ATTRIBUTE));
+        if (!line) return false;
+        return {
+          line,
+          alignment: readDirectiveLineAlignment(element.getAttribute(DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE)),
+        };
+      },
+    }];
+  },
+  renderHTML({ mark }) {
+    const alignment = readDirectiveLineAlignment(mark.attrs.alignment);
+    return ['span', {
+      [DIRECTIVE_LINE_ATTRIBUTE]: mark.attrs.line,
+      ...(alignment && { [DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE]: alignment, style: `text-align:${alignment}` }),
+    }, 0];
+  },
+});
 
 export const DocumentTextFormat = Mark.create({
   name: 'documentTextFormat',

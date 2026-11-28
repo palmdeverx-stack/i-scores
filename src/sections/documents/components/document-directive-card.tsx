@@ -1,11 +1,13 @@
 'use client';
 
+import type { Ref } from 'react';
+import type { DocumentDirectiveForm } from './document-directive-dialog';
 import type { DocumentDirectiveStep } from 'src/lib/document-directive-plan';
 
 import dayjs from 'dayjs';
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useForm, useWatch, FormProvider } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
+import { useState, useImperativeHandle } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -31,11 +33,8 @@ import { readElectronicSignatureImage } from 'src/lib/document-electronic-signat
 import {
   MAX_DOCUMENT_DIRECTIVE_STEPS,
   getDocumentDirectiveAssigneeIds,
-  MAX_DOCUMENT_DIRECTIVE_DETAILS_LENGTH,
-  MAX_DOCUMENT_DIRECTIVE_ADDRESSEE_LENGTH,
 } from 'src/lib/document-directive-plan';
 
-import { Field } from 'src/components/hook-form';
 import {
   RemixIcon,
   RiAddLine,
@@ -48,11 +47,13 @@ import { SignaturePad } from 'src/sections/schedule-approvals/components/signatu
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { DocumentDirectiveDialog } from './document-directive-dialog';
 import { listDocumentSigners, listDocumentDirectiveTypes } from '../document-actions';
 
-type DirectiveType = Awaited<ReturnType<typeof listDocumentDirectiveTypes>>[number];
+export type DocumentDirectiveCardHandle = { edit: (id: string) => void };
 
 export function DocumentDirectiveCard({
+  ref,
   schoolId,
   authorName,
   compact = false,
@@ -64,6 +65,7 @@ export function DocumentDirectiveCard({
   onRemoveBlock,
   onInsert,
 }: {
+  ref?: Ref<DocumentDirectiveCardHandle>;
   schoolId: string;
   authorName: string;
   compact?: boolean;
@@ -90,12 +92,7 @@ export function DocumentDirectiveCard({
   const [signatureImage, setSignatureImage] = useState('');
   const [signatureDate, setSignatureDate] = useState<dayjs.Dayjs | null>(null);
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
-  const picker = useForm<{
-    directiveType: DirectiveType | null;
-    assigneeIds: string[];
-    details: string;
-    addressee: string;
-  }>({
+  const picker = useForm<DocumentDirectiveForm>({
     defaultValues: { directiveType: null, assigneeIds: [], details: '', addressee: '' },
   });
   const [directiveType, assigneeIds] = useWatch({
@@ -129,6 +126,13 @@ export function DocumentDirectiveCard({
     });
     setEditing({ step });
   }
+
+  useImperativeHandle(ref, () => ({
+    edit(id) {
+      const step = steps.find((item) => item.id === id);
+      if (step && !disabled) openDialog(step);
+    },
+  }));
 
   function writeBlock(step: DocumentDirectiveStep) {
     return onInsert({
@@ -178,7 +182,7 @@ export function DocumentDirectiveCard({
       signatureImage: existing?.signatureImage,
       role: existing?.role ?? '',
     };
-    if (insertedIds.includes(step.id) && !writeBlock(step)) return;
+    if ((!existing || insertedIds.includes(step.id)) && !writeBlock(step)) return;
     onChange(
       existing ? steps.map((item) => (item.id === existing.id ? step : item)) : [...steps, step]
     );
@@ -476,77 +480,18 @@ export function DocumentDirectiveCard({
         </DialogActions>
       </Dialog>
 
-      <Dialog
+      <DocumentDirectiveDialog
         open={editing !== null}
+        title={editing?.step ? 'แก้ไขการเกษียน' : 'เพิ่มการเกษียน'}
+        confirmLabel={editing?.step ? 'บันทึก' : 'เพิ่มและแทรกในเอกสาร'}
+        picker={picker}
+        types={types}
+        people={people}
+        assigneeOptions={assigneeOptions}
+        disabled={disabled}
         onClose={() => setEditing(null)}
-        aria-labelledby="document-directive-dialog-title"
-        fullWidth
-        maxWidth="xs"
-      >
-        <DialogTitle id="document-directive-dialog-title">
-          {editing?.step ? 'แก้ไขการเกษียน' : 'เพิ่มการเกษียน'}
-        </DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={2} py={2}>
-            <FormProvider {...picker}>
-              <Field.Text
-                name="addressee"
-                label="เรียน / เสนอถึง"
-                disabled={disabled}
-                slotProps={{ htmlInput: { maxLength: MAX_DOCUMENT_DIRECTIVE_ADDRESSEE_LENGTH } }}
-              />
-              <Field.Autocomplete
-                fullWidth
-                required
-                name="directiveType"
-                label="เกษียน / สั่งการ"
-                options={types.data ?? []}
-                loading={types.isPending}
-                loadingText="กำลังโหลดประเภทการเกษียน…"
-                noOptionsText="ไม่พบประเภทการเกษียน"
-                disabled={disabled || types.isError}
-                helperText={types.isError ? 'โหลดประเภทการเกษียนไม่สำเร็จ' : undefined}
-              />
-              <Field.Autocomplete
-                fullWidth
-                multiple
-                required
-                filterSelectedOptions
-                tagsProps={{ limitTags: 2 }}
-                name="assigneeIds"
-                label="ผู้รับผิดชอบ"
-                options={assigneeOptions}
-                loading={people.isPending}
-                loadingText="กำลังโหลดรายชื่อบุคลากร…"
-                noOptionsText="ไม่พบรายชื่อบุคลากร"
-                disabled={disabled || !selectedType || people.isError}
-                helperText={people.isError ? 'โหลดรายชื่อบุคลากรไม่สำเร็จ' : undefined}
-              />
-              <Field.Text
-                name="details"
-                label="รายละเอียด"
-                multiline
-                minRows={3}
-                disabled={disabled}
-                slotProps={{ htmlInput: { maxLength: MAX_DOCUMENT_DIRECTIVE_DETAILS_LENGTH } }}
-              />
-            </FormProvider>
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button type="button" color="inherit" onClick={() => setEditing(null)}>
-            ยกเลิก
-          </Button>
-          <Button
-            type="button"
-            variant="contained"
-            disabled={disabled || !selectedType || !assigneeIds.length}
-            onClick={save}
-          >
-            {editing?.step ? 'บันทึก' : 'เพิ่มการเกษียน'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        onConfirm={save}
+      />
     </Card>
   );
 }

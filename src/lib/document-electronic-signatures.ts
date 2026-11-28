@@ -2,7 +2,6 @@ import type { DefaultTreeAdapterTypes } from 'parse5';
 
 import { serialize, parseFragment, defaultTreeAdapter as tree } from 'parse5';
 
-import { escapeHtml } from './escape-html';
 import {
   readDocumentSignatureSlot,
   DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
@@ -119,12 +118,8 @@ export function renderDocumentElectronicSignatures(
         signature.image +
         '"></span>'
     ).childNodes[0];
-    const date = parseFragment(
-      '<br>' + escapeHtml(formatElectronicSignatureDate(signature.signedAt))
-    );
     if (lines.signature[0]) tree.insertBefore(node, image, lines.signature[0]);
     else tree.appendChild(node, image);
-    for (const child of [...date.childNodes]) tree.appendChild(node, child);
   }
   return serialize(root);
 }

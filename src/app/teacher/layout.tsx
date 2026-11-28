@@ -4,6 +4,9 @@ import { useMemo } from 'react';
 
 import Box from '@mui/material/Box';
 
+import { paths } from 'src/routes/paths';
+import { usePathname } from 'src/routes/hooks';
+
 import { navData as teacherNavData } from 'src/layouts/nav-config-teacher';
 import { DashboardLayout, SchoolHeaderIdentity } from 'src/layouts/dashboard';
 
@@ -37,6 +40,12 @@ type Props = {
 
 export default function Layout({ children }: Props) {
   const { user } = useAuthContext();
+  const pathname = usePathname();
+  const workDetailPrefix = `${paths.teacher.documents.work}/`;
+  const workId = pathname.startsWith(workDetailPrefix)
+    ? pathname.slice(workDetailPrefix.length)
+    : '';
+  const hideHeader = Boolean(workId && !workId.includes('/'));
   const subscriptionQuery = useSchoolSubscription(user?.school_id);
   const uiSettingsQuery = useSystemUiSettings(Boolean(user));
   const navData = useMemo(() => {
@@ -84,6 +93,7 @@ export default function Layout({ children }: Props) {
         <MustChangePasswordGuard mustChangePassword={user?.must_change_password}>
           <AcceptLegalGuard acceptedLegalAt={user?.accepted_legal_at}>
             <DashboardLayout
+              hideHeader={hideHeader}
               compactMobileHeader
               tabletHorizontalNav
               tabletQuery="sm"

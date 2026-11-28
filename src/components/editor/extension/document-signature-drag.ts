@@ -5,8 +5,7 @@ import { Extension } from '@tiptap/react';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Plugin, PluginKey, NodeSelection } from '@tiptap/pm/state';
 
-import { formatElectronicSignatureDate } from 'src/lib/document-electronic-signatures';
-import { readDocumentBlockKey, readDocumentSignatureSlot, DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER } from 'src/lib/document-signature-slot';
+import { readDocumentBlockKey, readDocumentSignatureSlot, readDocumentDirectiveBlock, DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER } from 'src/lib/document-signature-slot';
 
 export const DOCUMENT_SIGNATURE_ACTION_EVENT = 'document-signature-actions';
 
@@ -25,7 +24,6 @@ export const documentSignatureDisplayKey = new PluginKey<DocumentElectronicSigna
 );
 export const DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS = 'document-signature-preview-anchor';
 export const DOCUMENT_SIGNATURE_PREVIEW_CLASS = 'document-signature-preview';
-export const DOCUMENT_SIGNATURE_DATE_CLASS = 'document-signature-date';
 
 const PX_PER_CM = 96 / 2.54;
 const CENTER_SNAP_DISTANCE_PX = 8;
@@ -60,7 +58,6 @@ function getPlacement(
   const node = view.state.doc.nodeAt(source);
   const block = view.nodeDOM(source);
   if (
-    !view.editable ||
     !node ||
     !readDocumentBlockKey(node.attrs) ||
     !(block instanceof HTMLElement)
@@ -133,7 +130,15 @@ function placeBlock(
 
 export const DocumentSignatureDrag = Extension.create({
   name: 'documentSignatureDrag',
+  addOptions() {
+    return { canEditDirective: undefined as ((id: string) => boolean) | undefined };
+  },
   addProseMirrorPlugins() {
+    const { canEditDirective } = this.options;
+    function canEditBlock(view: EditorView, attrs: { directiveBlock?: string }) {
+      const directive = readDocumentDirectiveBlock(attrs.directiveBlock);
+      return view.editable || Boolean(directive && canEditDirective?.(directive));
+    }
     let activeDrag: {
       getPos: () => number | undefined;
       slot: string;
@@ -266,24 +271,6 @@ export const DocumentSignatureDrag = Extension.create({
                     }
                   )
                 );
-                if (signature) {
-                  widgets.push(
-                    Decoration.widget(
-                      position + node.nodeSize - 1,
-                      (view) => {
-                        const date = view.dom.ownerDocument.createElement('span');
-                        date.className = DOCUMENT_SIGNATURE_DATE_CLASS;
-                        date.textContent = formatElectronicSignatureDate(signature.signedAt);
-                        return date;
-                      },
-                      {
-                        key: `signature-date-${slot}-${signature.signedAt}`,
-                        side: 1,
-                        stopEvent: () => true,
-                      }
-                    )
-                  );
-                }
               }
               widgets.push(
                 Decoration.widget(
@@ -293,6 +280,8 @@ export const DocumentSignatureDrag = Extension.create({
                     const controls = document.createElement('span');
                     controls.className = DOCUMENT_SIGNATURE_CONTROLS_CLASS;
 
+                    if (!canEditBlock(view, node.attrs)) return controls;
+                    if (!view.editable) controls.dataset.directiveControls = 'true';
                     const handle = document.createElement('button');
                     handle.type = 'button';
                     handle.className = DOCUMENT_SIGNATURE_HANDLE_CLASS;
@@ -307,7 +296,7 @@ export const DocumentSignatureDrag = Extension.create({
                       const source = getPos();
                       const block = source === undefined ? null : view.nodeDOM(source - 1);
                       if (
-                        !view.editable ||
+                        !canEditBlock(view, node.attrs) ||
                         !event.dataTransfer ||
                         !(block instanceof HTMLElement)
                       ) {
@@ -335,7 +324,7 @@ export const DocumentSignatureDrag = Extension.create({
                     });
                     handle.addEventListener('keydown', (event) => {
                       const source = getPos();
-                      if (source === undefined || !/^Arrow(?:Up|Down|Left|Right)$/.test(event.key))
+                      if (!canEditBlock(view, node.attrs) || source === undefined || !/^Arrow(?:Up|Down|Left|Right)$/.test(event.key))
                         return;
                       const block = view.nodeDOM(source - 1);
                       if (!(block instanceof HTMLElement)) return;
@@ -354,7 +343,7 @@ export const DocumentSignatureDrag = Extension.create({
                     actions.setAttribute('aria-label', `ตัวเลือก${blockLabel}`);
                     actions.setAttribute('aria-haspopup', 'menu');
                     actions.addEventListener('click', () => {
-                      if (!view.editable) return;
+                      if (!canEditBlock(view, node.attrs)) return;
                       view.dom.dispatchEvent(
                         new CustomEvent<DocumentSignatureActionTarget>(
                           DOCUMENT_SIGNATURE_ACTION_EVENT,
@@ -389,7 +378,7 @@ export const DocumentSignatureDrag = Extension.create({
           },
           handleDOMEvents: {
             dragover(view, event) {
-              if (!activeDrag || !view.editable || !event.dataTransfer) return false;
+              if (!activeDrag || !event.dataTransfer) return false;
               event.preventDefault();
               // The signature guide supplies the drop indicator for this drag.
               event.stopImmediatePropagation();
@@ -419,7 +408,7 @@ export const DocumentSignatureDrag = Extension.create({
               return false;
             },
             drop(view, event) {
-              if (!activeDrag || !view.editable) return false;
+              if (!activeDrag) return false;
               const { slot, getPos, offsetX, offsetY } = activeDrag;
               activeDrag = null;
               clearGuide();
@@ -427,7 +416,8 @@ export const DocumentSignatureDrag = Extension.create({
               const source = getPos();
               if (
                 source === undefined ||
-                readDocumentBlockKey(view.state.doc.nodeAt(source - 1)?.attrs) !== slot
+                readDocumentBlockKey(view.state.doc.nodeAt(source - 1)?.attrs) !== slot ||
+                !canEditBlock(view, view.state.doc.nodeAt(source - 1)?.attrs ?? {})
               )
                 return true;
               placeBlock(view, source - 1, event.clientX - offsetX, event.clientY - offsetY, true);

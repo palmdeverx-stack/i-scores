@@ -30,6 +30,24 @@ export function DocumentFontSizeSelect({
       return explicitSize ?? DOCUMENT_HEADING_FONT_SIZES[level - 1] ?? DEFAULT_DOCUMENT_FONT_SIZE;
     },
   });
+  return (
+    <DocumentFontSizeControl
+      fontSizePx={fontSizePx}
+      onChange={(fontSize) => setDocumentTextFormat(editor, { fontSize })}
+      container={container}
+    />
+  );
+}
+
+export function DocumentFontSizeControl({
+  fontSizePx,
+  onChange,
+  container,
+}: {
+  fontSizePx: number;
+  onChange: (size: number) => void;
+  container?: () => HTMLElement | null;
+}) {
   const fontSizePt = Number((fontSizePx * CSS_PX_TO_POINTS).toFixed(2));
 
   return (
@@ -38,9 +56,7 @@ export function DocumentFontSizeSelect({
       value={fontSizePt}
       inputProps={{ 'aria-label': 'ขนาดตัวอักษร (pt)' }}
       onChange={(event) =>
-        setDocumentTextFormat(editor, {
-          fontSize: Number((Number(event.target.value) / CSS_PX_TO_POINTS).toFixed(2)),
-        })
+        onChange(Number((Number(event.target.value) / CSS_PX_TO_POINTS).toFixed(2)))
       }
       MenuProps={container ? { container, disableRestoreFocus: true } : undefined}
       sx={

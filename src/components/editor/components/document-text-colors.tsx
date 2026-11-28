@@ -87,7 +87,7 @@ export function DocumentTextColors({
   );
 }
 
-function DocumentColorPalette({
+export function DocumentColorPalette({
   highlight = false,
   value,
   onChange,

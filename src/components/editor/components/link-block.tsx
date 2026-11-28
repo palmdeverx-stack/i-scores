@@ -1,7 +1,7 @@
 import type { Editor } from '@tiptap/react';
 import type { EditorToolbarItemProps } from '../types';
 
-import { useState, useCallback } from 'react';
+import { useId, useState } from 'react';
 import { usePopover } from 'minimal-shared/hooks';
 
 import Box from '@mui/material/Box';
@@ -23,32 +23,43 @@ type LinkBlockProps = {
 };
 
 export function LinkBlock({ editor, linkIcon, unlinkIcon, active }: LinkBlockProps) {
+  return (
+    <LinkControls
+      active={active}
+      linkIcon={linkIcon}
+      unlinkIcon={unlinkIcon}
+      getUrl={() => editor.getAttributes('link').href ?? ''}
+      onApply={(url) => {
+        const chain = editor.chain().focus().extendMarkRange('link');
+        if (url) chain.setLink({ href: url }).run();
+        else chain.unsetLink().run();
+      }}
+      onRemove={() => editor.chain().focus().unsetLink().run()}
+    />
+  );
+}
+
+export function LinkControls({
+  active,
+  linkIcon,
+  unlinkIcon,
+  getUrl,
+  onApply,
+  onRemove,
+  isValidUrl,
+  container,
+}: Omit<LinkBlockProps, 'editor'> & {
+  getUrl: () => string;
+  onApply: (url: string) => void;
+  onRemove: () => void;
+  isValidUrl?: (url: string) => boolean;
+  container?: () => HTMLElement | null;
+}) {
+  const id = useId();
   const [linkUrl, setLinkUrl] = useState('');
   const { anchorEl, open, onOpen, onClose } = usePopover();
-
-  const handleOpenPopover = useCallback(
-    (event: React.MouseEvent<HTMLButtonElement>) => {
-      const currentUrl = editor.getAttributes('link').href ?? '';
-
-      onOpen(event);
-      setLinkUrl(currentUrl);
-    },
-    [editor, onOpen]
-  );
-
-  const handleApply = useCallback(() => {
-    const chainCommands = () => editor.chain().focus().extendMarkRange('link');
-
-    onClose();
-
-    if (linkUrl) {
-      chainCommands().setLink({ href: linkUrl }).run();
-    } else {
-      chainCommands().unsetLink().run();
-    }
-  }, [editor, linkUrl, onClose]);
-
-  const popoverId = open ? 'link-popover' : undefined;
+  const popoverId = open ? id : undefined;
+  const invalidUrl = Boolean(linkUrl && isValidUrl && !isValidUrl(linkUrl));
 
   return (
     <>
@@ -57,7 +68,10 @@ export function LinkBlock({ editor, linkIcon, unlinkIcon, active }: LinkBlockPro
         aria-label="Insert link"
         active={active}
         className={editorClasses.toolbar.link}
-        onClick={handleOpenPopover}
+        onClick={(event) => {
+          onOpen(event);
+          setLinkUrl(getUrl());
+        }}
         icon={linkIcon}
       />
 
@@ -65,7 +79,7 @@ export function LinkBlock({ editor, linkIcon, unlinkIcon, active }: LinkBlockPro
         aria-label="Remove link"
         disabled={!active}
         className={editorClasses.toolbar.unlink}
-        onClick={() => editor.chain().focus().unsetLink().run()}
+        onClick={onRemove}
         icon={unlinkIcon}
       />
 
@@ -73,6 +87,7 @@ export function LinkBlock({ editor, linkIcon, unlinkIcon, active }: LinkBlockPro
         id={popoverId}
         open={open}
         anchorEl={anchorEl}
+        container={container}
         onClose={onClose}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         slotProps={{
@@ -96,9 +111,18 @@ export function LinkBlock({ editor, linkIcon, unlinkIcon, active }: LinkBlockPro
             size="small"
             placeholder="Enter URL"
             value={linkUrl}
+            error={invalidUrl}
+            helperText={invalidUrl ? 'URL ไม่ถูกต้อง' : undefined}
             onChange={(event) => setLinkUrl(event.target.value)}
           />
-          <Button variant="contained" disabled={!linkUrl} onClick={handleApply}>
+          <Button
+            variant="contained"
+            disabled={!linkUrl || invalidUrl}
+            onClick={() => {
+              onClose();
+              onApply(linkUrl);
+            }}
+          >
             Apply
           </Button>
         </Box>

@@ -3,7 +3,6 @@ import type { NavItemDataProps } from 'src/components/nav-section';
 
 import {
   RiMailLine,
-  RiTaskLine,
   RiBookOpenLine,
   RiFileList3Line,
   RiFileSearchLine,
@@ -11,6 +10,7 @@ import {
 } from 'src/components/remix-icon';
 
 import { SCHOOL_DOCUMENT_TEMPLATES } from 'src/sections/documents/document-catalog';
+import { DocumentWorkNavIcon } from 'src/sections/documents/components/document-work-nav-icon';
 
 export function createDocumentNav(documents: typeof paths.admin.documents): NavItemDataProps[] {
   const access = {
@@ -19,7 +19,7 @@ export function createDocumentNav(documents: typeof paths.admin.documents): NavI
   };
 
   return [
-    { ...access, title: 'งานของฉัน', path: documents.work, icon: <RiTaskLine /> },
+    { ...access, title: 'งานของฉัน', path: documents.work, icon: <DocumentWorkNavIcon /> },
     {
       ...access,
       title: 'เอกสารของฉัน',

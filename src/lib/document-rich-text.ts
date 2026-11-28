@@ -11,6 +11,12 @@ import {
   DOCUMENT_PAGE_NUMBER_FIELD_HTML,
 } from 'src/lib/document-paper';
 import {
+  readDirectiveLine,
+  DIRECTIVE_LINE_ATTRIBUTE,
+  readDirectiveLineAlignment,
+  DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE,
+} from 'src/lib/document-directive-block';
+import {
   readTableEdge,
   readTableSpan,
   readTableRowHeight,
@@ -310,8 +316,15 @@ export function sanitizeDocumentRichText(html: string, preserveSpacing = false):
     const positionAttribute = readDocumentSignaturePosition(signaturePosition)
       ? ` ${DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE}="${signaturePosition}"`
       : '';
+    const directiveLine = tag === 'span' ? readDirectiveLine(attribute(DIRECTIVE_LINE_ATTRIBUTE)) : undefined;
+    const directiveLineAlignment = directiveLine
+      ? readDirectiveLineAlignment(attribute(DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE))
+      : undefined;
+    const directiveLineAttrs = directiveLine
+      ? ` ${DIRECTIVE_LINE_ATTRIBUTE}="${directiveLine}"${directiveLineAlignment ? ` ${DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE}="${directiveLineAlignment}"` : ''}`
+      : '';
     const signatureAttribute = slot ? ` ${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}="${slot}"` : '';
-    return `<${tag}${attrs}${fieldAttrs}${signatureAttribute}${directiveAttribute}${dateAttribute}${positionAttribute}${bulletAttribute}${orderedListStart}${orderedListFormat}${orderedListIndent}${orderedListGap}${paragraphFlags}${tableAttributes}>${content}</${tag}>`;
+    return `<${tag}${attrs}${fieldAttrs}${signatureAttribute}${directiveAttribute}${directiveLineAttrs}${dateAttribute}${positionAttribute}${bulletAttribute}${orderedListStart}${orderedListFormat}${orderedListIndent}${orderedListGap}${paragraphFlags}${tableAttributes}>${content}</${tag}>`;
   }
 
   const result = tree

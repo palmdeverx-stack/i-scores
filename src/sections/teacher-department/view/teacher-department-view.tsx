@@ -18,8 +18,14 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
+import { hasWorkspacePermission } from 'src/lib/workspace-access';
+
 import { RemixIcon } from 'src/components/remix-icon';
 import { EmptyContent } from 'src/components/empty-content';
+
+import { DocumentWorkView } from 'src/sections/documents/view/document-work-view';
+
+import { useAuthContext } from 'src/auth/hooks';
 
 import { getMyDepartment, listDepartmentAnnouncements } from '../teacher-department-actions';
 import { DepartmentAnnouncementFormDialog } from '../components/department-announcement-form-dialog';
@@ -41,6 +47,7 @@ function memberName(member: { teacher: { first_name: string | null; last_name: s
 }
 
 export function TeacherDepartmentView() {
+  const { user } = useAuthContext();
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const departmentQuery = useQuery({ queryKey: ['my-department'], queryFn: getMyDepartment });
@@ -84,6 +91,16 @@ export function TeacherDepartmentView() {
         )}
       </Box>
 
+      {hasWorkspacePermission(user, 'documents.access') ? (
+        <Box sx={{ mb: 3 }}>
+          <DocumentWorkView key={user?.id} fullWidth receivedOnly />
+        </Box>
+      ) : (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          หากต้องรับงานเอกสาร ให้ผู้ดูแลโรงเรียนเปิดสิทธิ์งานเอกสารให้บัญชีหรือส่วนงานของคุณ
+        </Alert>
+      )}
+
       <Box
         sx={{
           gap: 3,
@@ -109,7 +126,7 @@ export function TeacherDepartmentView() {
                 ประกาศฝ่าย
               </Typography>
               <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
-                ข่าวสารและงานที่มอบหมายภายในฝ่าย
+                ข่าวสารภายในฝ่าย
               </Typography>
             </Box>
             {isHead && (

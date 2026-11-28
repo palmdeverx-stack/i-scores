@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { requireRole } from 'src/lib/auth-token';
 import { supabaseAdmin } from 'src/lib/supabase-admin';
 import { canViewViaPermission } from 'src/lib/department-permission-access';
+import { documentSignatureBlocks } from 'src/lib/document-electronic-signatures';
 import {
   canIssueDocumentNumber,
   DOCUMENT_NUMBER_PERMISSION_DENIED,
@@ -13,6 +14,7 @@ import { getSchoolDocumentTemplate } from 'src/sections/documents/document-catal
 import {
   DocumentContentSchema,
   getDocumentSigningError,
+  DOCUMENT_TYPE_REQUIRED_MESSAGE,
 } from 'src/sections/documents/document-content';
 import {
   incomingDocumentPath,
@@ -25,6 +27,7 @@ import {
 } from 'src/sections/documents/incoming-registration-schema';
 
 import { resolveDocumentType } from '../resolve-document-type';
+import { readDocumentWorkflow } from '../read-document-workflow';
 import { validateDirectivePlan } from '../validate-directive-plan';
 import { validateDocumentDepartments } from '../validate-document-department';
 
@@ -67,17 +70,8 @@ export async function GET(request: Request, { params }: RouteParams) {
     }
     return NextResponse.redirect(signed.signedUrl, { headers: { 'Cache-Control': 'no-store' } });
   }
-  const { data: workflow, error: workflowError } = await supabaseAdmin
-    .from('school_document_work')
-    .select(
-      'id, assignee_id, assignee_name, role_code, role_name, created_at, completed_at, result, note, due_date'
-    )
-    .eq('school_id', caller.schoolId)
-    .eq('document_id', data.id)
-    .order('created_at')
-    .order('id');
-
-  return NextResponse.json({ document: { ...data, workflow: workflowError ? null : workflow } });
+  const workflow = await readDocumentWorkflow(caller.schoolId, data.id);
+  return NextResponse.json({ document: { ...data, workflow } });
 }
 
 export async function PATCH(request: Request, { params }: RouteParams) {
@@ -147,9 +141,9 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   }
 
   const changingAttachments = files.length > 0 || removed.data.length > 0;
-  if (changingAttachments && (caller.role !== 'school_admin' || current.status !== 'draft')) {
+  if (changingAttachments && current.status !== 'draft') {
     return NextResponse.json(
-      { message: 'จัดการไฟล์แนบได้เฉพาะฉบับร่างของผู้ดูแลระบบ' },
+      { message: 'จัดการไฟล์แนบได้เฉพาะฉบับร่าง' },
       { status: 403 }
     );
   }
@@ -160,7 +154,12 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   const removedPaths: string[] = [];
   let changes: Record<string, unknown>;
   const issueDepartmentId = body.issueDepartmentId || null;
-  if (issueDepartmentId && (action !== 'update' || body.issueNumber !== true || !z.uuid().safeParse(issueDepartmentId).success)) {
+  if (
+    issueDepartmentId &&
+    (action !== 'update' ||
+      body.issueNumber !== true ||
+      !z.uuid().safeParse(issueDepartmentId).success)
+  ) {
     return NextResponse.json({ message: 'ฝ่ายที่ใช้ออกเลขไม่ถูกต้อง' }, { status: 400 });
   }
   if (action === 'update') {
@@ -202,6 +201,12 @@ export async function PATCH(request: Request, { params }: RouteParams) {
         { message: 'เนื้อหาเอกสารไม่ถูกต้องหรือยาวเกินกำหนด' },
         { status: 400 }
       );
+    const documentTypeId = content === undefined
+      ? current.content?.documentTypeId
+      : content?.data?.documentTypeId;
+    if (!documentTypeId) {
+      return NextResponse.json({ message: DOCUMENT_TYPE_REQUIRED_MESSAGE }, { status: 400 });
+    }
     const unit = content?.success ? content.data.departmentId : undefined;
     const changedUnit = unit !== current.content?.departmentId ? unit : undefined;
     if (!(await validateDocumentDepartments(caller.schoolId, issueDepartmentId, changedUnit))) {
@@ -298,18 +303,106 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     changes = {
       ...(current.status === 'reserved' && content?.success && { status: 'draft' }),
       ...(content !== undefined && { content: content ? content.data : null }),
-      ...(body.issueNumber === true && !current.document_number && {
-        issue_document_number: true,
-        document_number_department_id: issueDepartmentId,
-      }),
+      ...(body.issueNumber === true &&
+        !current.document_number && {
+          issue_document_number: true,
+          document_number_department_id: issueDepartmentId,
+        }),
       template_slug: template?.slug ?? '',
       title,
       purpose: purpose || null,
     };
   } else if (action === 'submit') {
+    if (!current.incoming_registration && !current.content?.documentTypeId) {
+      return NextResponse.json({ message: DOCUMENT_TYPE_REQUIRED_MESSAGE }, { status: 400 });
+    }
     if (current.content) {
       const message = getDocumentSigningError(current.content);
       if (message) return NextResponse.json({ message }, { status: 400 });
+    }
+    const signers = (current.content?.signers ?? []).filter(
+      (signer: { personId?: string; name?: string }) => signer.personId && signer.name?.trim()
+    ) as { personId: string; name: string }[];
+    if (signers.length) {
+      const slots = documentSignatureBlocks(current.content?.bodyHtml).blocks;
+      const missing = signers.find(
+        ({ personId }) => !slots.some(({ key }) => key.split(':')[1] === personId)
+      );
+      if (missing) {
+        return NextResponse.json(
+          { message: `กรุณาแทรกบล็อกลงนามของ ${missing.name} ก่อนส่งเอกสาร` },
+          { status: 400 }
+        );
+      }
+      const [people, duty] = await Promise.all([
+        supabaseAdmin
+          .from('app_users')
+          .select('id, role')
+          .eq('school_id', caller.schoolId)
+          .in(
+            'id',
+            signers.map(({ personId }) => personId)
+          )
+          .in('role', ['school_admin', 'teacher'])
+          .eq('is_active', true),
+        supabaseAdmin
+          .from('school_document_signature_roles')
+          .select('id')
+          .eq('school_id', caller.schoolId)
+          .eq('code', 'SIGNATORY')
+          .eq('is_active', true)
+          .maybeSingle(),
+      ]);
+      if (people.error || duty.error) {
+        return NextResponse.json({ message: 'ตรวจสอบผู้ลงนามไม่สำเร็จ' }, { status: 500 });
+      }
+      if (!duty.data) {
+        return NextResponse.json(
+          { message: 'กรุณาเปิดใช้งานหน้าที่ผู้ลงนามก่อนส่งเอกสาร' },
+          { status: 400 }
+        );
+      }
+      const denied = await Promise.all(
+        signers.map(async ({ personId, name }) => {
+          const person = people.data?.find(({ id: personKey }) => personKey === personId);
+          return person &&
+            (await canViewViaPermission(
+              { ...caller, sub: personId, role: person.role },
+              'documents.access'
+            ))
+            ? null
+            : name;
+        })
+      );
+      if (denied.some(Boolean)) {
+        return NextResponse.json(
+          { message: `ผู้ลงนามยังรับงานเอกสารไม่ได้: ${denied.filter(Boolean).join(', ')}` },
+          { status: 400 }
+        );
+      }
+    }
+    const typeId = z.uuid().safeParse(current.content?.documentTypeId);
+    if (!current.document_number && !current.incoming_registration && typeId.success) {
+      const { data: type, error: typeError } = await supabaseAdmin
+        .from('school_document_types')
+        .select('approval_route')
+        .eq('school_id', caller.schoolId)
+        .eq('id', typeId.data)
+        .maybeSingle();
+      if (typeError)
+        return NextResponse.json({ message: 'ตรวจการตั้งค่าออกเลขไม่สำเร็จ' }, { status: 500 });
+      if (type?.approval_route?.numbering === 'department') {
+        const departmentId = z.uuid().safeParse(current.content?.departmentId);
+        if (
+          !departmentId.success ||
+          !(await validateDocumentDepartments(caller.schoolId, departmentId.data))
+        ) {
+          return NextResponse.json(
+            { message: 'เลือกหน่วยงานเจ้าของเรื่องก่อนส่งเอกสารเพื่อออกเลขตามหน่วยงาน' },
+            { status: 400 }
+          );
+        }
+      }
     }
     changes = { status: 'submitted', submitted_at: new Date().toISOString() };
   } else {

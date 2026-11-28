@@ -6,9 +6,9 @@ import dayjs from 'dayjs';
 import { closeHistory } from '@tiptap/pm/history';
 import { useId, useState, useEffect } from 'react';
 
-import Menu from '@mui/material/Menu';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
+import { Menu, Stack } from '@mui/material';
 import MenuItem from '@mui/material/MenuItem';
 import DialogTitle from '@mui/material/DialogTitle';
 import ListItemIcon from '@mui/material/ListItemIcon';
@@ -19,11 +19,19 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { formatElectronicSignatureDate } from 'src/lib/document-electronic-signatures';
 import { readDocumentBlockKey, readDocumentSignatureDate } from 'src/lib/document-signature-slot';
 
-import { RiCalendarLine, RiDeleteBinLine } from 'src/components/remix-icon';
+import { RiPencilLine, RiCalendarLine, RiDeleteBinLine } from 'src/components/remix-icon';
 
 import { DOCUMENT_SIGNATURE_ACTION_EVENT } from '../extension/document-signature-drag';
 
-export function DocumentSignatureActions({ editor }: { editor: Editor }) {
+export function DocumentSignatureActions({
+  editor,
+  canEditDirective,
+  onEditDirective,
+}: {
+  editor: Editor;
+  onEditDirective?: (id: string) => void;
+  canEditDirective?: (id: string) => boolean;
+}) {
   const id = useId();
   const [target, setTarget] = useState<DocumentSignatureActionTarget | null>(null);
   const [dateTarget, setDateTarget] = useState<DocumentSignatureActionTarget | null>(null);
@@ -39,7 +47,12 @@ export function DocumentSignatureActions({ editor }: { editor: Editor }) {
   }, [editor]);
 
   function findBlock(selection: DocumentSignatureActionTarget) {
-    if (editor.isDestroyed || !editor.isEditable) return null;
+    if (
+      editor.isDestroyed ||
+      (!editor.isEditable &&
+        (selection.kind !== 'directive' || !canEditDirective?.(selection.slot)))
+    )
+      return null;
     const inside = selection.getPos();
     if (inside === undefined) return null;
     const position = inside - 1;
@@ -104,6 +117,20 @@ export function DocumentSignatureActions({ editor }: { editor: Editor }) {
           list: { sx: { '& .MuiMenuItem-root .MuiListItemIcon-root': { minWidth: 26 } } },
         }}
       >
+        {target?.kind === 'directive' && onEditDirective && (
+          <MenuItem
+            onClick={() => {
+              if (!findBlock(target)) return;
+              setTarget(null);
+              onEditDirective(target.slot);
+            }}
+          >
+            <ListItemIcon>
+              <RiPencilLine size={18} />
+            </ListItemIcon>
+            แก้ไขการเกษียน
+          </MenuItem>
+        )}
         <MenuItem onClick={openDatePicker}>
           <ListItemIcon>
             <RiCalendarLine size={18} />
@@ -127,13 +154,15 @@ export function DocumentSignatureActions({ editor }: { editor: Editor }) {
         >
           <DialogTitle id={id}>เลือกวันที่</DialogTitle>
           <DialogContent dividers>
-            <DatePicker
-              label="วันที่"
-              value={date}
-              onChange={setDate}
-              format="DD/MM/YYYY"
-              slotProps={{ textField: { fullWidth: true } }}
-            />
+            <Stack py={2}>
+              <DatePicker
+                label="วันที่"
+                value={date}
+                onChange={setDate}
+                format="DD/MM/YYYY"
+                slotProps={{ textField: { fullWidth: true } }}
+              />
+            </Stack>
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setDateTarget(null)}>ยกเลิก</Button>

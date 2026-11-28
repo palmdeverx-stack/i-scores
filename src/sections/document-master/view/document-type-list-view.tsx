@@ -17,6 +17,7 @@ export function DocumentTypeListView() {
       itemLabel="ประเภทเอกสาร"
       showDescription
       showSourceRule
+      showApprovalRoute
       showSortOrder={false}
       queryKey={['document-types']}
       listItems={listDocumentTypes}

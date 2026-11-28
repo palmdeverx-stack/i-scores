@@ -5,6 +5,8 @@ import type { EditorProps } from './types';
 import type { DocumentPageHeader } from 'src/lib/document-paper';
 
 import { debounce } from 'es-toolkit';
+import { Fragment } from '@tiptap/pm/model';
+import { createDocument } from '@tiptap/core';
 import { common, createLowlight } from 'lowlight';
 import { TableKit } from '@tiptap/extension-table';
 import { mergeClasses } from 'minimal-shared/utils';
@@ -24,6 +26,7 @@ import FormHelperText from '@mui/material/FormHelperText';
 
 import { DIRECTIVE_SIGNATURE_IMAGE_ALT } from 'src/lib/document-image';
 import { DOCUMENT_HEADING_FONT_SIZES } from 'src/lib/document-text-format';
+import { DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE } from 'src/lib/document-directive-block';
 import { readDocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 import { documentEditorText, sanitizeDocumentRichText } from 'src/lib/document-rich-text';
 import {
@@ -64,12 +67,11 @@ import { DocumentSignatureActions } from './components/document-signature-action
 import { DocumentTableView, DocumentTableEdges } from './extension/document-table';
 import { DocumentTableContextMenu } from './components/document-table-context-menu';
 import { TextTransform as TextTransformExtension } from './extension/text-transform';
-import { DocumentTextFormat, DocumentParagraphFormat } from './extension/document-format';
 import { DocumentPagination, DOCUMENT_PAGE_GAP_PX } from './extension/document-pagination';
+import { DocumentTextFormat, DocumentDirectiveLine, DocumentParagraphFormat } from './extension/document-format';
 import {
   DocumentSignatureDrag,
   documentSignatureDisplayKey,
-  DOCUMENT_SIGNATURE_DATE_CLASS,
   DOCUMENT_SIGNATURE_HANDLE_CLASS,
   DOCUMENT_SIGNATURE_PREVIEW_CLASS,
   DOCUMENT_SIGNATURE_CONTROLS_CLASS,
@@ -111,9 +113,12 @@ export function Editor({
   fullItem = false,
   allowMedia = true,
   documentFormat = false,
+  hideDocumentRulers = false,
   onDocumentDateChange,
   documentSidebar,
   documentSignatures,
+  canEditDirective,
+  onEditDirective,
   documentPage,
   immediatelyRender = false,
   ref: contentRef,
@@ -140,6 +145,11 @@ export function Editor({
       previous.first === next.first && previous.repeated === next.repeated ? previous : next
     );
   }, []);
+  const directiveControlRef = useRef(canEditDirective);
+  const directiveControlsEnabled = Boolean(canEditDirective);
+  useEffect(() => {
+    directiveControlRef.current = canEditDirective;
+  }, [canEditDirective]);
   const rulerRef = useRef<HTMLDivElement>(null);
   const landscape = documentPage?.landscape;
   const paper = DOCUMENT_PAPER_SIZES[documentPage?.size ?? 'A4'];
@@ -284,11 +294,14 @@ export function Editor({
     ...(documentFormat
       ? [
           DocumentTextFormat,
+          DocumentDirectiveLine,
           DocumentHeadingField,
           DocumentKeyboard,
           DocumentTab,
           DocumentParagraphFormat,
-          DocumentSignatureDrag,
+          DocumentSignatureDrag.configure({
+            canEditDirective: (id: string) => directiveControlRef.current?.(id) ?? false,
+          }),
           DocumentPagination,
           DocumentTableEdges,
           TableKit.configure({
@@ -420,6 +433,46 @@ export function Editor({
   );
 
   useEffect(() => {
+    if (!editor || editor.isDestroyed || !directiveControlsEnabled) return;
+    const { doc, tr } = editor.state;
+    const next = createDocument(initialContent, editor.schema);
+    if (doc.eq(next)) return;
+
+    let startIndex = 0;
+    let from = 0;
+    while (
+      startIndex < doc.childCount &&
+      startIndex < next.childCount &&
+      doc.child(startIndex).eq(next.child(startIndex))
+    ) {
+      from += doc.child(startIndex).nodeSize;
+      startIndex += 1;
+    }
+
+    let currentEnd = doc.childCount;
+    let nextEnd = next.childCount;
+    let to = doc.content.size;
+    while (
+      currentEnd > startIndex &&
+      nextEnd > startIndex &&
+      doc.child(currentEnd - 1).eq(next.child(nextEnd - 1))
+    ) {
+      to -= doc.child(currentEnd - 1).nodeSize;
+      currentEnd -= 1;
+      nextEnd -= 1;
+    }
+
+    const blocks = next.children.slice(startIndex, nextEnd);
+    editor.view.dispatch(
+      tr.replaceWith(from, to, Fragment.fromArray(blocks))
+        .setMeta('preventUpdate', true)
+        .setMeta('addToHistory', false)
+    );
+  }, [editor, directiveControlsEnabled, initialContent]);
+
+  useEffect(() => {
+    if (directiveControlsEnabled) return undefined;
+
     const timer = setTimeout(() => {
       if (!editor?.isDestroyed && editor?.isEmpty && initialContent !== '<p></p>') {
         editor.commands.setContent(initialContent);
@@ -427,7 +480,7 @@ export function Editor({
       }
     }, 200);
     return () => clearTimeout(timer);
-  }, [initialContent, editor, documentFormat]);
+  }, [initialContent, editor, documentFormat, directiveControlsEnabled]);
 
   useEffect(() => {
     if (resetValue && !initialContent) {
@@ -462,7 +515,7 @@ export function Editor({
 
     const viewport = editor.view.dom.parentElement;
     const ruler = rulerRef.current;
-    if (!viewport || !ruler) return undefined;
+    if (!viewport) return undefined;
 
     const fitPaper = () => {
       const screenHeight = window.visualViewport?.height ?? window.innerHeight;
@@ -476,7 +529,7 @@ export function Editor({
     };
 
     const resize = new ResizeObserver(fitPaper);
-    resize.observe(ruler);
+    if (ruler) resize.observe(ruler);
     const form = viewport.closest('form');
     if (form) resize.observe(form);
     const root = viewport.closest(`.${editorClasses.root}`);
@@ -509,7 +562,7 @@ export function Editor({
         <EditorRoot
           className={mergeClasses([editorClasses.root, className], {
             [editorClasses.state.error]: !!error,
-            [editorClasses.state.disabled]: !editable && !documentSidebar,
+            [editorClasses.state.disabled]: !editable && !documentSidebar && !directiveControlsEnabled,
             [editorClasses.state.fullscreen]: fullscreen,
           })}
           sx={[
@@ -717,7 +770,7 @@ export function Editor({
                     '&:active': { cursor: 'grabbing' },
                   },
                 },
-                [`&[contenteditable="false"] .${DOCUMENT_SIGNATURE_CONTROLS_CLASS}`]: {
+                [`&[contenteditable="false"] .${DOCUMENT_SIGNATURE_CONTROLS_CLASS}:not([data-directive-controls])`]: {
                   display: 'none',
                 },
                 [`& p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}], & p[${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}]`]:
@@ -728,7 +781,7 @@ export function Editor({
                     maxWidth: '100%',
                     lineHeight: DOCUMENT_SIGNATURE_LINE_HEIGHT,
                     px: 1.5,
-                    pt: editable ? 4 : 1,
+                    pt: editable || directiveControlsEnabled ? 4 : 1,
                     pb: 1,
                     border: '1px dashed',
                     borderColor: 'divider',
@@ -736,10 +789,22 @@ export function Editor({
                     overflowWrap: 'anywhere',
                     '&:hover, &:focus-within': { borderColor: 'primary.main' },
                   },
+                [`& p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]:has(.${DOCUMENT_SIGNATURE_PREVIEW_CLASS} img)`]: {
+                  borderColor: 'transparent',
+                },
+                ...(directiveControlsEnabled && {
+                  [`& p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}], & p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]:hover, & p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]:focus-within`]:
+                    { borderColor: 'transparent' },
+                }),
                 [`& td p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}], & th p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]`]:
                   { marginInline: 'auto' },
+                [`& p[${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}] span[${DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE}]`]: {
+                  display: 'inline-block',
+                  width: '100%',
+                },
                 [`& p[${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}]`]: {
                   pt: editable ? 4.5 : 1,
+                  '&:has([data-directive-controls])': { pt: 4.5 },
                 },
                 [`& .${DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS}`]: {
                   position: 'relative',
@@ -762,11 +827,6 @@ export function Editor({
                   pointerEvents: 'none',
                   '&:has(img)': { border: 0 },
                   '& img': { width: 'min(180px, 100%)', height: '100%', objectFit: 'contain' },
-                },
-                [`& .${DOCUMENT_SIGNATURE_DATE_CLASS}`]: {
-                  display: 'block',
-                  textAlign: 'center',
-                  pointerEvents: 'none',
                 },
                 [`& p[${DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE}]`]: {
                   position: 'absolute',
@@ -833,7 +893,7 @@ export function Editor({
                   }
                 />
               )}
-              {(editable || !documentSidebar) && (
+              {(editable || (!documentSidebar && !directiveControlsEnabled)) && (
                 <Toolbar
                   editor={toolbarEditor ?? editor}
                   fullItem={fullItem}
@@ -877,7 +937,7 @@ export function Editor({
                       : { display: 'contents' }
                   }
                 >
-                  {documentFormat && (
+                  {documentFormat && !hideDocumentRulers && (
                     <DocumentRuler
                       ref={rulerRef}
                       paperWidthCm={paperWidthCm}
@@ -913,11 +973,17 @@ export function Editor({
                       editor={toolbarEditor ?? editor}
                     />
                   )}
-                  {documentFormat && editable && <DocumentSignatureActions editor={editor} />}
+                  {documentFormat && (editable || canEditDirective) && (
+                    <DocumentSignatureActions
+                      editor={editor}
+                      canEditDirective={canEditDirective}
+                      onEditDirective={onEditDirective}
+                    />
+                  )}
                   {documentFormat && editable && (
                     <DocumentDateField editor={editor} onDateChange={onDocumentDateChange} />
                   )}
-                  {(editable || !documentSidebar) && (
+                  {(editable || (!documentSidebar && !directiveControlsEnabled)) && (
                     <BubbleToolbar
                       editor={toolbarEditor ?? editor}
                       allowMedia={allowMedia}
@@ -941,7 +1007,7 @@ export function Editor({
                     }}
                     className={editorClasses.content.root}
                   />
-                  {documentFormat && (
+                  {documentFormat && !hideDocumentRulers && (
                     <DocumentVerticalRuler
                       editor={editor}
                       zoom={documentZoom}

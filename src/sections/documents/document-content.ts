@@ -71,6 +71,8 @@ const PageRegionSchema = z.object({
   horizontalMargins: horizontalMargins.optional(),
 });
 
+export const DOCUMENT_TYPE_REQUIRED_MESSAGE = 'กรุณาเลือกประเภทเอกสาร';
+
 export const DocumentContentSchema = z.object({
   version: z.literal(1),
   documentFieldValues: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/), text(2000)).optional(),

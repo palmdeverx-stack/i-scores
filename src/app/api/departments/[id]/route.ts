@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { NextResponse } from 'next/server';
 
 import { requireRole } from 'src/lib/auth-token';
@@ -25,7 +26,11 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   if (!caller) return NextResponse.json({ message: 'ไม่มีสิทธิ์เข้าถึง' }, { status: 403 });
 
   const { id } = await params;
-  const { name, description, permissions } = await request.json();
+  const { name, description, permissions, parentId } = (await request.json().catch(() => null)) ?? {};
+
+  if (parentId !== undefined && parentId !== null && !z.uuid().safeParse(parentId).success) {
+    return NextResponse.json({ message: 'หน่วยงานแม่ไม่ถูกต้อง' }, { status: 400 });
+  }
 
   if (typeof name !== 'string' || !name.trim()) {
     return NextResponse.json({ message: 'กรุณากรอกชื่อฝ่าย' }, { status: 400 });
@@ -47,13 +52,17 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     .from('departments')
     .update({
       name: name.trim(),
+      ...(parentId !== undefined && { parent_id: parentId }),
       description: typeof description === 'string' && description.trim() ? description.trim() : null,
     })
     .eq('id', id)
     .eq('school_id', caller.schoolId)
-    .select('id, name, description, created_at')
+    .select('id, name, description, parent_id, created_at')
     .maybeSingle();
 
+  if (error?.code === '23503' || error?.code === '23514') {
+    return NextResponse.json({ message: 'เลือกหน่วยงานแม่ไม่ได้ กรุณาเลือกหน่วยงานในโรงเรียนที่ไม่ทำให้โครงสร้างวนซ้ำ' }, { status: 400 });
+  }
   if (error) return NextResponse.json({ message: error.message }, { status: 500 });
   if (!data) return NextResponse.json({ message: 'ไม่พบฝ่ายนี้' }, { status: 404 });
 
@@ -123,6 +132,9 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     .select('id')
     .maybeSingle();
 
+  if (error?.code === '23503') {
+    return NextResponse.json({ message: 'กรุณาย้ายงานย่อยไปยังหน่วยงานอื่นก่อนลบ' }, { status: 409 });
+  }
   if (error) return NextResponse.json({ message: error.message }, { status: 500 });
   if (!data) return NextResponse.json({ message: 'ไม่พบฝ่ายนี้' }, { status: 404 });
 

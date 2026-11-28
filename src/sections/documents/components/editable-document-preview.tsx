@@ -13,10 +13,12 @@ export default function EditableDocumentPreview({
   content,
   template,
   title,
+  hidePageLabels,
 }: {
   content: DocumentContent;
   template?: SchoolDocumentTemplate;
   title: string;
+  hidePageLabels?: boolean;
 }) {
   const document = useMemo(
     () => <EditableDocumentPdf content={content} template={template} title={title} />,
@@ -27,6 +29,7 @@ export default function EditableDocumentPreview({
       document={document}
       fileName={`${title.replace(/[\\/:*?"<>|]/g, '-')}.pdf`}
       label={template?.name ?? title}
+      hidePageLabels={hidePageLabels}
     />
   );
 }

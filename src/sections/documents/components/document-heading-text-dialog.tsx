@@ -19,7 +19,6 @@ import { DOCUMENT_CONTACT_GROUP_OPTIONS_QUERY_KEY } from 'src/lib/document-conta
 
 import { Field } from 'src/components/hook-form';
 
-import { listDepartments } from 'src/sections/department-management/department-management-actions';
 import { listDocumentContactGroupOptions } from 'src/sections/document-master/document-contact-group-actions';
 
 import { DocumentMasterFieldInput } from './document-master-field-input';
@@ -98,7 +97,10 @@ export function DocumentHeadingTextDialog({
         : ['document-heading-departments', schoolId],
     queryFn: async ({ signal }) => {
       if (field === 'recipient') return listDocumentContactGroupOptions(signal);
-      return (await listDepartments()).map(({ id, name }) => ({ id, name }));
+      const response = await fetch('/api/documents/department-options', { signal, cache: 'no-store' });
+      if (!response.ok) throw new Error('โหลดรายชื่อหน่วยงานไม่สำเร็จ');
+      const { items }: { items: { id: string; name: string }[] } = await response.json();
+      return items;
     },
     enabled: Boolean(
       schoolId &&

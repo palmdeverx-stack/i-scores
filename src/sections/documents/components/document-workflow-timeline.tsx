@@ -1,9 +1,11 @@
+import type { ReactNode } from 'react';
 import type { UserDocument } from '../document-actions';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import Avatar from '@mui/material/Avatar';
 import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
 
@@ -32,6 +34,14 @@ const statusLabels = {
   cancelled: 'ยกเลิก',
 };
 
+const locationLabels = {
+  reserved: 'อยู่กับผู้จัดทำ · รอจัดทำเอกสาร',
+  draft: 'อยู่กับผู้จัดทำ',
+  submitted: 'รอมอบหมายงาน',
+  ready: 'ดำเนินการเสร็จแล้ว',
+  cancelled: 'สิ้นสุดเส้นทาง · ยกเลิกเอกสาร',
+};
+
 const resultLabels = {
   done: 'ดำเนินการแล้ว',
   approved: 'อนุมัติ',
@@ -51,19 +61,163 @@ type TimelineEvent = {
   title: string;
   date?: string;
   actor?: string;
+  actorAvatarUrl?: string | null;
+  isDirective?: boolean;
+  directiveAuthor?: string | null;
+  directiveAuthorAvatarUrl?: string | null;
   detail?: string | null;
   result?: string;
+  resultColor?: 'success' | 'error' | 'warning';
   due?: string | null;
   pending?: boolean;
 };
 
+function TimelinePerson({
+  name,
+  avatarUrl,
+  label,
+  children,
+}: {
+  name: string;
+  avatarUrl?: string | null;
+  label?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <Stack direction="row" spacing={1} alignItems={children ? 'flex-start' : 'center'} sx={{ minWidth: 0 }}>
+      <Avatar
+        src={avatarUrl || undefined}
+        alt=""
+        aria-hidden
+        slotProps={{ img: { loading: 'lazy', referrerPolicy: 'no-referrer' } }}
+        sx={{ width: 28, height: 28, fontSize: 13, flexShrink: 0 }}
+      >
+        {name.trim().charAt(0)}
+      </Avatar>
+      <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        {label && (
+          <Typography component="div" variant="caption" color="text.secondary">
+            {label}
+          </Typography>
+        )}
+        <Typography variant="body2">{name}</Typography>
+        {children && <Stack spacing={0.5} sx={{ mt: 0.25 }}>{children}</Stack>}
+      </Box>
+    </Stack>
+  );
+}
+
+function TimelineEventDetails({ event, nested }: { event: TimelineEvent; nested: boolean }) {
+  const showDirectiveAuthor = Boolean(event.isDirective && !nested);
+  const color = event.pending ? 'warning' : event.resultColor ?? 'success';
+  const status = event.pending ? 'รอดำเนินการ' : event.result;
+
+  const metadata = (event.date || event.detail || event.due) && (
+    <>
+      {event.date && (
+        <Typography variant="caption" color="text.secondary">
+          {dateTime.format(new Date(event.date))} น.
+        </Typography>
+      )}
+      {event.detail && (
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+        >
+          {event.detail}
+        </Typography>
+      )}
+      {event.due && (
+        <Typography variant="caption" color="text.secondary">
+          กำหนดดำเนินการ {dueDate.format(new Date(event.due))}
+        </Typography>
+      )}
+    </>
+  );
+  return (
+    <Stack spacing={0.75}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Typography variant="subtitle2" sx={{ overflowWrap: 'anywhere' }}>
+          {event.title}
+        </Typography>
+        {status && <Chip label={status} size="small" color={color} variant="soft" />}
+      </Stack>
+      {showDirectiveAuthor && (
+        <TimelinePerson
+          label="ผู้เกษียน"
+          name={event.directiveAuthor || 'ไม่ระบุ'}
+          avatarUrl={event.directiveAuthorAvatarUrl}
+        />
+      )}
+      {event.actor && (
+        <TimelinePerson
+          label={event.isDirective ? 'ผู้รับผิดชอบ' : undefined}
+          name={event.actor}
+          avatarUrl={event.actorAvatarUrl}
+        >
+          {metadata}
+        </TimelinePerson>
+      )}
+      {!event.actor && metadata}
+    </Stack>
+  );
+}
+
+function TimelineBranch({
+  event,
+  childrenBySource,
+  nested = false,
+}: {
+  event: TimelineEvent;
+  nested?: boolean;
+  childrenBySource: ReadonlyMap<string, TimelineEvent[]>;
+}) {
+  const children = childrenBySource.get(event.id);
+  return (
+    <Box
+      component="li"
+      sx={{
+        position: 'relative',
+        minWidth: 0,
+        '&::before': {
+          content: '""',
+          position: 'absolute',
+          top: 8,
+          left: -24,
+          width: 7,
+          height: 7,
+          borderRadius: '50%',
+          bgcolor: `${event.pending ? 'warning' : event.resultColor ?? 'success'}.main`,
+        },
+      }}
+    >
+      <TimelineEventDetails event={event} nested={nested} />
+      {children?.length ? (
+        <Box sx={{ mt: 1.5, pl: { xs: 1, sm: 1.5 }, borderLeft: 1, borderColor: 'divider' }}>
+          <Typography variant="caption" color="text.secondary">
+            การเกษียน / สั่งการ
+          </Typography>
+          <Stack component="ul" spacing={1.5} sx={{ m: 0, mt: 0.75, p: 0, pl: 2.5, listStyle: 'none' }}>
+            {children.map((child) => (
+              <TimelineBranch key={child.id} event={child} childrenBySource={childrenBySource} nested />
+            ))}
+          </Stack>
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
 export function DocumentWorkflowTimeline({
   document,
   authorName,
+  authorAvatarUrl,
   roles,
 }: {
-  document: UserDocument;
+  document: Pick<UserDocument, 'content' | 'created_at' | 'document_number' | 'status' | 'submitted_at' | 'title' | 'workflow'>;
   authorName: string;
+  authorAvatarUrl?: string | null;
   roles?: { code: string; name: string }[];
 }) {
   const tasks = document.workflow ?? [];
@@ -74,6 +228,7 @@ export function DocumentWorkflowTimeline({
       title: 'สร้างเอกสาร',
       date: document.created_at,
       actor: authorName,
+      actorAvatarUrl: authorAvatarUrl,
       detail: document.title,
     },
   ];
@@ -82,36 +237,67 @@ export function DocumentWorkflowTimeline({
     events.push({ id: 'number', title: 'เลขที่หนังสือ', detail: document.document_number });
   }
 
-  const datedEvents: TimelineEvent[] = tasks.map((task) => ({
+  const taskEvents = tasks.map((task): TimelineEvent & { sourceWorkId?: string | null } => ({
+    isDirective: task.role_code.startsWith('DIRECTIVE_'),
+    sourceWorkId: task.source_work_id,
+    directiveAuthor: task.directive_author_name,
+    directiveAuthorAvatarUrl: task.directive_author_avatar_url,
     id: task.id,
     title: task.role_name,
     date: task.completed_at ?? task.created_at,
     actor: task.assignee_name,
-    detail: task.note,
+    actorAvatarUrl: task.assignee_avatar_url,
+    detail: [
+      task.role_code.startsWith('DIRECTIVE_') && task.forward_note &&
+      task.forward_note.split('\n')[0] === task.role_name
+        ? task.forward_note.split('\n').slice(1).join('\n')
+        : task.forward_note,
+      task.note,
+    ].filter(Boolean).join('\n\n'),
     due: task.due_date,
     result: task.result
       ? task.role_code === 'SIGNATORY' && task.result === 'done'
         ? 'ลงนามแล้ว'
         : resultLabels[task.result]
       : undefined,
+    resultColor: task.result === 'rejected' ? 'error' : task.result === 'returned' ? 'warning' : 'success',
     pending: !task.completed_at,
   }));
+  const datedEvents: TimelineEvent[] = [];
+  const orphanDirectives: TimelineEvent[] = [];
+  const childrenBySource = new Map<string, TimelineEvent[]>();
+  const taskIds = new Set(taskEvents.map(({ id }) => id));
+  const compareDates = (a: TimelineEvent, b: TimelineEvent) =>
+    Date.parse(a.date ?? '') - Date.parse(b.date ?? '');
+  taskEvents.sort(compareDates);
+  for (const event of taskEvents) {
+    if (!event.isDirective) {
+      datedEvents.push(event);
+    } else if (event.sourceWorkId && event.sourceWorkId !== event.id && taskIds.has(event.sourceWorkId)) {
+      const children = childrenBySource.get(event.sourceWorkId) ?? [];
+      children.push(event);
+      childrenBySource.set(event.sourceWorkId, children);
+    } else {
+      orphanDirectives.push(event);
+    }
+  }
   if (document.submitted_at) {
     datedEvents.push({
       id: 'submit',
       title: 'ส่งเอกสารดำเนินการ',
       date: document.submitted_at,
       actor: authorName,
+      actorAvatarUrl: authorAvatarUrl,
     });
   }
-  datedEvents.sort((a, b) => Date.parse(a.date ?? '') - Date.parse(b.date ?? ''));
+  datedEvents.sort(compareDates);
   events.push(...datedEvents);
 
   const directives = getDocumentDirectiveSteps(document.content?.directivePlan);
   const plannedSigners = document.content?.signers?.filter(
     (signer) =>
       signer.name.trim() &&
-      !tasks.some((task) => task.assignee_id === signer.personId && task.role_code === signer.role)
+      !tasks.some((task) => task.assignee_id === signer.personId && (task.role_code === signer.role || task.role_code === 'SIGNATORY'))
   );
 
   return (
@@ -123,21 +309,27 @@ export function DocumentWorkflowTimeline({
           </Typography>
           <Typography variant="subtitle1">{statusLabels[document.status]}</Typography>
         </Box>
-        {document.status === 'submitted' && currentTasks.length > 0 && (
-          <>
-            <Divider />
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                ผู้รับผิดชอบปัจจุบัน
+        <Divider />
+        <Box>
+          <Typography variant="caption" color="text.secondary">
+            ตำแหน่งปัจจุบันของเอกสาร
+          </Typography>
+          {document.status === 'submitted' && currentTasks.length > 0 ? (
+            currentTasks.map((task) => (
+              <Typography key={task.id} variant="body2">
+                {task.assignee_name} · {task.role_name}
               </Typography>
-              {currentTasks.map((task) => (
-                <Typography key={task.id} variant="body2">
-                  {task.assignee_name} · {task.role_name}
-                </Typography>
-              ))}
-            </Box>
-          </>
-        )}
+            ))
+          ) : (
+            <Typography variant="body2">
+              {document.status === 'submitted' && document.workflow === null
+                ? 'ตรวจสอบตำแหน่งไม่ได้'
+                : document.status === 'submitted' && tasks.length > 0
+                  ? 'รอขั้นตอนถัดไป'
+                  : locationLabels[document.status]}
+            </Typography>
+          )}
+        </Box>
       </Stack>
       <Stack
         component="ol"
@@ -145,61 +337,7 @@ export function DocumentWorkflowTimeline({
         sx={{ m: 0, ml: 0.75, pl: 2.5, listStyle: 'none', borderLeft: 1, borderColor: 'divider' }}
       >
         {events.map((event) => (
-          <Box key={event.id} component="li" sx={{ position: 'relative', minWidth: 0 }}>
-            <Box
-              aria-hidden
-              sx={{
-                position: 'absolute',
-                top: 8,
-                left: -24,
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                bgcolor: event.pending ? 'warning.main' : 'success.main',
-              }}
-            />
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Typography variant="subtitle2">{event.title}</Typography>
-              {event.pending && (
-                <Chip label="รอดำเนินการ" size="small" color="warning" variant="soft" />
-              )}
-            </Stack>
-            {event.date && (
-              <Typography variant="caption" color="text.secondary">
-                {dateTime.format(new Date(event.date))} น.
-              </Typography>
-            )}
-            {(event.actor || event.detail || event.result || event.due) && (
-              <Stack
-                spacing={0.5}
-                sx={{
-                  mt: 1,
-                  p: 1.25,
-                  border: 1,
-                  borderColor: 'divider',
-                  borderRadius: 1,
-                  overflowWrap: 'anywhere',
-                }}
-              >
-                {event.actor && <Typography variant="body2">{event.actor}</Typography>}
-                {event.result && <Typography variant="subtitle2">{event.result}</Typography>}
-                {event.detail && (
-                  <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{ whiteSpace: 'pre-wrap' }}
-                  >
-                    {event.detail}
-                  </Typography>
-                )}
-                {event.due && (
-                  <Typography variant="caption" color="text.secondary">
-                    กำหนดดำเนินการ {dueDate.format(new Date(event.due))}
-                  </Typography>
-                )}
-              </Stack>
-            )}
-          </Box>
+          <TimelineBranch key={event.id} event={event} childrenBySource={childrenBySource} />
         ))}
         {!!plannedSigners?.length && (
           <Box component="li" sx={plannedTimelineItemSx}>
@@ -217,9 +355,16 @@ export function DocumentWorkflowTimeline({
             ))}
           </Box>
         )}
-        {directives.length > 0 && (
+        {(orphanDirectives.length > 0 || directives.length > 0) && (
           <Stack component="li" spacing={1} sx={plannedTimelineItemSx}>
-            <Typography variant="subtitle2">การเกษียนหนังสือ</Typography>
+            <Typography variant="subtitle2">การเกษียน / สั่งการ</Typography>
+            {orphanDirectives.length > 0 && (
+              <Stack component="ul" spacing={1.5} sx={{ m: 0, pl: 2.5, listStyle: 'none' }}>
+                {orphanDirectives.map((event) => (
+                  <TimelineBranch key={event.id} event={event} childrenBySource={childrenBySource} />
+                ))}
+              </Stack>
+            )}
             {directives.map((step) => (
               <Box
                 key={step.id}

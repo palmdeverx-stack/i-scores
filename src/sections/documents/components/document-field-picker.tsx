@@ -25,7 +25,7 @@ export function DocumentFieldPicker({ editor, scope }: { editor: Editor; scope: 
       const { $from } = selection;
       if (!current.isFocused || !selection.empty || !$from.parent.isTextblock) return null;
       const prefix = $from.parent.textBetween(0, $from.parentOffset, '', '\ufffc');
-      const match = /(?:^|[\s(])@([^@\ufffc\n]{0,80})$/.exec(prefix);
+      const match = /(?:^|[^\w.@%+-])@([^@\ufffc\n]{0,80})$/.exec(prefix);
       return match
         ? { from: $from.pos - match[1].length - 1, to: $from.pos, query: match[1] }
         : null;

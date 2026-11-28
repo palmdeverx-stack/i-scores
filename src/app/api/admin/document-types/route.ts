@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server';
 
 import { requireRole } from 'src/lib/auth-token';
 import { supabaseAdmin } from 'src/lib/supabase-admin';
-import { DOCUMENT_TYPE_FIELDS, CreateDocumentTypeSchema } from 'src/lib/document-types';
+import { CreateDocumentTypeSchema, DOCUMENT_TYPE_ADMIN_FIELDS } from 'src/lib/document-types';
+
+import { validateApprovalRoute } from './approval-route';
 
 export async function GET(request: Request) {
   const caller = requireRole(request, ['school_admin']);
@@ -12,7 +14,7 @@ export async function GET(request: Request) {
 
   const { data, error } = await supabaseAdmin
     .from('school_document_types')
-    .select(DOCUMENT_TYPE_FIELDS)
+    .select(DOCUMENT_TYPE_ADMIN_FIELDS)
     .eq('school_id', caller.schoolId)
     .order('sort_order')
     .order('name');
@@ -35,7 +37,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: 'ข้อมูลประเภทเอกสารไม่ถูกต้อง' }, { status: 400 });
   }
 
-  const { nameTh, nameEn, description, sourceRule, sortOrder } = result.data;
+  const { nameTh, nameEn, description, sourceRule, approvalRoute, sortOrder } = result.data;
+  const invalidRoute = await validateApprovalRoute(caller.schoolId, approvalRoute);
+  if (invalidRoute) return invalidRoute;
+
   const { data, error } = await supabaseAdmin
     .from('school_document_types')
     .insert({
@@ -44,9 +49,10 @@ export async function POST(request: Request) {
       name_en: nameEn || null,
       description: description || null,
       source_rule: sourceRule ?? 'none',
+      ...(approvalRoute !== undefined && { approval_route: approvalRoute }),
       sort_order: sortOrder,
     })
-    .select(DOCUMENT_TYPE_FIELDS)
+    .select(DOCUMENT_TYPE_ADMIN_FIELDS)
     .single();
 
   if (error) {

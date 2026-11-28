@@ -1,6 +1,6 @@
 'use client';
 
-import type { UserDocument, UserDocumentStatus } from '../document-actions';
+import type { UserDocument } from '../document-actions';
 
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -13,6 +13,7 @@ import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import Table from '@mui/material/Table';
+import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
 import TableRow from '@mui/material/TableRow';
@@ -40,7 +41,11 @@ import { useAuthContext } from 'src/auth/hooks';
 
 import { DocumentDeleteDialog } from '../components/document-delete-dialog';
 import { EXTERNAL_DOCUMENT_TYPES, getSchoolDocumentTemplate } from '../document-catalog';
-import { DocumentListCard, documentCardMenuButtonSx } from '../components/document-list-card';
+import {
+  DocumentListCard,
+  DOCUMENT_CARD_STATUS,
+  documentCardMenuButtonSx,
+} from '../components/document-list-card';
 import {
   listMyDocuments,
   updateMyDocumentStatus,
@@ -50,16 +55,40 @@ import {
 
 // ----------------------------------------------------------------------
 
-const STATUS_CONFIG: Record<
-  UserDocumentStatus,
-  { label: string; color: 'default' | 'info' | 'success' | 'warning' }
-> = {
-  reserved: { label: 'จองเลขแล้ว', color: 'info' },
-  draft: { label: 'ฉบับร่าง', color: 'warning' },
-  submitted: { label: 'ส่งดำเนินการแล้ว', color: 'info' },
-  ready: { label: 'พร้อมใช้งาน', color: 'success' },
-  cancelled: { label: 'ยกเลิก', color: 'default' },
-};
+function DocumentCurrentLocation({
+  document,
+  author,
+}: {
+  document: UserDocument;
+  author?: string;
+}) {
+  if (!document.current_work) return null;
+  const location =
+    document.status === 'ready'
+      ? 'ดำเนินการเสร็จแล้ว'
+      : document.status === 'cancelled'
+        ? 'สิ้นสุดเส้นทาง'
+        : document.status === 'submitted'
+          ? [
+              ...new Set(
+                document.current_work.map(
+                  ({ assignee_name, role_name }) => `${assignee_name} · ${role_name}`
+                )
+              ),
+            ].join(', ') || 'รอมอบหมายงาน'
+          : author || 'ผู้จัดทำ';
+
+  return (
+    <Typography
+      variant="caption"
+      color="text.secondary"
+      component="div"
+      sx={{ mt: 0.5, overflowWrap: 'anywhere' }}
+    >
+      {location}
+    </Typography>
+  );
+}
 
 export function MyDocumentListView({
   detailBasePath = paths.admin.documents.root,
@@ -113,13 +142,10 @@ export function MyDocumentListView({
   const externalType = typeOptions.data?.find((type) => type.name.trim() === typeName);
 
   const statusMutation = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'submit' | 'cancel' }) =>
-      updateMyDocumentStatus(id, action),
-    onSuccess: async (document) => {
+    mutationFn: (id: string) => updateMyDocumentStatus(id, 'cancel'),
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['my-documents'] });
-      toast.success(
-        document.status === 'submitted' ? 'ส่งเอกสารดำเนินการแล้ว' : 'ยกเลิกเอกสารแล้ว'
-      );
+      toast.success('ยกเลิกเอกสารแล้ว');
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -351,7 +377,7 @@ export function MyDocumentListView({
               >
                 {visibleDocuments.map((document) => {
                   const template = getSchoolDocumentTemplate(document.template_slug);
-                  const status = STATUS_CONFIG[document.status];
+                  const status = DOCUMENT_CARD_STATUS[document.status];
                   const detailPath = documentHref(document);
                   const isExternal = document.content?.source === 'external';
                   const logoUrl = isExternal
@@ -374,9 +400,48 @@ export function MyDocumentListView({
                         />
                       }
                       footer={
-                        <Typography variant="caption" color="text.secondary">
-                          อัปเดตล่าสุด {formatThaiDate(document.updated_at)}
-                        </Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                          {creatorName && (
+                            <Avatar
+                              src={user?.avatar_url ?? user?.photoURL}
+                              alt=""
+                              sx={{ width: 28, height: 28, fontSize: 12, flexShrink: 0 }}
+                            >
+                              {creatorName.trim().charAt(0)}
+                            </Avatar>
+                          )}
+                          <Box
+                            sx={{
+                              display: 'grid',
+                              gap: 0.125,
+                              minWidth: 0,
+                            }}
+                          >
+                            {creatorName && (
+                              <Typography
+                                variant="caption"
+                                color="text.primary"
+                                fontWeight="fontWeightSemiBold"
+                                noWrap
+                                title={`ผู้สร้าง ${creatorName}`}
+                                aria-label={`ผู้สร้าง ${creatorName}`}
+                              >
+                                {creatorName}
+                              </Typography>
+                            )}
+                            <Typography
+                              component="time"
+                              dateTime={document.updated_at}
+                              variant="caption"
+                              color="text.secondary"
+                              noWrap
+                              title={`อัปเดตล่าสุด ${formatThaiDate(document.updated_at)}`}
+                              aria-label={`อัปเดตล่าสุด ${formatThaiDate(document.updated_at)}`}
+                            >
+                              {formatThaiDate(document.updated_at)}
+                            </Typography>
+                          </Box>
+                        </Box>
                       }
                       actions={
                         <IconButton
@@ -391,6 +456,7 @@ export function MyDocumentListView({
                         </IconButton>
                       }
                     >
+                      <DocumentCurrentLocation document={document} author={creatorName} />
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                         {document.incoming_registration
                           ? `เลขทะเบียนรับ ${document.incoming_registration.registrationNumber}`
@@ -399,13 +465,18 @@ export function MyDocumentListView({
                             : template?.name}
                       </Typography>
                       {document.purpose && (
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                          sx={{
+                            mt: 0.5,
+                            display: '-webkit-box',
+                            WebkitBoxOrient: 'vertical',
+                            WebkitLineClamp: 2,
+                            overflow: 'hidden',
+                          }}
+                        >
                           {document.purpose}
-                        </Typography>
-                      )}
-                      {creatorName && (
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                          ผู้สร้าง {creatorName}
                         </Typography>
                       )}
                     </DocumentListCard>
@@ -435,7 +506,7 @@ export function MyDocumentListView({
                 {!isLoading &&
                   visibleDocuments.map((document) => {
                     const template = getSchoolDocumentTemplate(document.template_slug);
-                    const status = STATUS_CONFIG[document.status];
+                    const status = DOCUMENT_CARD_STATUS[document.status];
 
                     return (
                       <TableRow key={document.id} hover>
@@ -478,6 +549,7 @@ export function MyDocumentListView({
                             color={status.color}
                             label={status.label}
                           />
+                          <DocumentCurrentLocation document={document} author={creatorName} />
                         </TableCell>
                         <TableCell align="right">
                           <Box sx={{ gap: 1, display: 'flex', justifyContent: 'flex-end' }}>
@@ -562,7 +634,14 @@ export function MyDocumentListView({
         slotProps={{
           paper: { sx: { maxWidth: 'calc(100vw - 32px)' } },
           list: {
-            sx: { '& .MuiMenuItem-root': { whiteSpace: 'normal', overflowWrap: 'anywhere' } },
+            sx: {
+              '& .MuiMenuItem-root': {
+                gap: 1,
+                whiteSpace: 'normal',
+                overflowWrap: 'anywhere',
+                '& > svg': { flexShrink: 0 },
+              },
+            },
           },
         }}
       >
@@ -571,6 +650,7 @@ export function MyDocumentListView({
           href={menu ? documentHref(menu.document) : detailBasePath}
           onClick={() => setMenu(null)}
         >
+          <RemixIcon icon="solar:file-check-outline" width={18} aria-hidden />
           ดูเอกสาร / PDF
         </MenuItem>
         {menu && !externalCorrespondence && menu.document.status !== 'reserved' && (
@@ -579,17 +659,8 @@ export function MyDocumentListView({
             href={`${detailBasePath}/new?copyDocument=${encodeURIComponent(menu.document.id)}`}
             onClick={() => setMenu(null)}
           >
-            <RiFileCopyLine size={18} aria-hidden style={{ marginInlineEnd: 8 }} />
+            <RiFileCopyLine size={18} aria-hidden />
             ทำสำเนาเอกสาร
-          </MenuItem>
-        )}
-        {menu && getSchoolDocumentTemplate(menu.document.template_slug) && (
-          <MenuItem
-            component={RouterLink}
-            href={`${detailBasePath}/${menu.document.template_slug}?preview=1`}
-            onClick={() => setMenu(null)}
-          >
-            ดูแม่แบบ
           </MenuItem>
         )}
         {viewMode === 'grid' && menu?.document.status === 'draft' && (
@@ -598,6 +669,7 @@ export function MyDocumentListView({
             href={documentHref(menu.document)}
             onClick={() => setMenu(null)}
           >
+            <RemixIcon icon="solar:pen-outline" width={18} aria-hidden />
             แก้ไขเอกสาร
           </MenuItem>
         )}
@@ -609,6 +681,7 @@ export function MyDocumentListView({
               setMenu(null);
             }}
           >
+            <RemixIcon icon="solar:trash-bin-trash-outline" width={18} aria-hidden />
             ลบเอกสาร
           </MenuItem>
         )}
@@ -618,22 +691,21 @@ export function MyDocumentListView({
             href={documentHref(menu.document)}
             onClick={() => setMenu(null)}
           >
+            <RemixIcon icon="solar:file-text-outline" width={18} aria-hidden />
             เติมเนื้อหาเลขที่จอง
           </MenuItem>
         )}
-        {menu && (menu.document.status === 'reserved' || menu.document.status === 'draft') && (
+        {menu?.document.status === 'reserved' && (
           <MenuItem
             disabled={statusMutation.isPending}
-            sx={{ color: menu.document.status === 'reserved' ? 'error.main' : undefined }}
+            sx={{ color: 'error.main' }}
             onClick={() => {
-              statusMutation.mutate({
-                id: menu.document.id,
-                action: menu.document.status === 'reserved' ? 'cancel' : 'submit',
-              });
+              statusMutation.mutate(menu.document.id);
               setMenu(null);
             }}
           >
-            {menu.document.status === 'reserved' ? 'ยกเลิกการจอง' : 'ส่งดำเนินการ'}
+            <RemixIcon icon="solar:close-circle-outline" width={18} aria-hidden />
+            ยกเลิกการจอง
           </MenuItem>
         )}
       </Menu>

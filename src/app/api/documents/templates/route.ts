@@ -29,17 +29,23 @@ async function getSchoolId(request: Request) {
 }
 
 export async function GET(request: Request) {
-  const schoolId = await getSchoolId(request);
-  if (!schoolId) return NextResponse.json({ message: 'ไม่มีสิทธิ์จัดการแม่แบบ' }, { status: 403 });
+  const caller = requireRole(request, ['school_admin', 'teacher']);
+  if (!caller?.schoolId || !(await canViewViaPermission(caller, 'documents.access'))) {
+    return NextResponse.json({ message: 'ไม่มีสิทธิ์เข้าถึงแม่แบบ' }, { status: 403 });
+  }
+  const schoolId = caller.schoolId;
+  const publishedOnly = caller.role === 'teacher';
 
   const query = new URL(request.url).searchParams;
   const slug = query.get('slug');
   if (slug === null) {
-    const { data: rows, error: listError } = await supabaseAdmin
+    const list = supabaseAdmin
       .from('school_document_templates')
       .select('slug, version, title:data->>title, purpose:data->>purpose')
       .eq('school_id', schoolId)
       .order('slug');
+    if (publishedOnly) list.eq('version', 'published');
+    const { data: rows, error: listError } = await list;
 
     if (listError)
       return NextResponse.json({ message: 'โหลดรายการแม่แบบไม่สำเร็จ' }, { status: 500 });
@@ -75,11 +81,13 @@ export async function GET(request: Request) {
     return NextResponse.json({ message: 'slug ของแม่แบบไม่ถูกต้อง' }, { status: 400 });
   }
 
-  const { data, error } = await supabaseAdmin
+  const detail = supabaseAdmin
     .from('school_document_templates')
     .select('version, data')
     .eq('school_id', schoolId)
     .eq('slug', slug);
+  if (publishedOnly) detail.eq('version', 'published');
+  const { data, error } = await detail;
 
   if (error) {
     return NextResponse.json({ message: 'โหลดแม่แบบไม่สำเร็จ' }, { status: 500 });

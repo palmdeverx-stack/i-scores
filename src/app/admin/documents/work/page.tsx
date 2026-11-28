@@ -7,7 +7,7 @@ export const metadata = { title: 'งานของฉัน' };
 export default function Page() {
   return (
     <DepartmentPermissionGuard permission="documents.access">
-      <DocumentWorkView fullWidth />
+      <DocumentWorkView fullWidth allowGrid />
     </DepartmentPermissionGuard>
   );
 }

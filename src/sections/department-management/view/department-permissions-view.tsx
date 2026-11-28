@@ -22,10 +22,12 @@ import TableHead from '@mui/material/TableHead';
 import TextField from '@mui/material/TextField';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
+import ToggleButton from '@mui/material/ToggleButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import TableContainer from '@mui/material/TableContainer';
 import TablePagination from '@mui/material/TablePagination';
 import CircularProgress from '@mui/material/CircularProgress';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
 import { navData as adminNavData } from 'src/layouts/nav-config-dashboard';
 import { navData as teacherNavData } from 'src/layouts/nav-config-teacher';
@@ -82,9 +84,17 @@ function samePermissions(a: string[], b: string[]) {
   return b.every((key) => set.has(key));
 }
 
+const permissionTabDescriptions = [
+  'เปิดเมนูให้สมาชิกทุกคนในฝ่ายหรือส่วนงานที่เลือก',
+  'ตั้งสิทธิ์เริ่มต้นตามประเภทบุคลากร เช่น ครูหรือเจ้าหน้าที่ธุรการ',
+  'ตั้งข้อยกเว้นให้ผู้ใช้รายคน โดยมีผลเหนือสิทธิ์ตามฝ่ายและประเภทบุคลากร',
+  'เลือกตำแหน่งที่ออกเลขและจองเลขหนังสือได้',
+];
+
 export function DepartmentPermissionsView() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState(0);
+  const [permissionScope, setPermissionScope] = useState<'all' | 'documents'>('all');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -120,6 +130,7 @@ export function DepartmentPermissionsView() {
       [
         department.name,
         department.description,
+        departments.find(({ id }) => id === department.parent_id)?.name,
         ...department.permissions.map(
           (permission) =>
             DEPARTMENT_DELEGABLE_PERMISSIONS.find((item) => item.key === permission)?.label
@@ -131,6 +142,10 @@ export function DepartmentPermissionsView() {
         .includes(keyword)
     );
   }, [departments, query]);
+  const permissionColumns =
+    permissionScope === 'documents'
+      ? DEPARTMENT_DELEGABLE_PERMISSIONS.filter(({ key }) => key === 'documents.access')
+      : DEPARTMENT_DELEGABLE_PERMISSIONS;
   const visibleDepartments = filteredDepartments.slice(
     page * rowsPerPage,
     page * rowsPerPage + rowsPerPage
@@ -169,9 +184,6 @@ export function DepartmentPermissionsView() {
         <Typography component="h1" variant="h3">
           สิทธิ์การใช้งาน
         </Typography>
-        <Typography sx={{ mt: 1, color: 'text.secondary' }}>
-          กำหนดสิทธิ์ตามฝ่าย ประเภทบุคลากร ข้อยกเว้นเฉพาะบุคคล และสิทธิ์ออกเลขเอกสาร
-        </Typography>
       </Box>
 
       <Card variant="outlined" sx={{ mb: 3 }}>
@@ -186,11 +198,26 @@ export function DepartmentPermissionsView() {
           scrollButtons="auto"
           sx={{ px: 2 }}
         >
-          <Tab label="สิทธิ์ตามฝ่าย" />
-          <Tab label="สิทธิ์ตามประเภทบุคลากร" />
-          <Tab label="สิทธิ์เฉพาะบุคคล" />
-          <Tab label="สิทธิ์ออกเลขเอกสาร" />
+          <Tab
+            icon={<RemixIcon icon="solar:users-group-rounded-outline" width={18} />}
+            iconPosition="start"
+            label="ฝ่ายและส่วนงาน"
+          />
+          <Tab label="ประเภทบุคลากร" />
+          <Tab label="รายบุคคล" />
+          <Tab
+            icon={<RemixIcon icon="solar:document-text-outline" width={18} />}
+            iconPosition="start"
+            label="ออกเลขหนังสือ"
+          />
         </Tabs>
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: 'divider' }}
+        >
+          {permissionTabDescriptions[tab]}
+        </Typography>
       </Card>
 
       <Box
@@ -342,36 +369,57 @@ export function DepartmentPermissionsView() {
             }}
           >
             <Box>
-              <Typography variant="h6">สิทธิ์ตามฝ่าย</Typography>
+              <Typography variant="h6">
+                {permissionScope === 'documents' ? 'สิทธิ์งานเอกสาร' : 'สิทธิ์ของฝ่ายและส่วนงาน'}
+              </Typography>
               <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
                 {query
                   ? `พบ ${filteredDepartments.length} จาก ${departments.length} ฝ่าย`
                   : `${departments.length} ฝ่าย`}
               </Typography>
             </Box>
-            <TextField
-              size="medium"
-              value={query}
-              placeholder="ค้นหาฝ่ายหรือสิทธิ์"
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setPage(0);
-              }}
-              sx={{ width: { xs: 1, sm: 340 } }}
-              slotProps={{
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <RiSearch2Line />
-                    </InputAdornment>
-                  ),
-                },
-              }}
-            />
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+              <ToggleButtonGroup
+                exclusive
+                size="small"
+                value={permissionScope}
+                aria-label="กรองคอลัมน์สิทธิ์"
+                onChange={(_, value: 'all' | 'documents' | null) => {
+                  if (value) setPermissionScope(value);
+                }}
+              >
+                <ToggleButton value="all">ทุกสิทธิ์</ToggleButton>
+                <ToggleButton value="documents">งานเอกสาร</ToggleButton>
+              </ToggleButtonGroup>
+              <TextField
+                size="medium"
+                value={query}
+                placeholder="ค้นหาฝ่ายหรือส่วนงาน"
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setPage(0);
+                }}
+                sx={{ width: { xs: 1, sm: 340 } }}
+                slotProps={{
+                  input: {
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <RiSearch2Line />
+                      </InputAdornment>
+                    ),
+                  },
+                }}
+              />
+            </Box>
           </Box>
+          {permissionScope === 'documents' && (
+            <Alert severity="info" sx={{ mx: 2.5, mb: 2 }}>
+              เปิดสิทธิ์งานเอกสารให้ส่วนงานที่ต้องรับงาน แล้วกดบันทึก
+            </Alert>
+          )}
 
           <TableContainer>
-            <Table sx={{ minWidth: 1500 }}>
+            <Table sx={{ minWidth: permissionScope === 'documents' ? 360 : 1500 }}>
               <TableHead>
                 <TableRow>
                   <TableCell
@@ -385,7 +433,7 @@ export function DepartmentPermissionsView() {
                   >
                     ฝ่าย
                   </TableCell>
-                  {DEPARTMENT_DELEGABLE_PERMISSIONS.map((item) => (
+                  {permissionColumns.map((item) => (
                     <TableCell key={item.key} align="center" sx={{ minWidth: 150 }}>
                       <Tooltip title={item.description}>
                         <Box
@@ -396,7 +444,7 @@ export function DepartmentPermissionsView() {
                             justifyContent: 'center',
                           }}
                         >
-                          {item.label}
+                          {item.key === 'documents.access' ? 'เข้าถึงงานเอกสาร' : item.label}
                           <RemixIcon
                             icon="solar:info-circle-bold"
                             width={14}
@@ -411,7 +459,7 @@ export function DepartmentPermissionsView() {
               <TableBody>
                 {isLoading && (
                   <TableRow>
-                    <TableCell colSpan={1 + DEPARTMENT_DELEGABLE_PERMISSIONS.length}>
+                    <TableCell colSpan={1 + permissionColumns.length}>
                       <Box sx={{ py: 6, display: 'flex', justifyContent: 'center' }}>
                         <CircularProgress size={28} />
                       </Box>
@@ -421,7 +469,7 @@ export function DepartmentPermissionsView() {
                 {!isLoading && !filteredDepartments.length && (
                   <TableRow>
                     <TableCell
-                      colSpan={1 + DEPARTMENT_DELEGABLE_PERMISSIONS.length}
+                      colSpan={1 + permissionColumns.length}
                       sx={{ py: 7, textAlign: 'center', color: 'text.secondary' }}
                     >
                       {query
@@ -444,6 +492,11 @@ export function DepartmentPermissionsView() {
                         }}
                       >
                         <Typography variant="subtitle2">{department.name}</Typography>
+                        {department.parent_id && (
+                          <Typography variant="caption" color="text.secondary">
+                            สังกัด {departments.find(({ id }) => id === department.parent_id)?.name}
+                          </Typography>
+                        )}
                         <Box sx={{ mt: 0.5, gap: 0.5, display: 'flex', alignItems: 'center' }}>
                           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                             เปิด{' '}
@@ -466,7 +519,7 @@ export function DepartmentPermissionsView() {
                           )}
                         </Box>
                       </TableCell>
-                      {DEPARTMENT_DELEGABLE_PERMISSIONS.map((item) => {
+                      {permissionColumns.map((item) => {
                         const granted = permissions.includes(item.key);
                         return (
                           <TableCell key={item.key} align="center">

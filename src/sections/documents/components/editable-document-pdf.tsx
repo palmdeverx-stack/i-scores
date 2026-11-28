@@ -13,6 +13,7 @@ import {
   Page,
   Path,
   Font,
+  Link,
   View,
   Image,
   Document,
@@ -20,7 +21,13 @@ import {
   Text as PdfText,
 } from '@react-pdf/renderer';
 
+import { applyIssuedNumberToHtml } from 'src/lib/document-number-field';
 import { mapMemoPageLabels, stripEmptyMemoLabels } from 'src/lib/document-memo-labels';
+import {
+  splitDocumentSignatureLines,
+  readDocumentElectronicSignatures,
+} from 'src/lib/document-electronic-signatures';
+import { isDocumentLink, readDirectiveLineAlignment, DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE } from 'src/lib/document-directive-block';
 import {
   readDocumentImageSource,
   readDocumentImageDimension,
@@ -31,11 +38,6 @@ import {
   DOCUMENT_BULLET_ATTRIBUTE,
   DOCUMENT_BULLET_MARKER_PATHS,
 } from 'src/lib/document-bullets';
-import {
-  splitDocumentSignatureLines,
-  formatElectronicSignatureDate,
-  readDocumentElectronicSignatures,
-} from 'src/lib/document-electronic-signatures';
 import {
   readDocumentListGap,
   readDocumentNumbering,
@@ -183,6 +185,10 @@ function renderInline(node: RichNode, key: number): ReactNode {
     ...(tag === 'u' && { textDecoration: 'underline' as const }),
     ...(tag === 's' && { textDecoration: 'line-through' as const }),
   };
+  const href = tag === 'a' ? tree.getAttrList(node).find(({ name }) => name === 'href')?.value : undefined;
+  if (href && isDocumentLink(href)) {
+    return <Link key={key} src={href} style={style}>{children}</Link>;
+  }
   return (
     <Text key={key} style={style}>
       {children}
@@ -579,11 +585,11 @@ export function EditableDocumentPdf({
   template?: SchoolDocumentTemplate;
   title: string;
 }) {
+  const documentNumber = content.documentNumber.trim();
   const bodyNodes =
     content.bodyHtml === undefined
       ? undefined
-      : parseFragment(stripEmptyMemoLabels(content.bodyHtml)).childNodes;
-  const documentNumber = content.documentNumber.trim();
+      : parseFragment(stripEmptyMemoLabels(applyIssuedNumberToHtml(content.bodyHtml, documentNumber))).childNodes;
   const documentLines = bodyNodes?.map(documentNodeText).join('\n') ?? stripEmptyMemoLabels(content.body);
   const hasNumberLine = documentLines.split('\n').some((line) => {
     const value = line.trim().replace(/^(?:เลขที่(?:เอกสาร)?|ที่)\s*/, '');
@@ -639,6 +645,35 @@ export function EditableDocumentPdf({
       node.tagName === 'p' &&
       node.attrs.some(({ name }) => name === DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE)
     ) {
+      const lineAlignment = (child: RichNode) => tree.isElementNode(child)
+        ? readDirectiveLineAlignment(child.attrs.find(({ name }) => name === DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE)?.value)
+        : undefined;
+      if (node.childNodes.some(lineAlignment)) {
+        const lines: RichNode[][] = [[]];
+        for (const child of node.childNodes) {
+          if (tree.isElementNode(child) && child.tagName === 'br') lines.push([]);
+          else lines[lines.length - 1].push(child);
+        }
+        const baseStyle = node.attrs.find(({ name }) => name === 'style')?.value ?? '';
+        return (
+          <View key={index} wrap={false}>
+            {lines.map((children, line) => {
+              const first = children[0];
+              if (children.length === 1 && tree.isElementNode(first) && first.tagName === 'img') {
+                return <View key={line} style={{ alignItems: 'center' }}>{renderBlock(first, line, width, margins)}</View>;
+              }
+              const alignment = children.map(lineAlignment).find(Boolean);
+              const attrs = alignment
+                ? [
+                    ...node.attrs.filter(({ name }) => name !== 'style'),
+                    { name: 'style', value: `${baseStyle};text-align:${alignment}` },
+                  ]
+                : node.attrs;
+              return renderBlock({ ...node, attrs, childNodes: children }, line, width, margins);
+            })}
+          </View>
+        );
+      }
       const imageIndex = node.childNodes.findIndex(
         (child) =>
           tree.isElementNode(child) &&
@@ -703,9 +738,6 @@ export function EditableDocumentPdf({
           }}
         />
         {renderBlock(textNode, index, width, margins)}
-        <Text style={{ ...styles.richBody, textAlign: 'center' }}>
-          {formatElectronicSignatureDate(signature.signedAt)}
-        </Text>
       </View>
     );
   }

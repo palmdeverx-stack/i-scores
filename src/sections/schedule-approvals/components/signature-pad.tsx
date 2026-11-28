@@ -192,6 +192,15 @@ export function SignaturePad({ value, onChange, disabled, showInkControls = fals
           bgcolor: 'common.white',
           border: '1px dashed',
           borderColor: 'text.disabled',
+          '&::before': {
+            content: '""',
+            position: 'absolute',
+            top: '82%',
+            insetInline: '8%',
+            borderTop: '1px dashed',
+            borderColor: 'divider',
+            pointerEvents: 'none',
+          },
         }}
       >
         <canvas
@@ -210,7 +219,6 @@ export function SignaturePad({ value, onChange, disabled, showInkControls = fals
             width: '100%',
             height: '100%',
             display: 'block',
-            backgroundColor: '#fff',
             cursor: disabled ? 'default' : penCursor(inkColor),
             touchAction: 'none',
           }}

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { UserDocumentStatus } from '../document-actions';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -8,6 +9,17 @@ import Avatar from '@mui/material/Avatar';
 import { RouterLink } from 'src/routes/components';
 
 import { RemixIcon } from 'src/components/remix-icon';
+
+export const DOCUMENT_CARD_STATUS: Record<
+  UserDocumentStatus,
+  { label: string; color: 'default' | 'info' | 'success' | 'warning' }
+> = {
+  reserved: { label: 'จองเลขแล้ว', color: 'info' },
+  draft: { label: 'ฉบับร่าง', color: 'warning' },
+  submitted: { label: 'ส่งดำเนินการแล้ว', color: 'info' },
+  ready: { label: 'พร้อมใช้งาน', color: 'success' },
+  cancelled: { label: 'ยกเลิก', color: 'default' },
+};
 
 export const documentCardMenuButtonSx = {
   flexShrink: 0,
@@ -20,6 +32,7 @@ export const documentCardMenuButtonSx = {
 export function DocumentListCard({
   title,
   href,
+  onOpen,
   logoUrl,
   logoAlt = 'โลโก้โรงเรียน',
   badge,
@@ -28,14 +41,13 @@ export function DocumentListCard({
   actions,
 }: {
   title: string;
-  href: string;
   logoUrl?: string | null;
   logoAlt?: string;
   badge: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   actions: ReactNode;
-}) {
+} & ({ href: string; onOpen?: never } | { href?: never; onOpen: () => void })) {
   return (
     <Card variant="outlined" sx={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       <Box sx={{ pt: 1.5, px: 1.5, bgcolor: 'primary.lighter' }}>
@@ -111,15 +123,29 @@ export function DocumentListCard({
         </Box>
       </Box>
       <Box sx={{ p: 2, flexGrow: 1, overflowWrap: 'anywhere' }}>
-        <Link
-          component={RouterLink}
-          href={href}
-          variant="subtitle1"
-          color="text.primary"
-          underline="hover"
-        >
-          {title}
-        </Link>
+        {onOpen ? (
+          <Link
+            component="button"
+            type="button"
+            onClick={onOpen}
+            variant="subtitle1"
+            color="text.primary"
+            underline="hover"
+            sx={{ textAlign: 'left', overflowWrap: 'anywhere' }}
+          >
+            {title}
+          </Link>
+        ) : (
+          <Link
+            component={RouterLink}
+            href={href}
+            variant="subtitle1"
+            color="text.primary"
+            underline="hover"
+          >
+            {title}
+          </Link>
+        )}
         {children}
       </Box>
       <Box

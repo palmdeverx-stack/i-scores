@@ -23,6 +23,7 @@ export type Department = {
   name: string;
   description: string | null;
   permissions: DepartmentPermissionKey[];
+  parent_id?: string | null;
   created_at: string;
   members: DepartmentMember[];
 };
@@ -38,6 +39,7 @@ export type SaveDepartmentParams = {
   name: string;
   description?: string;
   permissions?: string[];
+  parentId?: string | null;
 };
 
 export async function createDepartment(params: SaveDepartmentParams): Promise<Department> {

@@ -21,9 +21,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, useWatch, useFieldArray, useFormContext } from 'react-hook-form';
 
 import Card from '@mui/material/Card';
+import Chip from '@mui/material/Chip';
 import Menu from '@mui/material/Menu';
 import Alert from '@mui/material/Alert';
-import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import { Box, Stack } from '@mui/material';
@@ -86,15 +86,16 @@ import { listDocumentSignatureRoleOptions } from 'src/sections/document-master/d
 import { DocumentFieldPicker } from './document-field-picker';
 import { DocumentSignerDialog } from './document-signer-dialog';
 import { DocumentNumberDialog } from './document-number-dialog';
+import { DocumentWorkflowCard } from './document-workflow-card';
 import { DocumentDetailsDialog } from './document-details-dialog';
 import { DocumentDirectiveCard } from './document-directive-card';
-import { DocumentWorkflowTimeline } from './document-workflow-timeline';
+import { DocumentPerson, documentPersonCardSx } from './document-person';
 import { documentCopyTitle, copyDocumentContent } from '../document-copy';
 import { DocumentCustomFieldDialog } from './document-custom-field-dialog';
 import { DocumentHeadingTextDialog } from './document-heading-text-dialog';
 import { SCHOOL_DOCUMENT_TEMPLATES, getSchoolDocumentTemplate } from '../document-catalog';
-import { createMyDocument, updateMyDocument, listDocumentSigners } from '../document-actions';
 import { DocumentTemplateSchema, DocumentTemplateSlugSchema, SchoolDocumentTemplateSchema } from '../document-template-schema';
+import { createMyDocument, updateMyDocument, assignDocumentWork, listDocumentSigners, updateMyDocumentStatus } from '../document-actions';
 import {
   DocumentPreviewSchema,
   DOCUMENT_PREVIEW_STORAGE_KEY,
@@ -109,15 +110,6 @@ import {
   INCOMING_DOCUMENT_MAX_BYTES,
 } from '../incoming-registration-schema';
 import {
-  templateDocumentHtml,
-  MAX_DOCUMENT_SIGNERS,
-  DocumentContentSchema,
-  templateDocumentContent,
-  getDocumentSigningError,
-  documentSignatureSlotHtml,
-  formatDocumentSignatureLine,
-} from '../document-content';
-import {
   saveDocumentTemplate,
   templateAttachmentUrl,
   copyTemplateAttachments,
@@ -126,6 +118,16 @@ import {
   DOCUMENT_TEMPLATES_QUERY_KEY,
   SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY,
 } from '../document-template-actions';
+import {
+  templateDocumentHtml,
+  MAX_DOCUMENT_SIGNERS,
+  DocumentContentSchema,
+  templateDocumentContent,
+  getDocumentSigningError,
+  documentSignatureSlotHtml,
+  formatDocumentSignatureLine,
+  DOCUMENT_TYPE_REQUIRED_MESSAGE,
+} from '../document-content';
 
 const Preview = dynamic(() => import('./editable-document-preview'), {
   ssr: false,
@@ -154,7 +156,15 @@ const createDocumentEditorSchema = (
       .min(1, 'กรุณากรอกชื่อเอกสาร')
       .max(200, 'ชื่อเอกสารต้องไม่เกิน 200 ตัวอักษร'),
     purpose: z.string().trim().max(1000),
-    content: DocumentContentSchema.superRefine(({ signers }, context) => {
+    content: DocumentContentSchema.superRefine(({ documentTypeId, signers }, context) => {
+      if (!templateMode && !documentTypeId) {
+        context.addIssue({
+          code: 'custom',
+          path: ['documentTypeId'],
+          message: DOCUMENT_TYPE_REQUIRED_MESSAGE,
+        });
+      }
+
       signers?.forEach(({ name, role }, index) => {
         if (name.trim() && !role) {
           context.addIssue({
@@ -224,43 +234,6 @@ function DocumentSigningWarning() {
       {message}
     </Alert>
   ) : null;
-}
-
-const documentPersonCardSx = {
-  gridColumn: '1 / -1',
-  minWidth: 0,
-  p: 1,
-  border: 1,
-  borderColor: 'divider',
-  borderRadius: 1,
-} as const;
-
-function DocumentPerson({
-  name,
-  description,
-  avatarUrl,
-}: {
-  name: string;
-  description: string;
-  avatarUrl?: string | null;
-}) {
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-      <Avatar
-        src={avatarUrl || undefined}
-        alt=""
-        aria-hidden
-        slotProps={{ img: { loading: 'lazy', referrerPolicy: 'no-referrer' } }}
-        sx={{ width: 28, height: 28, '& .MuiAvatar-fallback': { width: 17, height: 17 } }}
-      />
-      <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-        <Typography variant="subtitle2">{name}</Typography>
-        <Typography variant="caption" component="div" color="text.secondary">
-          {description}
-        </Typography>
-      </Box>
-    </Box>
-  );
 }
 
 const legacyDirectiveBlockKeys: Record<string, string> = {
@@ -394,6 +367,7 @@ function readCustomFieldValue(field: {
 export function DocumentEditorForm({
   heading,
   adminEditorLayout,
+  teacherView = false,
   document,
   initialTemplate,
   initialExampleOpen = false,
@@ -421,6 +395,7 @@ export function DocumentEditorForm({
     titleDisabled?: boolean
   ) => ReactNode;
   adminEditorLayout: boolean;
+  teacherView?: boolean;
   document?: UserDocument;
   initialTemplate?: string;
   initialExampleOpen?: boolean;
@@ -442,6 +417,8 @@ export function DocumentEditorForm({
 }) {
   const { t } = useTranslation('common');
   const templateMode = templateEditorSlug !== undefined;
+  const documents = teacherView ? paths.teacher.documents : paths.admin.documents;
+  const schoolTemplateScope = teacherView ? [{ publishedOnly: true }] : [];
   const canCopyTemplate = templateEditorSlug === null;
   const schema = useMemo(
     () =>
@@ -454,7 +431,7 @@ export function DocumentEditorForm({
   );
   const client = useQueryClient();
   const templateList = useQuery({
-    queryKey: [DOCUMENT_TEMPLATES_QUERY_KEY, school.id],
+    queryKey: [DOCUMENT_TEMPLATES_QUERY_KEY, school.id, ...schoolTemplateScope],
     queryFn: ({ signal }) => listSavedDocumentTemplates(signal),
     enabled: adminEditorLayout && !systemTemplateEditor && (!templateMode || canCopyTemplate),
   });
@@ -713,7 +690,6 @@ export function DocumentEditorForm({
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [removedAttachmentIds, setRemovedAttachmentIds] = useState<string[]>([]);
   const [showSigningWarning, setShowSigningWarning] = useState(false);
-  const [workflowOpen, setWorkflowOpen] = useState(false);
   const [signerMenu, setSignerMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [signerDialog, setSignerDialog] = useState<{
     index: number | null;
@@ -750,7 +726,7 @@ export function DocumentEditorForm({
                 school.id,
                 selected.slug,
               ]
-            : [DOCUMENT_TEMPLATES_QUERY_KEY, school.id, selected.slug],
+            : [DOCUMENT_TEMPLATES_QUERY_KEY, school.id, selected.slug, ...schoolTemplateScope],
           queryFn: ({ signal }) => getSavedDocumentTemplate(selected.slug, signal, system),
         });
         stored =
@@ -1031,7 +1007,7 @@ export function DocumentEditorForm({
 
     if (readOnly && document) {
       window.open(
-        `${paths.admin.documents.my}/${encodeURIComponent(document.id)}/preview`,
+        `${documents.my}/${encodeURIComponent(document.id)}/preview`,
         '_blank',
         'noopener'
       );
@@ -1066,7 +1042,7 @@ export function DocumentEditorForm({
       tab.location.replace(
         systemTemplateEditor
           ? `${paths.master.systemDocumentTemplates}/${encodeURIComponent(templateEditorSlug ?? 'new')}/preview`
-          : paths.admin.documents.detail('new/preview')
+          : documents.detail('new/preview')
       );
     } catch {
       tab.close();
@@ -1074,8 +1050,14 @@ export function DocumentEditorForm({
     }
   }
 
+  const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
   const mutation = useMutation({
-    mutationFn: ({ attachmentFiles, content, ...values }: Omit<Values, 'templateUrlSlug'>) => {
+    mutationFn: async ({
+      attachmentFiles,
+      content,
+      send,
+      ...values
+    }: Omit<Values, 'templateUrlSlug'> & { send?: boolean }) => {
       const selected = (content.signers ?? []).filter(({ name }) => name.trim());
       const first = selected[0];
       const payload = {
@@ -1089,7 +1071,7 @@ export function DocumentEditorForm({
           signatureRole: first?.role ?? '',
         },
       };
-      return document
+      const saved = await (document
         ? updateMyDocument(
             document.id,
             {
@@ -1098,12 +1080,25 @@ export function DocumentEditorForm({
             },
             attachmentFiles
           )
-        : createMyDocument(payload, attachmentFiles);
+        : createMyDocument(payload, attachmentFiles));
+      if (send) {
+        try {
+          return { saved: await updateMyDocumentStatus(saved.id, 'submit') };
+        } catch (error) {
+          return {
+            saved,
+            sendError: error instanceof Error ? error.message : 'ส่งดำเนินการไม่สำเร็จ',
+          };
+        }
+      }
+      return { saved };
     },
     onError: (error) => toast.error(error.message),
-    onSuccess: async (saved) => {
+    onSuccess: async ({ saved, sendError }) => {
       closeDetails();
-      toast.success(document ? 'บันทึกการแก้ไขเอกสารแล้ว' : 'สร้างเอกสารฉบับร่างแล้ว');
+      if (sendError) toast.error(`บันทึกฉบับร่างแล้ว แต่ส่งไม่สำเร็จ — ${sendError}`);
+      else if (saved.status === 'submitted') toast.success('ส่งเอกสารดำเนินการแล้ว');
+      else toast.success(document ? 'บันทึกการแก้ไขเอกสารแล้ว' : 'สร้างเอกสารฉบับร่างแล้ว');
       if (saved.document_number) {
         methods.setValue('content.documentNumber', saved.document_number);
         if (bodyEditor && !bodyEditor.isDestroyed) {
@@ -1115,12 +1110,27 @@ export function DocumentEditorForm({
       await Promise.all([
         client.invalidateQueries({ queryKey: ['my-documents'] }),
         client.invalidateQueries({ queryKey: ['my-document'] }),
+        client.invalidateQueries({ queryKey: ['document-work'] }),
         client.invalidateQueries({ queryKey: ['school', school.id] }),
+        client.invalidateQueries({ queryKey: ['document-number-preview', school.id] }),
       ]);
       methods.resetField('attachmentFiles', { defaultValue: [] });
       setRemovedAttachmentIds([]);
       onSaved(saved);
     },
+  });
+  const assignSigner = useMutation({
+    mutationFn: ({ documentId, assigneeId }: { documentId: string; assigneeId: string }) =>
+      assignDocumentWork({ documentId, assigneeId, role: 'SIGNATORY' }),
+    onSuccess: async () => {
+      toast.success('มอบหมายให้ลงนามแล้ว');
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['my-document'] }),
+        client.invalidateQueries({ queryKey: ['my-documents'] }),
+        client.invalidateQueries({ queryKey: ['document-work'] }),
+      ]);
+    },
+    onError: (error) => toast.error(error.message),
   });
   const templateMutation = useMutation({
     mutationFn: ({
@@ -1182,6 +1192,7 @@ export function DocumentEditorForm({
     });
   }
 
+  const canSendDocument = !templateMode && document?.status === 'draft';
   const documentActions = templateMode ? (
     <>
       <Button type="submit" variant="outlined" disabled={saving}>
@@ -1199,8 +1210,20 @@ export function DocumentEditorForm({
   ) : (
     <>
       {!readOnly && (
-        <Button type="submit" variant="contained" color="primary" loading={saving}>
+        <Button type="submit" variant={canSendDocument ? 'outlined' : 'contained'} color="primary" loading={saving}>
           {document?.status === 'reserved' ? 'บันทึกเนื้อหาโดยใช้เลขที่จอง' : 'บันทึกฉบับร่าง'}
+        </Button>
+      )}
+      {canSendDocument && (
+        <Button
+          type="button"
+          variant="contained"
+          aria-haspopup="dialog"
+          disabled={saving}
+          startIcon={<RemixIcon icon="solar:plain-outline" width={18} />}
+          onClick={() => setSubmitConfirmOpen(true)}
+        >
+          ส่งดำเนินการ
         </Button>
       )}
     </>
@@ -1615,7 +1638,7 @@ export function DocumentEditorForm({
       </Card>
       <Card
         component="fieldset"
-        disabled={readOnly || saving}
+        disabled={saving}
         variant="outlined"
         sx={{
           m: 0,
@@ -1670,6 +1693,9 @@ export function DocumentEditorForm({
           const avatarUrl = availableSigners.find(({ id }) => id === current.personId)?.avatarUrl;
           const signatureRole = current.role;
           const roleName = signatureRoles.data?.find(({ code }) => code === signatureRole)?.name;
+          const signingTask = document?.workflow?.find(
+            (task) => task.assignee_id === current.personId && task.role_code === 'SIGNATORY'
+          );
           return (
             <Box
               key={row.id}
@@ -1690,6 +1716,33 @@ export function DocumentEditorForm({
                   .join(' · ')}
                 avatarUrl={avatarUrl}
               />
+              {document?.status === 'submitted' && current.personId && (
+                signingTask ? (
+                  <Chip
+                    size="small"
+                    variant="soft"
+                    color={signingTask.completed_at ? 'success' : 'info'}
+                    label={signingTask.completed_at ? 'ลงนามแล้ว' : 'รอลงนาม'}
+                  />
+                ) : (
+                  <Button
+                    type="button"
+                    size="small"
+                    sx={{ flexShrink: 0 }}
+                    disabled={assignSigner.isPending}
+                    loading={
+                      assignSigner.isPending && assignSigner.variables?.assigneeId === current.personId
+                    }
+                    onClick={() => {
+                      if (current.personId) {
+                        assignSigner.mutate({ documentId: document.id, assigneeId: current.personId });
+                      }
+                    }}
+                  >
+                    มอบหมายลงนาม
+                  </Button>
+                )
+              )}
               {!readOnly && (
                 <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
                   <IconButton
@@ -1931,46 +1984,17 @@ export function DocumentEditorForm({
         />
       )}
       {document && (
-        <>
-          <Card variant="outlined">
-            <Button
-              type="button"
-              fullWidth
-              aria-haspopup="dialog"
-              onClick={() => setWorkflowOpen(true)}
-              endIcon={<RemixIcon icon="eva:chevron-right-fill" />}
-              sx={{ justifyContent: 'space-between', px: 2, py: 1.5, color: 'text.primary' }}
-            >
-              เส้นทางเอกสาร
-            </Button>
-          </Card>
-          <Dialog
-            open={workflowOpen}
-            onClose={() => setWorkflowOpen(false)}
-            aria-labelledby="document-workflow-title"
-            fullWidth
-            maxWidth="sm"
-          >
-            <DialogTitle id="document-workflow-title">เส้นทางเอกสาร</DialogTitle>
-            <DialogContent dividers>
-              <DocumentWorkflowTimeline
-                document={document}
-                authorName={authorName}
-                roles={signatureRoles.data}
-              />
-            </DialogContent>
-            <DialogActions>
-              <Button type="button" onClick={() => setWorkflowOpen(false)}>
-                ปิด
-              </Button>
-            </DialogActions>
-          </Dialog>
-        </>
+        <DocumentWorkflowCard
+          document={document}
+          authorName={authorName}
+          authorAvatarUrl={authorAvatarUrl}
+          roles={signatureRoles.data}
+        />
       )}
     </>
   );
 
-  const saveDraft = methods.handleSubmit((values) => {
+  const saveDocument = (values: Values, send = false) => {
     if (saving) return;
     if (templateMode) {
       saveTemplate(values, 'draft');
@@ -1984,8 +2008,9 @@ export function DocumentEditorForm({
     }
     setShowSigningWarning(false);
     const content = detailsSnapshot ? applyDetailsToPaper(values.content) : values.content;
-    mutation.mutate({ ...values, content });
-  }, onInvalid);
+    mutation.mutate({ ...values, content, send });
+  };
+  const saveDraft = methods.handleSubmit((values) => saveDocument(values), onInvalid);
 
   return (
     <Form methods={methods} onSubmit={saveDraft}>
@@ -2088,7 +2113,7 @@ export function DocumentEditorForm({
           >
             <Card
               component="fieldset"
-              disabled={readOnly || saving}
+              disabled={saving}
               inert={saving}
               onClick={(event) => {
                 if (saving || !bodyEditor || bodyEditor.isDestroyed || !(event.target instanceof Element)) {
@@ -2225,10 +2250,12 @@ export function DocumentEditorForm({
                     <Field.Text
                       name={`content.sections.${index}.title`}
                       label={`หัวข้อที่ ${index + 1}`}
+                      disabled={readOnly}
                     />
                     <Field.Text
                       name={`content.sections.${index}.text`}
                       label="เนื้อหา"
+                      disabled={readOnly}
                       multiline
                       minRows={4}
                     />
@@ -2471,9 +2498,6 @@ export function DocumentEditorForm({
               } else {
                 methods.setValue('issueNumber', issuance !== 'later', { shouldDirty: true });
                 methods.setValue('issueDepartmentId', issuance === 'department' ? unit : '', { shouldDirty: true });
-                if (issuance === 'department') {
-                  methods.setValue('content.departmentId', unit, { shouldDirty: true });
-                }
               }
               closeHeadingDialog();
             }}
@@ -2542,6 +2566,7 @@ export function DocumentEditorForm({
             }
           }}
           onCancel={cancelDetails}
+          onChooseNumber={() => setHeadingDialog('number')}
           readOnly={readOnly}
           saving={saving}
           memo={memo}
@@ -2735,6 +2760,35 @@ export function DocumentEditorForm({
             </Button>
             <Button type="button" variant="contained" color="error" onClick={removeTemplateContent}>
               ลบแม่แบบ
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog
+          open={submitConfirmOpen && canSendDocument}
+          onClose={() => setSubmitConfirmOpen(false)}
+          aria-labelledby="submit-document-title"
+          fullWidth
+          maxWidth="xs"
+        >
+          <DialogTitle id="submit-document-title">ส่งเอกสารดำเนินการ</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2">
+              ระบบจะบันทึกการแก้ไข ส่งเอกสาร และมอบหมายงานให้ผู้ลงนามที่เลือกไว้โดยอัตโนมัติ
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button type="button" onClick={() => setSubmitConfirmOpen(false)}>ยกเลิก</Button>
+            <Button
+              type="button"
+              variant="contained"
+              disabled={saving}
+              onClick={() => {
+                setSubmitConfirmOpen(false);
+                void methods.handleSubmit((values) => saveDocument(values, true), onInvalid)();
+              }}
+            >
+              ส่งดำเนินการ
             </Button>
           </DialogActions>
         </Dialog>

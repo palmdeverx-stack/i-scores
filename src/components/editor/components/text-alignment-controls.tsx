@@ -19,14 +19,30 @@ export function TextAlignmentControls({
   isAlign: (value: (typeof ALIGNMENTS)[number]['value']) => boolean;
 }) {
   return (
+    <TextAlignmentButtons
+      isAlign={isAlign}
+      onAlign={(value) => editor.chain().focus().toggleTextAlign(value).run()}
+    />
+  );
+}
+
+export function TextAlignmentButtons({
+  isAlign,
+  onAlign,
+}: {
+  isAlign: (value: (typeof ALIGNMENTS)[number]['value']) => boolean;
+  onAlign: (value: (typeof ALIGNMENTS)[number]['value']) => void;
+}) {
+  return (
     <>
       {ALIGNMENTS.map(({ value, label, control }) => (
         <ToolbarItem
           key={value}
           aria-label={label}
+          aria-pressed={isAlign(value)}
           active={isAlign(value)}
           className={editorClasses.toolbar[control]}
-          onClick={() => editor.chain().focus().toggleTextAlign(value).run()}
+          onClick={() => onAlign(value)}
           icon={toolbarIcons[control]}
         />
       ))}

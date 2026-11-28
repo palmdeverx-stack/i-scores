@@ -9,7 +9,6 @@ import { usePopover } from 'minimal-shared/hooks';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
-import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
 import Table from '@mui/material/Table';
@@ -17,6 +16,7 @@ import Alert from '@mui/material/Alert';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
+import { Box, Stack } from '@mui/material';
 import Divider from '@mui/material/Divider';
 import MenuList from '@mui/material/MenuList';
 import MenuItem from '@mui/material/MenuItem';
@@ -56,6 +56,7 @@ import {
 const FormSchema = z.object({
   name: z.string().trim().min(1, { error: 'กรุณากรอกชื่อฝ่าย!' }),
   description: z.string().trim(),
+  parentId: z.union([z.uuid(), z.literal('')]),
 });
 
 function teacherName(teacher: Department['members'][number]['teacher']) {
@@ -80,13 +81,48 @@ export function DepartmentListView() {
     refetch,
   } = useQuery({ queryKey: ['departments'], queryFn: listDepartments });
 
+  const hierarchy = useMemo(() => {
+    const children = new Map<string | null, Department[]>();
+    const byId = new Map(departments.map((department) => [department.id, department]));
+    const depths = new Map<string, number>();
+    const ordered: Department[] = [];
+
+    for (const department of departments) {
+      const parentId = department.parent_id ?? null;
+      const siblings = children.get(parentId) ?? [];
+      siblings.push(department);
+      children.set(parentId, siblings);
+    }
+
+    function visit(parentId: string | null, depth: number) {
+      for (const department of children.get(parentId) ?? []) {
+        depths.set(department.id, depth);
+        ordered.push(department);
+        visit(department.id, depth + 1);
+      }
+    }
+
+    visit(null, 0);
+    return { byId, depths, ordered };
+  }, [departments]);
+
+  const parentOptions = hierarchy.ordered.filter((department) => {
+    let ancestor: Department | undefined = department;
+    while (ancestor) {
+      if (ancestor.id === editing?.id) return false;
+      ancestor = hierarchy.byId.get(ancestor.parent_id ?? '');
+    }
+    return true;
+  });
+
   const filteredDepartments = useMemo(() => {
     const keyword = query.trim().toLocaleLowerCase('th');
-    if (!keyword) return departments;
-    return departments.filter((department) =>
+    if (!keyword) return hierarchy.ordered;
+    return hierarchy.ordered.filter((department) =>
       [
         department.name,
         department.description,
+        hierarchy.byId.get(department.parent_id ?? '')?.name,
         ...department.members.map((member) => teacherName(member.teacher)),
       ]
         .filter(Boolean)
@@ -94,7 +130,7 @@ export function DepartmentListView() {
         .toLocaleLowerCase('th')
         .includes(keyword)
     );
-  }, [departments, query]);
+  }, [hierarchy, query]);
   const visibleDepartments = filteredDepartments.slice(
     page * rowsPerPage,
     page * rowsPerPage + rowsPerPage
@@ -108,18 +144,20 @@ export function DepartmentListView() {
 
   const methods = useForm({
     resolver: zodResolver(FormSchema),
-    defaultValues: { name: '', description: '' },
+    defaultValues: { name: '', description: '', parentId: '' },
   });
   const { handleSubmit, reset } = methods;
 
   const saveMutation = useMutation({
-    mutationFn: (data: z.infer<typeof FormSchema>) =>
-      editing ? updateDepartment(editing.id, data) : createDepartment(data),
+    mutationFn: (data: z.infer<typeof FormSchema>) => {
+      const input = { ...data, parentId: data.parentId || null };
+      return editing ? updateDepartment(editing.id, input) : createDepartment(input);
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['departments'] });
       setDialogOpen(false);
       setEditing(null);
-      reset({ name: '', description: '' });
+      reset({ name: '', description: '', parentId: '' });
     },
   });
 
@@ -131,9 +169,9 @@ export function DepartmentListView() {
     },
   });
 
-  const openCreateDialog = () => {
+  const openCreateDialog = (parentId = '') => {
     setEditing(null);
-    reset({ name: '', description: '' });
+    reset({ name: '', description: '', parentId });
     saveMutation.reset();
     setDialogOpen(true);
   };
@@ -143,6 +181,7 @@ export function DepartmentListView() {
     reset({
       name: department.name,
       description: department.description ?? '',
+      parentId: department.parent_id ?? '',
     });
     saveMutation.reset();
     setDialogOpen(true);
@@ -152,7 +191,7 @@ export function DepartmentListView() {
     if (saveMutation.isPending) return;
     setDialogOpen(false);
     setEditing(null);
-    reset({ name: '', description: '' });
+    reset({ name: '', description: '', parentId: '' });
     saveMutation.reset();
   };
 
@@ -182,7 +221,7 @@ export function DepartmentListView() {
         <Box sx={{ gap: 1, display: 'flex' }}>
           <Button
             variant="contained"
-            onClick={openCreateDialog}
+            onClick={() => openCreateDialog()}
             startIcon={<RemixIcon icon="mingcute:add-line" />}
           >
             เพิ่มฝ่าย
@@ -314,11 +353,71 @@ export function DepartmentListView() {
                 );
                 return (
                   <TableRow key={department.id} hover>
-                    <TableCell sx={{ maxWidth: 300 }}>
-                      <Typography variant="subtitle2">{department.name}</Typography>
+                    <TableCell
+                      sx={{
+                        maxWidth: 300,
+                        pl: 2 + Math.min(hierarchy.depths.get(department.id) ?? 0, 5) * 3,
+                      }}
+                    >
+                      <Typography variant="subtitle2">
+                        {department.parent_id ? '↳ ' : ''}
+                        {department.name}
+                      </Typography>
+                      {department.parent_id && (
+                        <Typography variant="caption" color="text.secondary">
+                          สังกัด {hierarchy.byId.get(department.parent_id)?.name}
+                        </Typography>
+                      )}
                       <Typography variant="body2" sx={{ mt: 0.25, color: 'text.secondary' }} noWrap>
                         {department.description || 'ไม่มีคำอธิบาย'}
                       </Typography>
+                      {department.parent_id && department.members.length > 0 && (
+                        <Stack
+                          component="ul"
+                          aria-label={`คนใน${department.name}`}
+                          spacing={0.75}
+                          sx={{
+                            m: 0,
+                            mt: 1,
+                            ml: 1,
+                            pl: 1.5,
+                            listStyle: 'none',
+                            borderLeft: 1,
+                            borderColor: 'divider',
+                          }}
+                        >
+                          {department.members.map((member) => (
+                            <Stack
+                              key={member.id}
+                              component="li"
+                              direction="row"
+                              spacing={1}
+                              alignItems="center"
+                            >
+                              <Avatar
+                                src={member.teacher.avatar_url ?? undefined}
+                                alt=""
+                                sx={{ width: 24, height: 24, fontSize: 11 }}
+                              >
+                                {member.teacher.first_name?.charAt(0) ?? '?'}
+                              </Avatar>
+                              <Typography variant="body2">
+                                {teacherName(member.teacher)}
+                                {member.role_in_department === 'head' && (
+                                  <Typography
+                                    component="span"
+                                    variant="caption"
+                                    color="text.secondary"
+                                    sx={{ ml: 0.75 }}
+                                  >
+                                    หัวหน้างาน
+                                  </Typography>
+                                )}
+                              </Typography>
+                            </Stack>
+                          ))}
+                        </Stack>
+                      )}
                     </TableCell>
                     <TableCell>
                       {heads.length ? (
@@ -413,6 +512,15 @@ export function DepartmentListView() {
           </MenuItem>
           <MenuItem
             onClick={() => {
+              if (menuDepartment) openCreateDialog(menuDepartment.id);
+              rowMenu.onClose();
+            }}
+          >
+            <RemixIcon icon="mingcute:add-line" width={18} />
+            เพิ่มงานในหน่วย
+          </MenuItem>
+          <MenuItem
+            onClick={() => {
               if (menuDepartment) openEditDialog(menuDepartment);
               rowMenu.onClose();
             }}
@@ -462,20 +570,31 @@ export function DepartmentListView() {
           </DialogTitle>
 
           <DialogContent sx={{ pt: 2 }}>
-            {saveMutation.error && (
-              <Alert severity="error" sx={{ mb: 2.5 }}>
-                {saveMutation.error.message}
-              </Alert>
-            )}
-            <Field.Text name="name" label="ชื่อฝ่าย *" placeholder="เช่น ฝ่ายวิชาการ" autoFocus />
-            <Field.Text
-              name="description"
-              label="คำอธิบาย"
-              placeholder="รายละเอียดหน้าที่ของฝ่าย (ถ้ามี)"
-              multiline
-              minRows={2}
-              sx={{ mt: 2.5 }}
-            />
+            <Stack py={2}>
+              <Field.Text name="name" label="ชื่อฝ่าย *" placeholder="เช่น ฝ่ายวิชาการ" autoFocus />
+              <Field.Select
+                name="parentId"
+                label="หน่วยงานแม่"
+                sx={{ mt: 2.5 }}
+                slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+              >
+                <MenuItem value="">ระดับโรงเรียน</MenuItem>
+                {parentOptions.map((department) => (
+                  <MenuItem key={department.id} value={department.id}>
+                    {department.parent_id ? '↳ ' : ''}
+                    {department.name}
+                  </MenuItem>
+                ))}
+              </Field.Select>
+              <Field.Text
+                name="description"
+                label="คำอธิบาย"
+                placeholder="รายละเอียดหน้าที่ของฝ่าย (ถ้ามี)"
+                multiline
+                minRows={2}
+                sx={{ mt: 2.5 }}
+              />
+            </Stack>
           </DialogContent>
 
           <DialogActions>

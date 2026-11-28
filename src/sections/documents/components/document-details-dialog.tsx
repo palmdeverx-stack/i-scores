@@ -73,6 +73,7 @@ export function DocumentDetailsDialog({
   documentStatus,
   onClose,
   onCancel,
+  onChooseNumber,
   readOnly,
   saving,
   memo,
@@ -89,6 +90,7 @@ export function DocumentDetailsDialog({
   documentStatus?: UserDocumentStatus;
   onClose: () => void;
   onCancel: () => void;
+  onChooseNumber: () => void;
   readOnly: boolean;
   saving: boolean;
   memo: boolean;
@@ -252,7 +254,8 @@ export function DocumentDetailsDialog({
           sx: {
             m: { xs: 1, sm: 3 },
             width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 48px)' },
-            maxWidth: 760,
+            maxWidth: 720,
+            borderRadius: { xs: 2, sm: 3 },
             maxHeight: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 48px)' },
           },
         },
@@ -265,9 +268,9 @@ export function DocumentDetailsDialog({
         component="form"
         noValidate
         onSubmit={finishDetails}
-        sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}
+        sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}
       >
-        <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: { xs: 2, sm: 2.5 } }}>
+        <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 2, overscrollBehavior: 'contain' }}>
           <Box
             component="fieldset"
             disabled={readOnly || saving}
@@ -278,13 +281,14 @@ export function DocumentDetailsDialog({
               minWidth: 0,
               display: 'grid',
               columnGap: 2,
-              rowGap: 2,
+              rowGap: 1.75,
               alignItems: 'start',
               gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' },
             }}
           >
             <Field.Text
               name="title"
+              size="small"
               label={templateMode ? 'ชื่อแม่แบบ' : 'ชื่อเอกสารของฉัน'}
               autoFocus={!readOnly && !focusedHeadingKey}
               required
@@ -300,20 +304,12 @@ export function DocumentDetailsDialog({
                 sx={{ gridColumn: '1 / -1' }}
               />
             )}
-            {showPurpose && (
-              <Field.Text
-                name="purpose"
-                label={templateMode ? 'รายละเอียดแม่แบบ' : 'รายละเอียดเอกสาร'}
-                multiline
-                minRows={2}
-                sx={{ gridColumn: '1 / -1' }}
-                slotProps={{ htmlInput: { maxLength: 1000 } }}
-              />
-            )}
             {!templateMode && (
               <Field.Select
                 name="content.documentTypeId"
+                size="small"
                 label="ประเภทเอกสาร"
+                required
                 disabled={readOnly || saving || types.isPending || types.isError}
                 helperText={
                   types.isPending
@@ -343,7 +339,7 @@ export function DocumentDetailsDialog({
                   }
                 }}
               >
-                <MenuItem value="">ไม่ระบุประเภท</MenuItem>
+                <MenuItem value="" disabled>เลือกประเภทเอกสาร</MenuItem>
                 {selectedTypeUnavailable && (
                   <MenuItem
                     value={documentTypeId}
@@ -377,14 +373,10 @@ export function DocumentDetailsDialog({
             {!templateMode && schoolId && (
               <Field.Select
                 name="content.departmentId"
+                size="small"
                 label="หน่วยงาน"
                 disabled={readOnly || saving || departments.isFetching}
                 helperText={departments.isError ? 'โหลดรายชื่อหน่วยงานไม่สำเร็จ' : undefined}
-                onValueChange={(value) => {
-                  if (issueNumber && issueDepartmentId) {
-                    setValue('issueDepartmentId', value, { shouldDirty: true });
-                  }
-                }}
               >
                 <MenuItem value="">ไม่ระบุหน่วยงาน</MenuItem>
                 {departmentId && !departments.data?.some(({ id }) => id === departmentId) && (
@@ -399,90 +391,103 @@ export function DocumentDetailsDialog({
                 ))}
               </Field.Select>
             )}
+            {showPurpose && (
+              <Field.Text
+                name="purpose"
+                size="small"
+                label={templateMode ? 'รายละเอียดแม่แบบ' : 'รายละเอียดเอกสาร'}
+                multiline
+                minRows={2}
+                sx={{ gridColumn: '1 / -1' }}
+                slotProps={{ htmlInput: { maxLength: 1000 } }}
+              />
+            )}
             {showHeadingFields && (
               <>
-                <Field.DatePicker
-                  name="content.documentDate"
-                  label="วันที่เอกสาร"
-                  format="DD/MM/YYYY"
-                  disabled={readOnly || saving}
-                  onChange={(value) =>
-                    setValue('content.documentDate', value ? value.format('YYYY-MM-DD') : '', {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    })
-                  }
-                  slotProps={{ textField: { fullWidth: true } }}
-                />
-                {showNumber && (
-                  <Box
-                    id={fieldId('number')}
-                    tabIndex={-1}
-                    sx={{
-                      gridColumn: '1 / -1',
-                      display: 'grid',
-                      gridTemplateColumns: {
-                        xs: 'minmax(0, 1fr)',
-                        sm: 'repeat(2, minmax(0, 1fr))',
-                      },
-                      alignItems: 'start',
-                      columnGap: 2,
-                      rowGap: 0.5,
-                    }}
-                  >
-                    <Field.Text
-                      name="content.documentNumber"
-                      label={fieldLabel('number', 'เลขที่เอกสาร')}
-                      disabled={!templateMode || readOnly || saving}
-                      helperText={
-                        templateMode
-                          ? undefined
-                          : !readOnly &&
-                              !documentNumber &&
-                              numberingPermission.isSuccess &&
-                              !numberingPermission.data
-                            ? 'ยังไม่ได้ออกเลข · ติดต่อผู้ดูแลเพื่อขอสิทธิ์ออกเลข'
-                            : DOCUMENT_ISSUE_STATUSES[issueStatus]
-                      }
-                      slotProps={{
-                        htmlInput: { readOnly: !templateMode },
-                        inputLabel: { shrink: true },
-                      }}
-                    />
-                    {!templateMode &&
-                      !readOnly &&
-                      !documentNumber &&
-                      numberingPermission.data === true && (
-                        <Field.Switch
-                          name="issueNumber"
-                          label="รันเลขที่เอกสารเมื่อบันทึก"
+                <Box
+                  sx={{
+                    gridColumn: '1 / -1',
+                    display: 'grid',
+                    gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' },
+                    gap: 1.5,
+                    p: { xs: 1.5, sm: 2 },
+                    bgcolor: 'background.neutral',
+                    borderRadius: 1.5,
+                    alignItems: 'start',
+                  }}
+                >
+                  <Field.DatePicker
+                    name="content.documentDate"
+                    label="วันที่เอกสาร"
+                    format="DD/MM/YYYY"
+                    disabled={readOnly || saving}
+                    onChange={(value) =>
+                      setValue('content.documentDate', value ? value.format('YYYY-MM-DD') : '', {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      })
+                    }
+                    slotProps={{ textField: { fullWidth: true, size: 'small' } }}
+                  />
+                  {showNumber && (
+                    <Box id={fieldId('number')} tabIndex={-1} sx={{ minWidth: 0 }}>
+                      <Field.Text
+                        name="content.documentNumber"
+                        size="small"
+                        label={fieldLabel('number', 'เลขที่เอกสาร')}
+                        disabled={!templateMode || readOnly || saving}
+                        helperText={
+                          templateMode
+                            ? undefined
+                            : !readOnly &&
+                                !documentNumber &&
+                                numberingPermission.isSuccess &&
+                                !numberingPermission.data
+                              ? 'ยังไม่ได้ออกเลข · ติดต่อผู้ดูแลเพื่อขอสิทธิ์ออกเลข'
+                              : DOCUMENT_ISSUE_STATUSES[issueStatus]
+                        }
+                        slotProps={{
+                          htmlInput: { readOnly: !templateMode },
+                          inputLabel: { shrink: true },
+                        }}
+                      />
+                    </Box>
+                  )}
+                  {showNumber &&
+                    !templateMode &&
+                    !readOnly &&
+                    !documentNumber &&
+                    numberingPermission.data === true && (
+                      <Box sx={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                        <Button
+                          type="button"
+                          size="small"
+                          variant="outlined"
+                          aria-haspopup="dialog"
                           disabled={saving}
-                          helperText={
-                            issueNumber && issueDepartmentId
-                              ? 'ใช้ชุดเลขของหน่วยงานที่เลือก'
-                              : undefined
-                          }
-                          slotProps={{
-                            wrapper: { sx: { m: 0, minHeight: 56 } },
-                            switch: {
-                              onChange: (_, checked) => {
-                                setValue('issueNumber', checked, { shouldDirty: true });
-                                const selected = departments.data?.some(
-                                  ({ id }) => id === departmentId
-                                );
-                                setValue(
-                                  'issueDepartmentId',
-                                  checked && selected ? departmentId : '',
-                                  { shouldDirty: true }
-                                );
-                              },
-                            },
-                          }}
-                        />
-                      )}
-                  </Box>
-                )}
-                <Field.Text name="content.subject" label="เรื่อง" sx={{ gridColumn: '1 / -1' }} />
+                          onClick={onChooseNumber}
+                        >
+                          เลือกการออกเลข
+                        </Button>
+                        <Box
+                          component="span"
+                          sx={{ typography: 'body2', color: 'text.secondary', alignSelf: 'center' }}
+                        >
+                          {issueNumber
+                            ? issueDepartmentId
+                              ? `ออกเลขตามฝ่ายเมื่อบันทึก · ${departments.data?.find(({ id }) => id === issueDepartmentId)?.name ?? 'ฝ่ายที่เลือก'}`
+                              : 'ออกเลขกลางเมื่อบันทึก'
+                            : 'ยังไม่ออกเลข'}
+                        </Box>
+                      </Box>
+                    )}
+                </Box>
+                <Field.Text
+                  name="content.subject"
+                  label="เรื่อง"
+                  size="small"
+                  sx={{ gridColumn: '1 / -1' }}
+                />
                 {showRecipient && (
                   <DocumentMasterFieldInput
                     name="content.recipient"
@@ -500,6 +505,7 @@ export function DocumentDetailsDialog({
                       />
                     ) : (
                       <Field.Autocomplete
+                        size="small"
                         name="content.recipient"
                         id={fieldId('recipient')}
                         label={fieldLabel('recipient', 'เรียน / ผู้รับ')}
@@ -680,13 +686,13 @@ export function DocumentDetailsDialog({
             })}
           </Box>
         </DialogContent>
-        <DialogActions sx={{ px: { xs: 2, sm: 3 }, py: 2, flexShrink: 0 }}>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, py: 1.5, flexShrink: 0, gap: 1 }}>
           {!readOnly && (
             <Button
               type="button"
               variant="outlined"
               color="inherit"
-              size="large"
+              size="medium"
               sx={{ minWidth: 88 }}
               onClick={onCancel}
               disabled={saving}
@@ -697,7 +703,7 @@ export function DocumentDetailsDialog({
           <Button
             type="submit"
             variant="contained"
-            size="large"
+            size="medium"
             color={readOnly ? 'inherit' : 'primary'}
             sx={{ minWidth: 88 }}
             disabled={saving}

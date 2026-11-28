@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { NextResponse } from 'next/server';
 
 import { requireRole } from 'src/lib/auth-token';
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
   const { data, error } = await supabaseAdmin
     .from('departments')
     .select(
-      'id, name, description, created_at, permissions:department_permissions(permission_key), members:department_members(id, role_in_department, teacher:app_users!department_members_teacher_id_fkey(id, first_name, last_name))'
+      'id, name, description, parent_id, created_at, permissions:department_permissions(permission_key), members:department_members(id, role_in_department, teacher:app_users!department_members_teacher_id_fkey(id, first_name, last_name, avatar_url))'
     )
     .eq('school_id', caller.schoolId)
     .order('name');
@@ -46,7 +47,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์เข้าถึง' }, { status: 403 });
   }
 
-  const { name, description, permissions } = await request.json();
+  const { name, description, permissions, parentId } = (await request.json().catch(() => null)) ?? {};
+
+  if (parentId !== undefined && parentId !== null && !z.uuid().safeParse(parentId).success) {
+    return NextResponse.json({ message: 'หน่วยงานแม่ไม่ถูกต้อง' }, { status: 400 });
+  }
 
   if (typeof name !== 'string' || !name.trim()) {
     return NextResponse.json({ message: 'กรุณากรอกชื่อฝ่าย' }, { status: 400 });
@@ -68,11 +73,15 @@ export async function POST(request: Request) {
     .insert({
       school_id: caller.schoolId,
       name: name.trim(),
+      ...(parentId !== undefined && { parent_id: parentId }),
       description: typeof description === 'string' && description.trim() ? description.trim() : null,
     })
-    .select('id, name, description, created_at')
+    .select('id, name, description, parent_id, created_at')
     .single();
 
+  if (error?.code === '23503' || error?.code === '23514') {
+    return NextResponse.json({ message: 'เลือกหน่วยงานแม่ไม่ได้ กรุณาเลือกหน่วยงานในโรงเรียนที่ไม่ทำให้โครงสร้างวนซ้ำ' }, { status: 400 });
+  }
   if (error || !department) {
     return NextResponse.json(
       { message: error?.message ?? 'ไม่สามารถสร้างฝ่ายได้' },
