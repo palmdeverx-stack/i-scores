@@ -46,6 +46,7 @@ export function DocumentNumberDialog({
   issueDepartmentId,
   departmentId,
   schoolId,
+  officialOrder = false,
   templateMode,
   readOnly,
   status,
@@ -58,6 +59,7 @@ export function DocumentNumberDialog({
   issueDepartmentId?: string;
   departmentId?: string;
   schoolId: string;
+  officialOrder?: boolean;
   templateMode: boolean;
   readOnly: boolean;
   status?: UserDocumentStatus;
@@ -87,11 +89,13 @@ export function DocumentNumberDialog({
   const isIssuing = issuance !== 'later';
   const previewUnit = issuance === 'department' ? unit : '';
   const preview = useQuery({
-    queryKey: ['document-number-preview', schoolId, previewUnit],
+    queryKey: ['document-number-preview', schoolId, previewUnit, officialOrder],
     enabled: Boolean(shouldPreview),
     queryFn: async ({ signal }) => {
-      const query = previewUnit ? `?department=${encodeURIComponent(previewUnit)}` : '';
-      const response = await fetch(`/api/documents/numbering-preview${query}`, {
+      const query = new URLSearchParams();
+      if (previewUnit) query.set('department', previewUnit);
+      if (officialOrder) query.set('series', 'order');
+      const response = await fetch(`/api/documents/numbering-preview?${query}`, {
         signal,
         cache: 'no-store',
       });
@@ -106,7 +110,7 @@ export function DocumentNumberDialog({
 
   return (
     <Dialog open fullWidth maxWidth="xs" aria-labelledby={titleId} onClose={onClose}>
-      <DialogTitle id={titleId}>{prompt ?? 'เลือกเลขที่หนังสือ'}</DialogTitle>
+      <DialogTitle id={titleId}>{officialOrder ? 'เลือกเลขที่คำสั่ง' : prompt ?? 'เลือกเลขที่หนังสือ'}</DialogTitle>
       <FormProvider {...methods}>
         <Stack
           component="form"
@@ -127,7 +131,7 @@ export function DocumentNumberDialog({
                     label="การออกเลข"
                     options={[
                       { value: 'later', label: 'ยังไม่ออกเลข' },
-                      { value: 'onSave', label: 'ออกเลขกลางเมื่อบันทึก' },
+                      { value: 'onSave', label: officialOrder ? 'ออกเลขคำสั่งเมื่อบันทึก' : 'ออกเลขกลางเมื่อบันทึก' },
                       { value: 'department', label: 'รันเลขตามฝ่ายเมื่อบันทึก' },
                     ]}
                   />

@@ -23,6 +23,7 @@ export type UserDocument = {
   workflow_rejected?: boolean;
   forwarding_status?: 'pending' | 'completed' | null;
   archive_location?: ArchivedDocumentLocation | null;
+  canAddIssuedOrderSigner?: boolean;
   returned_reviews?: { id: string }[];
   current_work?: { assignee_name: string; role_name: string }[];
   workflow?:
@@ -233,6 +234,21 @@ export async function addMyDocumentAttachment(id: string, file: File): Promise<v
     const error = await response.json().catch(() => null);
     throw new Error(error?.message ?? 'เพิ่มไฟล์แนบไม่สำเร็จ');
   }
+}
+
+export async function assignIssuedOrderSigner(
+  id: string,
+  personId: string,
+  role: string
+): Promise<{ signer: NonNullable<DocumentContent['signers']>[number]; bodyHtml: string }> {
+  const response = await fetch(`/api/documents/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'assign-issued-order-signer', personId, role }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.message ?? 'เพิ่มผู้ลงนามไม่สำเร็จ');
+  return result;
 }
 
 export async function deleteMyDocument(id: string): Promise<void> {

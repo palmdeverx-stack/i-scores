@@ -30,6 +30,7 @@ import {
 import { resolveDocumentType } from '../resolve-document-type';
 import { readDocumentWorkflow } from '../read-document-workflow';
 import { validateDirectivePlan } from '../validate-directive-plan';
+import { assignIssuedOrderSigner } from '../assign-issued-order-signer';
 import { saveDraftDocumentSignature } from '../save-draft-document-signature';
 import { readDrawnDocumentSignature } from '../read-drawn-document-signature';
 import { validateDocumentDepartments } from '../validate-document-department';
@@ -53,7 +54,7 @@ export async function GET(request: Request, { params }: RouteParams) {
   }
   const documentQuery = supabaseAdmin
     .from('school_user_documents')
-    .select(`${DOCUMENT_FIELDS}, outgoing_registration,
+    .select(`${DOCUMENT_FIELDS}, outgoing_registration, pre_approval_numbering_route, approval_route_snapshot,
       creator:app_users!school_user_documents_created_by_fkey(name_prefix,first_name,last_name),
       latest_work:school_document_work!school_document_work_document_id_fkey(
         sender:app_users!school_document_work_sender_id_fkey(name_prefix,first_name,last_name)
@@ -93,12 +94,15 @@ export async function GET(request: Request, { params }: RouteParams) {
     return NextResponse.redirect(signed.signedUrl, { headers: { 'Cache-Control': 'no-store' } });
   }
   const workflow = await readDocumentWorkflow(caller.schoolId, data.id);
-  const { creator, latest_work: latestWork, ...document } = data;
+  const { creator, latest_work: latestWork, pre_approval_numbering_route: route, approval_route_snapshot: snapshot, ...document } = data;
   const creatorName = schoolDocumentPersonName(creator);
   return NextResponse.json(
     { document: {
       ...document,
       workflow,
+      canAddIssuedOrderSigner: !schoolScope && document.status === 'submitted' &&
+        Boolean(document.document_number) && route?.numberingTiming === 'after_proposal' &&
+        !snapshot && document.content?.documentTypeName === 'คำสั่ง',
       ...(schoolScope && {
         school_creator_name: creatorName,
         school_sender_name: latestWork?.length
@@ -134,6 +138,9 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   }
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return NextResponse.json({ message: 'ข้อมูลเอกสารไม่ถูกต้อง' }, { status: 400 });
+  }
+  if (body.action === 'assign-issued-order-signer' && !files.length) {
+    return assignIssuedOrderSigner({ ...caller, schoolId: caller.schoolId }, id, body);
   }
   if (body.action === 'use-reserved-number') {
     const reservationId = z.uuid().safeParse(body.reservationId);
@@ -451,26 +458,62 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       }
     }
     const typeId = z.uuid().safeParse(current.content?.documentTypeId);
-    if (!current.document_number && !current.incoming_registration && typeId.success) {
-      const { data: type, error: typeError } = await supabaseAdmin
-        .from('school_document_types')
-        .select('approval_route')
-        .eq('school_id', caller.schoolId)
-        .eq('id', typeId.data)
-        .maybeSingle();
+    if (!current.incoming_registration && typeId.success) {
+      const { data: route, error: typeError } = await supabaseAdmin
+        .rpc('resolve_school_document_approval_route', {
+          target_school: caller.schoolId,
+          target_type: typeId.data,
+        });
       if (typeError)
         return NextResponse.json({ message: 'ตรวจการตั้งค่าออกเลขไม่สำเร็จ' }, { status: 500 });
+      if (route?.numberingTiming === 'after_proposal' && ['issue', 'department'].includes(route.numbering)) {
+        const reviewers: string[] = current.content?.incomingReviewerIds ?? [];
+        if (selfSigning || current.document_number) {
+          return NextResponse.json(
+            { message: 'เส้นทางนี้ต้องเสนอพิจารณาก่อนออกเลขและลงนาม' },
+            { status: 409 }
+          );
+        }
+        const missing = [
+          !current.content?.incomingProposalSubject?.trim() && 'ระบุหัวข้อในส่วนเสนอพิจารณา / ตรวจสอบ',
+          !reviewers.length && 'เลือกผู้ตรวจสอบในส่วนเสนอพิจารณา / ตรวจสอบ',
+        ].filter(Boolean);
+        if (missing.length) {
+          return NextResponse.json(
+            { message: `กรุณา${missing.join(' และ')}ก่อนส่ง` },
+            { status: 400 }
+          );
+        }
+        const { data: people, error: peopleError } = await supabaseAdmin
+          .from('app_users')
+          .select('id, role')
+          .eq('school_id', caller.schoolId)
+          .in('id', reviewers)
+          .in('role', ['school_admin', 'teacher'])
+          .eq('is_active', true);
+        if (peopleError) {
+          return NextResponse.json({ message: 'ตรวจสอบผู้พิจารณาไม่สำเร็จ' }, { status: 500 });
+        }
+        const permissions = await Promise.all(
+          people.map(({ id: sub, role }) =>
+            canViewViaPermission({ ...caller, sub, role }, 'documents.access')
+          )
+        );
+        if (people.length !== reviewers.length || permissions.some((allowed) => !allowed)) {
+          return NextResponse.json({ message: 'ผู้พิจารณาบางคนไม่พร้อมรับงานเอกสาร' }, { status: 400 });
+        }
+      }
       if (
-        selfSigning &&
-        type?.approval_route?.numberingTiming === 'before_signing' &&
-        ['issue', 'department'].includes(type.approval_route.numbering)
+        selfSigning && !current.document_number &&
+        route?.numberingTiming === 'before_signing' &&
+        ['issue', 'department'].includes(route.numbering)
       ) {
         return NextResponse.json(
           { message: 'เอกสารประเภทนี้ต้องออกเลขหนังสือก่อนลงนาม กรุณาออกเลขก่อนส่งเสนอหนังสือ' },
           { status: 400 }
         );
       }
-      if (type?.approval_route?.numbering === 'department') {
+      if (!current.document_number && route?.numbering === 'department') {
         const departmentId = z.uuid().safeParse(current.content?.departmentId);
         if (
           !departmentId.success ||

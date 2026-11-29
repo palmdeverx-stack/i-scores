@@ -1762,7 +1762,7 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                   : directiveConfirmation
                     ? 'ยืนยันเอกสาร'
                     : task?.role_code === 'WORKFLOW_NUMBER'
-                      ? 'ยืนยันออกเลขหนังสือ'
+                      ? (preview?.documentTypeName === 'คำสั่ง' ? 'ยืนยันออกเลขคำสั่ง' : 'ยืนยันออกเลขหนังสือ')
                       : ['ACKNOWLEDGER', 'WORKFLOW_NOTICE', 'READY_ACKNOWLEDGE'].includes(task?.role_code ?? '')
                         ? 'ยืนยันรับทราบ'
                         : 'บันทึกผลดำเนินการ')}

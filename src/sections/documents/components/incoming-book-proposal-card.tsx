@@ -44,6 +44,7 @@ export function IncomingBookProposalCard({
   schoolId,
   reviewerIds,
   subject,
+  title = 'การเสนอหนังสือ',
   onChange,
   onInsert,
   inserted,
@@ -53,6 +54,7 @@ export function IncomingBookProposalCard({
   schoolId?: string;
   reviewerIds: string[];
   subject: string;
+  title?: string;
   onChange?: (ids: string[], subject: string, reviewerNames?: string[]) => void;
   onInsert?: (subject: string, reviewerNames: string[]) => void;
   inserted?: boolean;
@@ -108,7 +110,7 @@ export function IncomingBookProposalCard({
       <Stack spacing={1.25}>
         <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
           <Typography component="h2" variant="h6">
-            การเสนอหนังสือ
+            {title}
           </Typography>
           {headerAction}
           {!disabled && !hasProposal && (
@@ -131,7 +133,7 @@ export function IncomingBookProposalCard({
               {!disabled && (
                 <IconButton
                   size="small"
-                  aria-label="เมนูการเสนอหนังสือ"
+                  aria-label={`เมนู ${title}`}
                   aria-haspopup="menu"
                   aria-expanded={Boolean(menuAnchor)}
                   onClick={(event) => setMenuAnchor(event.currentTarget)}
@@ -218,7 +220,7 @@ export function IncomingBookProposalCard({
         maxWidth="sm"
         aria-labelledby="incoming-book-proposal-title"
       >
-        <DialogTitle id="incoming-book-proposal-title">การเสนอหนังสือ</DialogTitle>
+        <DialogTitle id="incoming-book-proposal-title">{title}</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={2} pt={1}>
             <FormProvider {...picker}>

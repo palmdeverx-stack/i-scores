@@ -239,8 +239,8 @@ export function SchoolListView() {
           />
         </Box>
 
-        <TableContainer>
-          <Table sx={{ minWidth: 1160 }}>
+        <TableContainer tabIndex={0} role="region" aria-label="ตารางรายชื่อโรงเรียน">
+          <Table sx={{ minWidth: 1160, '& thead th': { whiteSpace: 'nowrap' } }}>
             <TableHead>
               <TableRow>
                 <TableCell>โรงเรียน</TableCell>
@@ -346,6 +346,7 @@ export function SchoolListView() {
                     <Typography
                       variant="caption"
                       sx={{
+                        whiteSpace: 'nowrap',
                         color:
                           school.subscription?.status === 'active'
                             ? 'success.main'
@@ -386,7 +387,7 @@ export function SchoolListView() {
                     <Box sx={{ gap: 0.5, display: 'inline-flex', alignItems: 'center' }}>
                       <Typography
                         variant="caption"
-                        sx={{ color: school.is_active ? 'success.dark' : 'text.secondary' }}
+                        sx={{ whiteSpace: 'nowrap', color: school.is_active ? 'success.dark' : 'text.secondary' }}
                       >
                         {school.is_active ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}
                       </Typography>

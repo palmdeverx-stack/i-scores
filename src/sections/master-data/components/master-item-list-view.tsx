@@ -7,7 +7,7 @@ import type { DocumentSourceRule, DocumentApprovalRoute } from 'src/lib/document
 
 import * as z from 'zod';
 import { useMemo, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
@@ -66,7 +66,7 @@ import { listSchoolTeachers } from 'src/sections/school/school-actions';
 import { listDocumentSigners } from 'src/sections/documents/document-actions';
 import { listDepartments } from 'src/sections/department-management/department-management-actions';
 import { ExternalOrganizationFields } from 'src/sections/document-master/view/external-organization-fields';
-import { DocumentApprovalRouteFields } from 'src/sections/document-master/view/document-approval-route-fields';
+import { DocumentApprovalRouteFields, InheritedDocumentApprovalRouteFields } from 'src/sections/document-master/view/document-approval-route-fields';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -105,6 +105,7 @@ const ItemSchema = z.object({
     .optional(),
   action: DocumentProposalActionSchema.optional(),
   approvalRoute: DocumentApprovalRouteSchema.optional(),
+  inheritApprovalRoute: z.boolean().optional(),
   allowInternal: z.boolean(),
   allowExternal: z.boolean(),
   sortOrder: z.string().regex(/^\d+$/, { error: 'ลำดับต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป' }),
@@ -147,7 +148,7 @@ type Props<TItem extends MasterItem> = {
     sortOrder: number;
     description?: string;
     sourceRule?: DocumentSourceRule;
-    approvalRoute?: DocumentApprovalRoute;
+    approvalRoute?: DocumentApprovalRoute | null;
     action?: DocumentProposalAction;
     details?: ExternalOrganizationDetails;
     people?: DocumentContactPerson[];
@@ -161,7 +162,7 @@ type Props<TItem extends MasterItem> = {
       isActive: boolean;
       description?: string;
       sourceRule?: DocumentSourceRule;
-      approvalRoute?: DocumentApprovalRoute;
+      approvalRoute?: DocumentApprovalRoute | null;
     action?: DocumentProposalAction;
       details?: ExternalOrganizationDetails;
       people?: DocumentContactPerson[];
@@ -266,6 +267,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       description: '',
       details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
       approvalRoute: showApprovalRoute ? DEFAULT_DOCUMENT_APPROVAL_ROUTE : undefined,
+      inheritApprovalRoute: showApprovalRoute,
       action: showProposalAction ? 'instruct' : undefined,
       allowInternal: false,
       allowExternal: false,
@@ -274,6 +276,13 @@ export function MasterItemListView<TItem extends MasterItem>({
     },
   });
   const { reset, handleSubmit } = methods;
+  const [typeName, internalSelected, externalSelected, inheritApprovalRoute] = useWatch({
+    control: methods.control,
+    name: ['nameTh', 'allowInternal', 'allowExternal', 'inheritApprovalRoute'],
+  });
+  const canInheritApprovalRoute = internalSelected && !externalSelected && typeName.trim() !== 'หนังสือภายใน';
+  const internalApprovalRoute = itemsQuery.data?.find(({ name }) => name === 'หนังสือภายใน')?.approval_route;
+  const officialOrder = typeName.trim() === 'คำสั่ง';
 
   const saveMutation = useMutation({
     mutationFn: ({
@@ -281,6 +290,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       details,
       personNames,
       approvalRoute,
+      inheritApprovalRoute: inherit,
       allowInternal,
       allowExternal,
       sortOrder,
@@ -291,7 +301,10 @@ export function MasterItemListView<TItem extends MasterItem>({
         ...values,
         ...(editableCode && !editingItem && { code }),
         sortOrder: Number(sortOrder),
-        ...(showApprovalRoute && { approvalRoute }),
+        ...(showApprovalRoute && {
+          approvalRoute: inherit && allowInternal && !allowExternal && values.nameTh !== 'หนังสือภายใน'
+            ? null : approvalRoute,
+        }),
         ...(showDescription && { description: itemDescription }),
         ...(showPeople && { people: (personNames ?? []).map((name) => ({ name })) }),
         ...(showSourceRule && {
@@ -361,6 +374,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       description: '',
       details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
       approvalRoute: showApprovalRoute ? DEFAULT_DOCUMENT_APPROVAL_ROUTE : undefined,
+      inheritApprovalRoute: showApprovalRoute,
       action: showProposalAction ? 'instruct' : undefined,
       allowInternal: false,
       allowExternal: false,
@@ -380,6 +394,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       description: '',
       details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
       approvalRoute: showApprovalRoute ? DEFAULT_DOCUMENT_APPROVAL_ROUTE : undefined,
+      inheritApprovalRoute: showApprovalRoute,
       action: showProposalAction ? 'instruct' : undefined,
       allowInternal: false,
       allowExternal: false,
@@ -405,6 +420,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       approvalRoute: showApprovalRoute
         ? { ...DEFAULT_DOCUMENT_APPROVAL_ROUTE, ...item.approval_route }
         : undefined,
+      inheritApprovalRoute: showApprovalRoute && !item.approval_route,
       allowInternal: allowsInternalOrganizations(item.source_rule),
       allowExternal: allowsExternalOrganizations(item.source_rule),
       sortOrder: String(item.sort_order ?? 0),
@@ -579,7 +595,9 @@ export function MasterItemListView<TItem extends MasterItem>({
                           </Typography>
                         )}
                         <Typography variant="caption" color="text.secondary">
-                          {approvalDestinationLabel(item.approval_route)}
+                          {!item.approval_route && item.source_rule === 'internal' && item.name !== 'หนังสือภายใน'
+                            ? 'ใช้ค่าหนังสือภายใน'
+                            : approvalDestinationLabel(item.approval_route)}
                         </Typography>
                       </Stack>
                     </TableCell>
@@ -768,7 +786,36 @@ export function MasterItemListView<TItem extends MasterItem>({
                 </FormHelperText>
               </FormControl>
             )}
-            {showApprovalRoute && dialogOpen && <DocumentApprovalRouteFields />}
+            {showApprovalRoute && dialogOpen && (
+              <>
+                {canInheritApprovalRoute && (
+                  <Field.Switch
+                    name="inheritApprovalRoute"
+                    label={officialOrder
+                      ? 'ใช้เงื่อนไขการออกเลขและเส้นทางตามหนังสือภายใน'
+                      : 'ใช้การออกเลขและเส้นทางตามหนังสือภายใน'}
+                    slotProps={{
+                      switch: {
+                        onChange: (_, checked) => {
+                          methods.setValue('inheritApprovalRoute', checked, { shouldDirty: true });
+                          methods.setValue(
+                            'approvalRoute',
+                            { ...DEFAULT_DOCUMENT_APPROVAL_ROUTE, ...internalApprovalRoute },
+                            { shouldValidate: true }
+                          );
+                        },
+                      },
+                    }}
+                  />
+                )}
+                {canInheritApprovalRoute && inheritApprovalRoute ? (
+                  <InheritedDocumentApprovalRouteFields
+                    route={internalApprovalRoute}
+                    officialOrder={officialOrder}
+                  />
+                ) : <DocumentApprovalRouteFields officialOrder={officialOrder} />}
+              </>
+            )}
             {showSortOrder && <Field.Text name="sortOrder" label="ลำดับการแสดง" type="number" />}
             {(editingItem || showExternalOrganizationDetails) && (
               <Field.Switch

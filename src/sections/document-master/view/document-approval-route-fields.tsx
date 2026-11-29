@@ -1,9 +1,10 @@
 'use client';
 
+import type { DocumentApprovalRoute } from 'src/lib/document-types';
 import type { Department } from 'src/sections/department-management/department-management-actions';
 
 import { useQuery } from '@tanstack/react-query';
-import { useWatch, useFormContext } from 'react-hook-form';
+import { useForm, useWatch, FormProvider, useFormContext } from 'react-hook-form';
 
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
@@ -14,7 +15,7 @@ import Typography from '@mui/material/Typography';
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
-import { DOCUMENT_NUMBERING_TIMING_LABELS } from 'src/lib/document-types';
+import { DEFAULT_DOCUMENT_APPROVAL_ROUTE, DOCUMENT_NUMBERING_TIMING_LABELS } from 'src/lib/document-types';
 
 import { Field } from 'src/components/hook-form';
 
@@ -48,7 +49,27 @@ function orderDepartmentOptions(departments: Department[]) {
   return options;
 }
 
-export function DocumentApprovalRouteFields() {
+export function InheritedDocumentApprovalRouteFields({
+  route,
+  officialOrder,
+}: {
+  route?: DocumentApprovalRoute | null;
+  officialOrder: boolean;
+}) {
+  const form = useForm({
+    values: { approvalRoute: { ...DEFAULT_DOCUMENT_APPROVAL_ROUTE, ...route } },
+  });
+  return (
+    <FormProvider {...form}>
+      <DocumentApprovalRouteFields officialOrder={officialOrder} readOnly />
+    </FormProvider>
+  );
+}
+
+export function DocumentApprovalRouteFields({
+  officialOrder = false,
+  readOnly = false,
+}: { officialOrder?: boolean; readOnly?: boolean }) {
   const { user } = useAuthContext();
   const { control, setValue } = useFormContext();
   const route = useWatch({ control, name: 'approvalRoute' });
@@ -74,17 +95,20 @@ export function DocumentApprovalRouteFields() {
       <Typography variant="subtitle2">การออกเลขและเส้นทางเอกสาร</Typography>
       <Field.RadioGroup
         name="approvalRoute.numbering"
-        label="การออกเลขหนังสือ"
+        label={officialOrder ? 'การออกเลขคำสั่ง' : 'การออกเลขหนังสือ'}
+        slotProps={{ wrapper: { disabled: readOnly } }}
         row
         options={[
           { label: 'ไม่ออกเลข', value: 'none' },
-          { label: 'ออกเลขกลาง', value: 'issue' },
-          { label: 'ออกเลขตามหน่วยงานเจ้าของเรื่อง', value: 'department' },
+          { label: officialOrder ? 'ออกเลขคำสั่ง' : 'ออกเลขกลาง', value: 'issue' },
+          { label: officialOrder ? 'ออกเลขคำสั่งตามหน่วยงานเจ้าของเรื่อง' : 'ออกเลขตามหน่วยงานเจ้าของเรื่อง', value: 'department' },
         ]}
       />
       {(route?.numbering === 'issue' || route?.numbering === 'department') && (
-        <Field.Select name="approvalRoute.numberingTiming" label="ออกเลขเมื่อใด" required>
-          {Object.entries(DOCUMENT_NUMBERING_TIMING_LABELS).map(([value, label]) => (
+        <Field.Select name="approvalRoute.numberingTiming" label="ออกเลขเมื่อใด" required disabled={readOnly}>
+          {Object.entries(DOCUMENT_NUMBERING_TIMING_LABELS).filter(([value]) =>
+            value !== 'after_proposal' || officialOrder || route?.numberingTiming === value
+          ).map(([value, label]) => (
             <MenuItem key={value} value={value}>
               {label}
             </MenuItem>
@@ -92,14 +116,17 @@ export function DocumentApprovalRouteFields() {
         </Field.Select>
       )}
       <Typography variant="body2" color="text.secondary">
-        กำหนดสิทธิ์ออกเลขหนังสือได้ใน{' '}
+        กำหนดสิทธิ์{officialOrder ? 'ออกเลขคำสั่ง' : 'ออกเลขหนังสือ'}ได้ใน{' '}
         <Link component={RouterLink} href={paths.admin.accessPermissions}>
           ตั้งค่าสิทธิ์การเข้าถึง
         </Link>
       </Typography>
       <Field.Select
         name="approvalRoute.destination"
-        label={route?.numberingTiming === 'after_signing' ? 'ปลายทางหลังออกเลข' : 'ปลายทางหลังอนุมัติ'}
+        disabled={readOnly}
+        label={route?.numberingTiming === 'after_proposal'
+          ? 'ปลายทางหลังลงนาม'
+          : route?.numberingTiming === 'after_signing' ? 'ปลายทางหลังออกเลข' : 'ปลายทางหลังอนุมัติ'}
         onValueChange={(value) => {
           if (value !== 'department') setValue('approvalRoute.departmentId', '');
           if (value !== 'person') setValue('approvalRoute.personId', '');
@@ -116,7 +143,7 @@ export function DocumentApprovalRouteFields() {
           name="approvalRoute.departmentId"
           label="ฝ่ายหรือส่วนงานปลายทาง"
           required
-          disabled={!departments.data}
+          disabled={readOnly || !departments.data}
           slotProps={{
             select: {
               renderValue: (value) =>
@@ -154,7 +181,7 @@ export function DocumentApprovalRouteFields() {
           name="approvalRoute.personId"
           label="ผู้รับผิดชอบ"
           required
-          disabled={!people.data}
+          disabled={readOnly || !people.data}
         >
           {route.personId && !people.data?.some(({ id }) => id === route.personId) && (
             <MenuItem value={route.personId} disabled>

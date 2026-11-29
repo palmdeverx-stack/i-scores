@@ -37,6 +37,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import { DashboardContent } from 'src/layouts/dashboard';
 import {
   documentFieldSchema,
+  DEFAULT_DOCUMENT_FIELDS,
   DOCUMENT_FIELD_DATE_PARTS,
   getDocumentFieldDateParts,
   DOCUMENT_FIELDS_QUERY_KEY,
@@ -54,7 +55,7 @@ import { RiAddLine, RemixIcon } from 'src/components/remix-icon';
 
 import { useAuthContext } from 'src/auth/hooks';
 
-import { listDocumentFields, createDocumentField } from '../document-field-actions';
+import { saveDocumentField, listDocumentFields, deleteDocumentField } from '../document-field-actions';
 
 const presentationLabels = {
   dialog: 'เปิด dialog',
@@ -79,6 +80,8 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
   const client = useQueryClient();
   const canCreate = allowCreate && user?.role === 'master_admin' && !user.school_id;
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<DocumentField | null>(null);
+  const [deleting, setDeleting] = useState<DocumentField | null>(null);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -95,16 +98,39 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
   const dateDisplay = useWatch({ control: methods.control, name: 'dateDisplay' });
   const selectedDateParts = getDocumentFieldDateParts(dateDisplay);
   const mutation = useMutation({
-    mutationFn: createDocumentField,
+    mutationFn: (field: DocumentField) => saveDocumentField(field, Boolean(editing)),
     onSuccess: () => {
       setAdding(false);
-      toast.success('เพิ่มช่องข้อมูลแล้ว');
+      setEditing(null);
+      toast.success(editing ? 'แก้ไขช่องข้อมูลแล้ว' : 'เพิ่มช่องข้อมูลแล้ว');
+      void client.invalidateQueries({ queryKey: [DOCUMENT_FIELDS_QUERY_KEY] });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const removal = useMutation({
+    mutationFn: deleteDocumentField,
+    onSuccess: () => {
+      setDeleting(null);
+      toast.success('ลบช่องข้อมูลแล้ว');
       void client.invalidateQueries({ queryKey: [DOCUMENT_FIELDS_QUERY_KEY] });
     },
     onError: (error) => toast.error(error.message),
   });
 
+  function openEditDialog(field: DocumentField) {
+    methods.reset({
+      ...field,
+      presentation: getDocumentFieldPresentation(field),
+      prompt: field.prompt ?? '',
+      dateDisplay: field.dateDisplay ?? 'full',
+      optionSource: optionSourceFor(field),
+    });
+    setEditing(field);
+    setAdding(true);
+  }
+
   function openCreateDialog() {
+    setEditing(null);
     methods.reset({
       key: crypto.randomUUID(),
       label: '',
@@ -119,6 +145,7 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
   }
 
   const term = search.trim().toLowerCase();
+  const preset = DEFAULT_DOCUMENT_FIELDS.find(({ key }) => key === editing?.key);
   const filteredFields = (query.data ?? []).filter((field) =>
     field.label.toLowerCase().includes(term)
   );
@@ -195,6 +222,7 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
                 <TableCell>ประเภทข้อมูล</TableCell>
                 <TableCell>การแสดงช่องกรอก</TableCell>
                 <TableCell align="center">สถานะ</TableCell>
+                {canCreate && <TableCell align="right">จัดการ</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -222,11 +250,21 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
                       variant="soft"
                     />
                   </TableCell>
+                  {canCreate && (
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      <Button size="small" aria-label={`แก้ไข ${field.label}`} onClick={() => openEditDialog(field)}>
+                        แก้ไข
+                      </Button>
+                      <Button size="small" color="error" aria-label={`ลบ ${field.label}`} onClick={() => setDeleting(field)}>
+                        ลบ
+                      </Button>
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
               {!query.isError && !visibleFields.length && (
                 <TableRow>
-                  <TableCell colSpan={4} align="center">
+                  <TableCell colSpan={canCreate ? 5 : 4} align="center">
                     {query.isPending ? 'กำลังโหลด…' : term ? 'ไม่พบช่องข้อมูล' : 'ยังไม่มีช่องข้อมูล'}
                   </TableCell>
                 </TableRow>
@@ -256,7 +294,7 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
           fullWidth
           maxWidth="sm"
         >
-          <DialogTitle>เพิ่มช่องข้อมูล</DialogTitle>
+          <DialogTitle>{editing ? 'แก้ไขช่องข้อมูล' : 'เพิ่มช่องข้อมูล'}</DialogTitle>
           <FormProvider {...methods}>
             <Stack
               component="form"
@@ -286,7 +324,10 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
                         gap: 1.5,
                       }}
                     >
-                      <Field.Select name="kind" label="ประเภท">
+                      <Field.Select name="kind" label="ประเภท" disabled={Boolean(preset)}>
+                        {preset && !kinds.some(({ kind }) => kind === preset.kind) && (
+                          <MenuItem value={preset.kind}>Field.Text</MenuItem>
+                        )}
                         {kinds.map(({ kind, label }) => (
                           <MenuItem key={kind} value={kind}>
                             {label}
@@ -359,6 +400,7 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
                       </FormGroup>
                     </FormControl>
                   )}
+                  {editing && <Field.Switch name="active" label="เปิดใช้งาน" />}
                 </Stack>
               </DialogContent>
               <DialogActions>
@@ -375,6 +417,26 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
               </DialogActions>
             </Stack>
           </FormProvider>
+        </Dialog>
+      )}
+      {canCreate && deleting && (
+        <Dialog
+          open
+          maxWidth="xs"
+          fullWidth
+          aria-labelledby="delete-document-field-title"
+          onClose={removal.isPending ? undefined : () => setDeleting(null)}
+        >
+          <DialogTitle id="delete-document-field-title">ลบช่องข้อมูล</DialogTitle>
+          <DialogContent dividers>
+            ช่อง “{deleting.label}” จะถูกนำออกจากรายการตัวเลือก ข้อมูลที่บันทึกไว้ในเอกสารเดิมจะยังอยู่
+          </DialogContent>
+          <DialogActions>
+            <Button disabled={removal.isPending} onClick={() => setDeleting(null)}>ยกเลิก</Button>
+            <Button color="error" variant="contained" loading={removal.isPending} onClick={() => removal.mutate(deleting.key)}>
+              ลบ
+            </Button>
+          </DialogActions>
         </Dialog>
       )}
     </Layout>

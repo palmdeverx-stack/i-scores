@@ -1,3 +1,5 @@
+import type { DocumentField } from 'src/lib/document-fields';
+
 import { NextResponse } from 'next/server';
 
 import { requireRole } from 'src/lib/auth-token';
@@ -11,6 +13,25 @@ import {
   DEFAULT_DOCUMENT_DATE_FIELDS,
   supportsDocumentFieldOptionSource,
 } from 'src/lib/document-fields';
+
+function systemFieldRow(field: DocumentField) {
+  return {
+    scope: 'system',
+    key: field.key,
+    label: field.label,
+    active: field.active,
+    kind: field.kind,
+    date_display: field.kind === 'date' ? (field.dateDisplay ?? null) : null,
+    option_source: supportsDocumentFieldOptionSource(field.kind) ? (field.optionSource ?? null) : null,
+    presentation: field.presentation ?? null,
+    prompt: field.prompt || null,
+  };
+}
+
+function canManageFields(request: Request) {
+  const caller = requireRole(request, ['master_admin']);
+  return Boolean(caller && !caller.schoolId);
+}
 
 async function authorizeRead(request: Request) {
   const caller = requireRole(request, ['school_admin', 'master_admin', 'teacher']);
@@ -97,8 +118,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const caller = requireRole(request, ['master_admin']);
-  if (!caller || caller.schoolId)
+  if (!canManageFields(request))
     return NextResponse.json({ message: 'ไม่มีสิทธิ์จัดการช่องข้อมูลเอกสาร' }, { status: 403 });
   const field = documentFieldSchema.safeParse(await request.json().catch(() => null));
   if (!field.success)
@@ -107,23 +127,70 @@ export async function POST(request: Request) {
   const duplicate = () =>
     NextResponse.json({ message: 'รหัสช่องข้อมูลนี้มีอยู่แล้ว' }, { status: 409 });
 
-  const { dateDisplay, optionSource, ...definition } = field.data;
-  if (DEFAULT_DOCUMENT_FIELDS.some(({ key }) => key === definition.key)) return duplicate();
+  if (DEFAULT_DOCUMENT_FIELDS.some(({ key }) => key === field.data.key)) return duplicate();
 
   const { error } = await supabaseAdmin.from('document_field_catalog').insert({
-    ...definition,
+    ...systemFieldRow(field.data),
     active: true,
-    date_display: definition.kind === 'date' ? (dateDisplay ?? null) : null,
-    option_source: supportsDocumentFieldOptionSource(definition.kind)
-      ? (optionSource ?? null)
-      : null,
-    scope: 'system',
     deleted: false,
-    presentation: definition.presentation ?? null,
-    prompt: definition.prompt || null,
   });
   if (error?.code === '23505') return duplicate();
   if (error)
     return NextResponse.json({ message: 'เพิ่มช่องข้อมูลเอกสารไม่สำเร็จ' }, { status: 500 });
   return NextResponse.json({ saved: true }, { status: 201 });
+}
+
+export async function PATCH(request: Request) {
+  if (!canManageFields(request))
+    return NextResponse.json({ message: 'ไม่มีสิทธิ์จัดการช่องข้อมูลเอกสาร' }, { status: 403 });
+
+  const field = documentFieldSchema.safeParse(await request.json().catch(() => null));
+  if (!field.success)
+    return NextResponse.json({ message: 'ข้อมูลช่องเอกสารไม่ถูกต้อง' }, { status: 400 });
+
+  const preset = DEFAULT_DOCUMENT_FIELDS.find(({ key }) => key === field.data.key);
+  if (preset && field.data.kind !== preset.kind)
+    return NextResponse.json({ message: 'เปลี่ยนประเภทของช่องข้อมูลพื้นฐานไม่ได้' }, { status: 400 });
+
+  return updateSystemField(field.data.key, systemFieldRow(field.data), preset, 'แก้ไข');
+}
+
+export async function DELETE(request: Request) {
+  if (!canManageFields(request))
+    return NextResponse.json({ message: 'ไม่มีสิทธิ์จัดการช่องข้อมูลเอกสาร' }, { status: 403 });
+
+  const key = documentFieldSchema.shape.key.safeParse(new URL(request.url).searchParams.get('key'));
+  if (!key.success)
+    return NextResponse.json({ message: 'รหัสช่องข้อมูลไม่ถูกต้อง' }, { status: 400 });
+
+  const preset = DEFAULT_DOCUMENT_FIELDS.find((field) => field.key === key.data);
+  return updateSystemField(key.data, { active: false, deleted: true }, preset, 'ลบ');
+}
+
+async function updateSystemField(
+  key: string,
+  changes: Partial<ReturnType<typeof systemFieldRow>> & { deleted?: boolean },
+  preset: DocumentField | undefined,
+  action: string
+) {
+  const catalog = supabaseAdmin.from('document_field_catalog');
+  const failure = () => NextResponse.json({ message: `${action}ช่องข้อมูลเอกสารไม่สำเร็จ` }, { status: 500 });
+  if (preset) {
+    const { error } = await catalog.upsert(systemFieldRow(preset), {
+      onConflict: 'scope,key',
+      ignoreDuplicates: true,
+    });
+    if (error) return failure();
+  }
+
+  const { data, error } = await catalog
+    .update(changes)
+    .eq('scope', 'system')
+    .eq('key', key)
+    .eq('deleted', false)
+    .select('key')
+    .maybeSingle();
+  if (error) return failure();
+  if (!data) return NextResponse.json({ message: 'ไม่พบช่องข้อมูลนี้' }, { status: 404 });
+  return NextResponse.json({ saved: true });
 }

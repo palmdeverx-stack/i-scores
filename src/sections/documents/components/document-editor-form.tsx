@@ -116,14 +116,6 @@ import {
   SystemDocumentTemplateSchema,
 } from '../document-template-schema';
 import {
-  createMyDocument,
-  updateMyDocument,
-  assignDocumentWork,
-  listDocumentSigners,
-  updateMyDocumentStatus,
-  addMyDocumentAttachment,
-} from '../document-actions';
-import {
   getManagedHeadingFields,
   getManagedHeadingFieldAt,
   getDocumentHeadingValues,
@@ -137,6 +129,15 @@ import {
   DOCUMENT_ATTACHMENT_TYPES,
   INCOMING_DOCUMENT_MAX_BYTES,
 } from '../incoming-registration-schema';
+import {
+  createMyDocument,
+  updateMyDocument,
+  assignDocumentWork,
+  listDocumentSigners,
+  updateMyDocumentStatus,
+  assignIssuedOrderSigner,
+  addMyDocumentAttachment,
+} from '../document-actions';
 import {
   saveDocumentTemplate,
   templateAttachmentUrl,
@@ -689,6 +690,9 @@ export function DocumentEditorForm({
     control: methods.control,
     name: ['content.incomingProposalSubject', 'content.incomingReviewerIds'],
   });
+  const documentTypeName = useWatch({ control: methods.control, name: 'content.documentTypeName' });
+  const isOfficialOrder = documentTypeName?.trim() === 'คำสั่ง';
+  const canAddIssuedOrderSigner = Boolean(!templateMode && document?.canAddIssuedOrderSigner);
   const directivePlan = useWatch({ control: methods.control, name: 'content.directivePlan' });
   const directiveSteps = getDocumentDirectiveSteps(directivePlan);
   const availableSigners = signers.data ?? [];
@@ -1045,6 +1049,7 @@ export function DocumentEditorForm({
     if (
       paperFields.department === undefined &&
       paperFields.date === undefined &&
+      paperFields.confidentiality === undefined &&
       !getManagedHeadingFields(bodyEditor).length
     )
       return content;
@@ -1364,6 +1369,25 @@ export function DocumentEditorForm({
       await Promise.all([
         client.invalidateQueries({ queryKey: ['my-document'] }),
         client.invalidateQueries({ queryKey: ['my-documents'] }),
+        client.invalidateQueries({ queryKey: ['document-work'] }),
+      ]);
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const assignOrderSigner = useMutation({
+    mutationFn: ({ id, personId, role }: { id: string; personId: string; role: string }) =>
+      assignIssuedOrderSigner(id, personId, role),
+    onSuccess: async ({ signer, bodyHtml }) => {
+      const html = applyIssuedNumberToHtml(bodyHtml, document?.document_number ?? '');
+      methods.setValue('content.bodyHtml', html);
+      if (bodyEditor && !bodyEditor.isDestroyed) {
+        bodyEditor.commands.setContent(html, { emitUpdate: false });
+      }
+      appendSigner(signer, { shouldFocus: false });
+      setSignerDialog(null);
+      toast.success('มอบหมายให้ลงนามแล้ว');
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['my-document'] }),
         client.invalidateQueries({ queryKey: ['document-work'] }),
       ]);
     },
@@ -1997,12 +2021,12 @@ export function DocumentEditorForm({
           <Typography component={adminEditorLayout ? 'h2' : 'h3'} variant={adminEditorLayout ? 'h6' : 'subtitle2'}>
             {adminEditorLayout ? 'การลงนาม' : 'ผู้ลงนาม'}
           </Typography>
-          {!readOnly && (
+          {(!readOnly || canAddIssuedOrderSigner) && (
             <Button
               type="button"
               size="small"
               startIcon={<RiAddLine size={18} />}
-              disabled={saving || signerRows.length >= MAX_DOCUMENT_SIGNERS}
+              disabled={saving || assignOrderSigner.isPending || signerRows.length >= MAX_DOCUMENT_SIGNERS}
               aria-haspopup="dialog"
               onClick={() => setSignerDialog({ index: null })}
             >
@@ -2010,6 +2034,11 @@ export function DocumentEditorForm({
             </Button>
           )}
         </Box>
+        {canAddIssuedOrderSigner && !namedSigners.length && (
+          <Typography variant="caption" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>
+            ออกเลขคำสั่งแล้ว · รอเพิ่มผู้ลงนาม
+          </Typography>
+        )}
         {!templateMode && !readOnly && (canSelfSign || selfSignBeforeSubmit) && (
           <Field.Checkbox
             name="content.selfSignBeforeSubmit"
@@ -2276,9 +2305,10 @@ export function DocumentEditorForm({
         })}
       </Card>
       {!templateMode &&
-        (selfSignBeforeSubmit || copiedDocument || proposalSubject || proposalReviewerIds !== undefined) && (
+        (isOfficialOrder || selfSignBeforeSubmit || copiedDocument || proposalSubject || proposalReviewerIds !== undefined) && (
           <IncomingBookProposalCard
             schoolId={school.id}
+            title={isOfficialOrder ? 'เสนอพิจารณา / ตรวจสอบ' : undefined}
             subject={proposalSubject ?? ''}
             reviewerIds={proposalReviewerIds ?? []}
             disabled={readOnly || saving}
@@ -2691,9 +2721,19 @@ export function DocumentEditorForm({
             loadingRoles={signatureRoles.isPending}
             peopleError={signers.isError}
             rolesError={signatureRoles.isError}
-            disabled={readOnly || saving}
-            onClose={() => setSignerDialog(null)}
+            disabled={(readOnly && !canAddIssuedOrderSigner) || saving || assignOrderSigner.isPending}
+            onClose={() => {
+              if (!assignOrderSigner.isPending) setSignerDialog(null);
+            }}
             onSave={(value) => {
+              if (canAddIssuedOrderSigner && document) {
+                if (!value.personId) {
+                  toast.error('กรุณาเลือกผู้ลงนามจากรายชื่อบุคลากร');
+                  return;
+                }
+                assignOrderSigner.mutate({ id: document.id, personId: value.personId, role: value.role });
+                return;
+              }
               if (bodyEditor && !bodyEditor.isDestroyed && value.personId) {
                 const existing = findTableSignerBlock(bodyEditor, signerDialog.value?.personId);
                 const target = existing ?? findMemoSignaturePlaceholder(bodyEditor.state.doc);
@@ -2938,6 +2978,7 @@ export function DocumentEditorForm({
 
         {headingDialog === 'number' && (
           <DocumentNumberDialog
+            officialOrder={isOfficialOrder}
             prompt={activeManagedField && getDocumentFieldPrompt(activeManagedField)}
             number={
               templateMode && bodyEditor

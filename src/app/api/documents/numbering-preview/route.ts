@@ -16,12 +16,16 @@ export async function GET(request: Request) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์ดูชุดเลขหนังสือ' }, { status: 403 });
   }
 
-  const departmentId = new URL(request.url).searchParams.get('department');
+  const params = new URL(request.url).searchParams;
+  const departmentId = params.get('department');
   if (departmentId !== null && !z.uuid().safeParse(departmentId).success) {
     return NextResponse.json({ message: 'ฝ่ายที่เลือกไม่ถูกต้อง' }, { status: 400 });
   }
 
-  const { data, error } = await supabaseAdmin.rpc('preview_school_document_number', {
+  const preview = params.get('series') === 'order'
+    ? 'preview_school_order_number'
+    : 'preview_school_document_number';
+  const { data, error } = await supabaseAdmin.rpc(preview, {
     target_school: caller.schoolId,
     target_department: departmentId,
   });

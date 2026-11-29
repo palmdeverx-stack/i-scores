@@ -15,11 +15,16 @@ export async function listDocumentFields(
   return body.items;
 }
 
-export async function createDocumentField(field: DocumentField) {
+export async function saveDocumentField(field: DocumentField, editing: boolean) {
   const response = await fetch(endpoint, {
-    method: 'POST',
+    method: editing ? 'PATCH' : 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(field),
   });
+  if (!response.ok) throw new Error((await response.json()).message);
+}
+
+export async function deleteDocumentField(key: string) {
+  const response = await fetch(`${endpoint}?${new URLSearchParams({ key })}`, { method: 'DELETE' });
   if (!response.ok) throw new Error((await response.json()).message);
 }

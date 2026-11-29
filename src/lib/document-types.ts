@@ -12,6 +12,7 @@ export const DOCUMENT_SOURCE_RULE_LABELS: Record<DocumentSourceRule, string> = {
 
 export const DOCUMENT_NUMBERING_TIMING_LABELS = {
   before_signing: 'ก่อนส่งลงนาม',
+  after_proposal: 'หลังเสนอพิจารณา',
   after_signing: 'หลังลงนาม',
   after_approval: 'หลังอนุมัติ',
 } as const;
@@ -21,7 +22,7 @@ const optionalDestinationId = z.union([z.uuid(), z.literal('')]);
 export const DocumentApprovalRouteSchema = z
   .object({
     numbering: z.enum(['issue', 'department', 'none']).optional(),
-    numberingTiming: z.enum(['before_signing', 'after_signing', 'after_approval']).optional(),
+    numberingTiming: z.enum(['before_signing', 'after_proposal', 'after_signing', 'after_approval']).optional(),
     destination: z.enum(['manual', 'close', 'author', 'department', 'person']),
     departmentId: optionalDestinationId,
     personId: optionalDestinationId,
@@ -58,7 +59,7 @@ export const CreateDocumentTypeSchema = z.object({
   nameEn: z.string().trim().max(200),
   description: z.string().trim().max(1000).optional(),
   sourceRule: z.enum(DOCUMENT_SOURCE_RULES).optional(),
-  approvalRoute: DocumentApprovalRouteSchema.optional(),
+  approvalRoute: DocumentApprovalRouteSchema.nullish(),
   sortOrder: z.int32().nonnegative(),
 });
 

@@ -288,7 +288,6 @@ export function DocumentDetailsDialog({
           >
             <Field.Text
               name="title"
-              size="small"
               label={templateMode ? 'ชื่อแม่แบบ' : 'ชื่อเอกสารของฉัน'}
               autoFocus={!readOnly && !focusedHeadingKey}
               required
@@ -339,7 +338,9 @@ export function DocumentDetailsDialog({
                   }
                 }}
               >
-                <MenuItem value="" disabled>เลือกประเภทเอกสาร</MenuItem>
+                <MenuItem value="" disabled>
+                  เลือกประเภทเอกสาร
+                </MenuItem>
                 {selectedTypeUnavailable && (
                   <MenuItem
                     value={documentTypeId}

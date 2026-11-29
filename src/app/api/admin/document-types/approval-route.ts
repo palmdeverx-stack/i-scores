@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 
 import { supabaseAdmin } from 'src/lib/supabase-admin';
 
-export async function validateApprovalRoute(schoolId: string, route?: DocumentApprovalRoute) {
+export async function validateApprovalRoute(schoolId: string, route?: DocumentApprovalRoute | null) {
   if (!route) return null;
 
   const [department, person] = await Promise.all([
