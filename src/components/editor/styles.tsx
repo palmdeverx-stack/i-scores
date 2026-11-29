@@ -3,12 +3,34 @@ import { varAlpha } from 'minimal-shared/utils';
 import { styled } from '@mui/material/styles';
 
 import { DOCUMENT_BULLET_STYLES, DOCUMENT_BULLET_ATTRIBUTE } from 'src/lib/document-bullets';
+import {
+  DEFAULT_DOCUMENT_FONT_SIZE,
+  DEFAULT_DOCUMENT_LINE_HEIGHT,
+  DEFAULT_DOCUMENT_PARAGRAPH_AFTER,
+} from 'src/lib/document-text-format';
 
 import { editorClasses } from './classes';
 
 // ----------------------------------------------------------------------
 
 const MARGIN = '0.75em';
+
+export const documentBodyTypographySx = {
+  [`& .${editorClasses.content.root} > .tiptap.ProseMirror`]: {
+    fontFamily: 'Sarabun, sans-serif',
+    fontSize: DEFAULT_DOCUMENT_FONT_SIZE,
+    lineHeight: DEFAULT_DOCUMENT_LINE_HEIGHT,
+    '& p': {
+      font: 'inherit',
+      letterSpacing: 'inherit',
+      marginBottom: `${DEFAULT_DOCUMENT_PARAGRAPH_AFTER}px`,
+    },
+    [`& .${editorClasses.content.placeholder}:first-of-type::before`]: {
+      font: 'inherit',
+      letterSpacing: 'inherit',
+    },
+  },
+} as const;
 
 export const documentBlockFrameSx = {
   boxSizing: 'border-box',

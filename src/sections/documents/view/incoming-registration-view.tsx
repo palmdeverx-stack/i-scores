@@ -50,6 +50,7 @@ import { DocumentPerson, documentPersonCardSx } from '../components/document-per
 import { listDocumentTypeOptions, listExternalOrganizationOptions } from '../document-actions';
 import {
   RegistrationPage,
+  RegistrationPreview,
   RegistrationSection,
   RegistrationSections,
 } from '../components/registration-layout';
@@ -370,22 +371,19 @@ export function IncomingRegistrationView({ id }: { id?: string }) {
         <Form methods={methods} onSubmit={submit}>
           <Box sx={{ display: 'grid', gap: 3 }}>
             <RegistrationSections withSidebar>
-              <Card
-                variant="outlined"
-                sx={{
-                  minWidth: 0,
-                  px: { xs: 1.5, sm: 2 },
-                  pt: { xs: 1.5, sm: 2 },
-                  pb: 4,
-                  bgcolor: 'background.neutral',
-                }}
+              <RegistrationPreview
+                label={previewDocumentType}
+                emptyMessage={
+                  selectedFile
+                    ? 'กำลังเตรียมพรีวิวเอกสาร…'
+                    : readOnly
+                      ? 'ไม่มีพรีวิวเอกสาร'
+                      : 'เลือกไฟล์หนังสือต้นฉบับเพื่อดูพรีวิว'
+                }
               >
-                <Stack spacing={2}>
-                  <Typography variant="body2" color="text.secondary">
-                    A4 · {previewDocumentType}
-                  </Typography>
-                  {selectedFile && previewUrl ? (
-                    selectedFile.type === 'application/pdf' ? (
+                {selectedFile &&
+                  previewUrl &&
+                  (selectedFile.type === 'application/pdf' ? (
                       <IncomingPdfPages
                         key={previewUrl}
                         url={previewUrl}
@@ -402,32 +400,8 @@ export function IncomingRegistrationView({ id }: { id?: string }) {
                         />
                         {stampOverlay}
                       </Box>
-                    )
-                  ) : (
-                    <Box
-                      sx={{
-                        width: 1,
-                        maxWidth: '210mm',
-                        aspectRatio: '210 / 297',
-                        mx: 'auto',
-                        display: 'grid',
-                        placeItems: 'center',
-                        px: 2,
-                        bgcolor: 'common.white',
-                        boxShadow: '0 4px 18px rgba(0,0,0,0.06)',
-                      }}
-                    >
-                      <Typography variant="body2" color="text.secondary" align="center">
-                        {selectedFile
-                          ? 'กำลังเตรียมพรีวิวเอกสาร…'
-                          : readOnly
-                            ? 'ไม่มีพรีวิวเอกสาร'
-                            : 'เลือกไฟล์หนังสือต้นฉบับเพื่อดูพรีวิว'}
-                      </Typography>
-                    </Box>
-                  )}
-                </Stack>
-              </Card>
+                    ))}
+              </RegistrationPreview>
               <Stack
                 component="aside"
                 spacing={2}

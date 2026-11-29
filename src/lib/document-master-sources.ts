@@ -27,6 +27,12 @@ const sources = {
     activeOnly: true,
     menu: { title: 'หนังสือส่งออกเรียน', path: paths.admin.masterData.documentContactGroups },
   },
+  'proposal-types': {
+    label: 'ประเภทการเสนอหนังสือ',
+    table: 'school_document_proposal_types',
+    activeOnly: true,
+    menu: { title: 'ประเภทการเสนอหนังสือ', path: paths.admin.masterData.documentProposalTypes },
+  },
   'directive-types': {
     label: 'ประเภทการเกษียน / สั่งการ',
     table: 'school_document_directive_types',

@@ -152,13 +152,14 @@ export function DepartmentDetailView({ departmentId }: Props) {
 
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
-      <Box sx={{ mb: 1 }}>
-        <BackButton href={paths.admin.department.root} label="กลับไปหน้ารายการฝ่าย" />
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 3 }}>
+        <Box sx={{ flexShrink: 0 }}>
+          <BackButton href={paths.admin.department.root} label="กลับไปหน้ารายการฝ่าย" />
+        </Box>
+        <Typography component="h1" variant="h3" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          {data?.department.name ?? 'รายละเอียดฝ่าย'}
+        </Typography>
       </Box>
-
-      <Typography component="h1" variant="h3" sx={{ mb: 3 }}>
-        {data?.department.name ?? 'รายละเอียดฝ่าย'}
-      </Typography>
 
       {isError && (
         <Alert

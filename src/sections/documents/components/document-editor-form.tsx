@@ -45,16 +45,15 @@ import { paths } from 'src/routes/paths';
 import { fData } from 'src/utils/format-number';
 
 import { documentEditorText } from 'src/lib/document-rich-text';
+import { applyIssuedNumberToHtml } from 'src/lib/document-number-field';
+import {
+  DOCUMENT_FONT_FAMILIES,
+} from 'src/lib/document-text-format';
 import { getDocumentDirectiveSteps } from 'src/lib/document-directive-plan';
 import { mapMemoPageLabels, normalizeMemoLabels } from 'src/lib/document-memo-labels';
 import { DOCUMENT_SIGNATURE_ROLES_QUERY_KEY } from 'src/lib/document-signature-roles';
-import { formatElectronicSignatureDate } from 'src/lib/document-electronic-signatures';
-import { directiveBlockKey, documentDirectiveBlockHtml } from 'src/lib/document-directive-block';
-import {
-  DEFAULT_DOCUMENT_FONT_SIZE,
-  DEFAULT_DOCUMENT_LINE_HEIGHT,
-  DEFAULT_DOCUMENT_PARAGRAPH_AFTER,
-} from 'src/lib/document-text-format';
+import { documentSignatureBlocks, readElectronicSignatureImage, formatElectronicSignatureDate } from 'src/lib/document-electronic-signatures';
+import { directiveBlockKey, PROPOSAL_BLOCK_ID, getDocumentBodyTypography, documentDirectiveBlockHtml } from 'src/lib/document-directive-block';
 import {
   readDocumentSignatureSlot,
   readDocumentDirectiveBlock,
@@ -73,6 +72,7 @@ import { Form, Field } from 'src/components/hook-form';
 import { editorClasses } from 'src/components/editor/classes';
 import { RHFEditor } from 'src/components/hook-form/rhf-editor';
 import { getFileIcon } from 'src/components/file-thumbnail/utils';
+import { documentBodyTypographySx } from 'src/components/editor/styles';
 import { parseDocumentThaiDate } from 'src/components/editor/components/document-date-field';
 import {
   RemixIcon,
@@ -86,15 +86,21 @@ import {
   RiArrowDownLine,
 } from 'src/components/remix-icon';
 
+import { SignaturePad } from 'src/sections/schedule-approvals/components/signature-pad';
 import { listDocumentSignatureRoleOptions } from 'src/sections/document-master/document-signature-role-actions';
 
+import { useAuthContext } from 'src/auth/hooks';
+
+import { getDocumentCardStatus } from './document-list-card';
 import { DocumentFieldPicker } from './document-field-picker';
+import { DocumentForwardCard } from './document-forward-card';
 import { DocumentSignerDialog } from './document-signer-dialog';
 import { DocumentNumberDialog } from './document-number-dialog';
 import { DocumentWorkflowCard } from './document-workflow-card';
 import { DocumentDetailsDialog } from './document-details-dialog';
 import { DocumentDirectiveCard } from './document-directive-card';
 import { DocumentPerson, documentPersonCardSx } from './document-person';
+import { IncomingBookProposalCard } from './incoming-book-proposal-card';
 import { documentCopyTitle, copyDocumentContent } from '../document-copy';
 import { DocumentCustomFieldDialog } from './document-custom-field-dialog';
 import { DocumentHeadingTextDialog } from './document-heading-text-dialog';
@@ -115,6 +121,7 @@ import {
   assignDocumentWork,
   listDocumentSigners,
   updateMyDocumentStatus,
+  addMyDocumentAttachment,
 } from '../document-actions';
 import {
   getManagedHeadingFields,
@@ -261,12 +268,46 @@ function DocumentSigningWarning() {
   ) : null;
 }
 
+const DEFAULT_PROPOSAL_BLOCK_POSITION = '1:12:22:7';
+
+function putDirectiveBlock(
+  editor: Editor,
+  input: Parameters<typeof documentDirectiveBlockHtml>[0]
+) {
+  const { $to } = editor.state.selection;
+  let position: number | { from: number; to: number } = $to.depth ? $to.after(1) : $to.pos;
+  const blockId = directiveBlockKey(input.id);
+  let attrs = {
+    directiveBlock: blockId,
+    textAlign: 'center',
+    signaturePosition: input.position ?? null,
+  };
+
+  editor.state.doc.forEach((node, offset) => {
+    if (node.attrs.directiveBlock === blockId && typeof position === 'number') {
+      position = { from: offset, to: offset + node.nodeSize };
+      attrs = {
+        ...attrs,
+        ...node.attrs,
+        signaturePosition: node.attrs.signaturePosition ?? attrs.signaturePosition,
+      };
+    }
+  });
+
+  const html = documentDirectiveBlockHtml(input);
+  const paragraph = html ? createNodeFromContent(html, editor.schema).firstChild : null;
+  return (
+    paragraph?.attrs.directiveBlock === blockId &&
+    editor.commands.insertContentAt(position, paragraph.type.create(attrs, paragraph.content))
+  );
+}
+
 function removeDirectiveBlocks(editor: Editor, key?: string) {
   return editor.commands.command(({ tr }) => {
     const ranges: { from: number; to: number }[] = [];
     tr.doc.forEach((node, from) => {
       const blockKey = readDocumentDirectiveBlock(node.attrs.directiveBlock);
-      if (blockKey && (!key || blockKey === key)) {
+      if (blockKey && (key ? blockKey === key : blockKey !== PROPOSAL_BLOCK_ID)) {
         ranges.push({ from, to: from + node.nodeSize });
       }
     });
@@ -492,8 +533,12 @@ export function DocumentEditorForm({
       source: systemTemplateEditor ? 'แม่แบบกลาง' : 'แม่แบบกลางที่เผยแพร่',
     })),
   ];
+  const { user } = useAuthContext();
   const readOnly = Boolean(document && !['draft', 'reserved'].includes(document.status));
   const canManageAttachments = adminEditorLayout && (!document || document.status === 'draft');
+  const canAppendAttachment = adminEditorLayout && !templateMode && Boolean(
+    document?.content && document.status !== 'draft' && !document.incoming_registration
+  );
   const signers = useQuery({
     queryKey: ['document-signers', school.id],
     queryFn: ({ signal }) => listDocumentSigners(signal),
@@ -592,6 +637,8 @@ export function DocumentEditorForm({
       defaults.content.documentTypeId ??
       (!document && z.uuid().safeParse(initialDocumentType).success ? initialDocumentType : ''),
     externalOrganizationId: defaults.content.externalOrganizationId ?? '',
+    selfSignBeforeSubmit: defaults.content.selfSignBeforeSubmit ?? false,
+    incomingReviewerIds: defaults.content.incomingReviewerIds ?? (copiedDocument ? [] : undefined),
     documentNumber: document?.document_number ?? '',
   };
   const methods = useForm<Values>({
@@ -600,13 +647,28 @@ export function DocumentEditorForm({
       ...defaults,
       content: {
         ...defaults.content,
-        bodyHtml: normalizeMemoLabels(defaults.content.bodyHtml ?? ''),
+        bodyHtml: applyIssuedNumberToHtml(
+          normalizeMemoLabels(defaults.content.bodyHtml ?? ''),
+          document?.document_number ?? ''
+        ),
         pageHeader: mapMemoPageLabels(defaults.content.pageHeader, normalizeMemoLabels),
         pageFooter: mapMemoPageLabels(defaults.content.pageFooter, normalizeMemoLabels),
       },
     },
     mode: 'onSubmit',
   });
+  const issuedDocumentNumber = document?.document_number;
+  const { getValues, setValue } = methods;
+  useEffect(() => {
+    if (!readOnly || !issuedDocumentNumber) return;
+    const currentHtml = getValues('content.bodyHtml') ?? '';
+    const nextHtml = applyIssuedNumberToHtml(currentHtml, issuedDocumentNumber);
+    if (nextHtml !== currentHtml) setValue('content.bodyHtml', nextHtml);
+    if (getValues('content.documentNumber') !== issuedDocumentNumber) {
+      setValue('content.documentNumber', issuedDocumentNumber);
+    }
+  }, [getValues, issuedDocumentNumber, readOnly, setValue]);
+
   const {
     fields: signerRows,
     append: appendSigner,
@@ -617,6 +679,16 @@ export function DocumentEditorForm({
     name: 'content.signers',
   });
   const signerValues = useWatch({ control: methods.control, name: 'content.signers' }) ?? [];
+  const selfSignBeforeSubmit =
+    useWatch({ control: methods.control, name: 'content.selfSignBeforeSubmit' }) ?? false;
+  const namedSigners = signerValues.filter(({ name }) => name.trim());
+  const canSelfSign = Boolean(
+    user?.id && namedSigners.length === 1 && namedSigners[0].personId === user.id
+  );
+  const [proposalSubject, proposalReviewerIds] = useWatch({
+    control: methods.control,
+    name: ['content.incomingProposalSubject', 'content.incomingReviewerIds'],
+  });
   const directivePlan = useWatch({ control: methods.control, name: 'content.directivePlan' });
   const directiveSteps = getDocumentDirectiveSteps(directivePlan);
   const availableSigners = signers.data ?? [];
@@ -642,9 +714,23 @@ export function DocumentEditorForm({
   const sections = useWatch({ control: methods.control, name: 'content.sections' });
   const memo = slug === 'memo';
   const [preview, setPreview] = useState<Values | null>(null);
+  const [forwardActionContainer, setForwardActionContainer] = useState<HTMLDivElement | null>(null);
   const [exampleOpen, setExampleOpen] = useState(initialExampleOpen);
   const [bodyEditorVersion, setBodyEditorVersion] = useState(0);
   const [bodyEditor, setBodyEditor] = useState<Editor | null>(null);
+  const ownSignatureSlot = useEditorState({
+    editor: bodyEditor,
+    selector: ({ editor }) => {
+      if (!editor || !user?.id || !canSelfSign || !selfSignBeforeSubmit || readOnly) return undefined;
+
+      const slots: string[] = [];
+      editor.state.doc.descendants(({ attrs }) => {
+        const key = readDocumentSignatureSlot(attrs.signatureSlot);
+        if (key && key.split(':')[1] === user.id) slots.push(key);
+      });
+      return slots.length === 1 ? slots[0] : undefined;
+    },
+  });
   const memoSignaturePlaceholder = useEditorState({
     editor: bodyEditor,
     selector: ({ editor }) =>
@@ -662,7 +748,7 @@ export function DocumentEditorForm({
     },
   });
   const hasOrphanedDirectiveBlocks = Boolean(
-    directivePlan && !directiveSteps.length && directiveBlockIds?.length
+    directivePlan && !directiveSteps.length && directiveBlockIds?.some((id) => id !== PROPOSAL_BLOCK_ID)
   );
   useEffect(() => {
     if (!readOnly && hasOrphanedDirectiveBlocks && bodyEditor && !bodyEditor.isDestroyed) {
@@ -720,6 +806,33 @@ export function DocumentEditorForm({
     { label: 'รายการเอกสารแนบ', value: document ? attachmentsNote?.trim() : '' },
   ].filter(({ value }) => value);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [attachmentInDialog, setAttachmentInDialog] = useState<File | null>(null);
+  const [attachmentDialogError, setAttachmentDialogError] = useState<string | null>(null);
+  const attachFile = useMutation({
+    mutationFn: ({ id, file }: { id: string; file: File }) => addMyDocumentAttachment(id, file),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['my-document'] }),
+        client.invalidateQueries({ queryKey: ['my-documents'] }),
+        client.invalidateQueries({ queryKey: ['document-work-detail'] }),
+      ]);
+      closeAttachments();
+    },
+    onError: (error) => setAttachmentDialogError(error.message),
+  });
+
+  function openAttachments() {
+    setAttachmentInDialog(null);
+    setAttachmentDialogError(null);
+    setAttachmentsOpen(true);
+  }
+
+  function closeAttachments() {
+    setAttachmentsOpen(false);
+    setAttachmentInDialog(null);
+    setAttachmentDialogError(null);
+  }
+
   const [removedAttachmentIds, setRemovedAttachmentIds] = useState<string[]>([]);
   const [showSigningWarning, setShowSigningWarning] = useState(false);
   const [signerMenu, setSignerMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
@@ -1055,7 +1168,7 @@ export function DocumentEditorForm({
       return;
     }
     if (canManageAttachments && errors.attachmentFiles) {
-      setAttachmentsOpen(true);
+      openAttachments();
       return;
     }
     const invalidSigner = signerRows.findIndex((_, index) => content?.signers?.[index]);
@@ -1133,17 +1246,47 @@ export function DocumentEditorForm({
   }
 
   const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
+  const [selfSignatureImage, setSelfSignatureImage] = useState('');
+  const [paperSigningSlot, setPaperSigningSlot] = useState<string>();
+  const persistedSignatures = document?.content?.electronicSignatures;
+  const [draftSignature, setDraftSignature] = useState<{
+    slot: string;
+    image: string;
+    signedAt: string;
+  } | undefined>(() => {
+    const prior = Object.entries(persistedSignatures ?? {}).find(
+      ([slot]) => slot.split(':')[1] === user?.id
+    );
+    return prior && !readOnly ? { slot: prior[0], ...prior[1] } : undefined;
+  });
+  const signatureOnPaper = draftSignature?.slot === ownSignatureSlot ? draftSignature : undefined;
+  const displayedSignatures = useMemo(
+    () => signatureOnPaper
+      ? { [signatureOnPaper.slot]: { image: signatureOnPaper.image, signedAt: signatureOnPaper.signedAt } }
+      : readOnly ? persistedSignatures : undefined,
+    [persistedSignatures, readOnly, signatureOnPaper]
+  );
+  const closeSubmitConfirm = () => {
+    setPaperSigningSlot(undefined);
+    setSubmitConfirmOpen(false);
+    setSelfSignatureImage('');
+  };
   const mutation = useMutation({
     mutationFn: async ({
       attachmentFiles,
       content,
       send,
+      signatureImage,
       ...values
-    }: Omit<Values, 'templateUrlSlug'> & { send?: boolean }) => {
+    }: Omit<Values, 'templateUrlSlug'> & { send?: boolean; signatureImage?: string }) => {
       const selected = (content.signers ?? []).filter(({ name }) => name.trim());
       const first = selected[0];
       const payload = {
         ...values,
+        draftSignature:
+          content.selfSignBeforeSubmit && signatureImage && ownSignatureSlot
+            ? { slot: ownSignatureSlot, image: signatureImage }
+            : null,
         content: {
           ...content,
           signers: selected,
@@ -1165,7 +1308,19 @@ export function DocumentEditorForm({
         : createMyDocument(payload, attachmentFiles));
       if (send) {
         try {
-          return { saved: await updateMyDocumentStatus(saved.id, 'submit') };
+          if (content.selfSignBeforeSubmit && (
+            saved.content?.selfSignBeforeSubmit !== true ||
+            !Object.values(saved.content.electronicSignatures ?? {}).some(({ image }) => image === signatureImage)
+          )) {
+            throw new Error('ระบบยังบันทึกข้อมูลลงนามเองไม่ครบ กรุณาโหลดใหม่แล้วลองอีกครั้ง');
+          }
+          return {
+            saved: await updateMyDocumentStatus(
+              saved.id,
+              'submit',
+              signatureImage ? { image: signatureImage, revision: saved.updated_at } : undefined
+            ),
+          };
         } catch (error) {
           return {
             saved,
@@ -1251,6 +1406,10 @@ export function DocumentEditorForm({
     onError: (error) => toast.error(error.message),
   });
   const saving = mutation.isPending || templateMutation.isPending;
+  const actionableSignatureSlots = useMemo(
+    () => (ownSignatureSlot && !saving ? [ownSignatureSlot] : undefined),
+    [ownSignatureSlot, saving]
+  );
 
   function saveTemplate(values: Values, mode: 'draft' | 'publish') {
     const parsed = (
@@ -1278,7 +1437,8 @@ export function DocumentEditorForm({
     });
   }
 
-  const canSendDocument = !templateMode && document?.status === 'draft';
+  const canSendDocument =
+    !templateMode && (document?.status === 'draft' || (!document && selfSignBeforeSubmit));
   const documentActions = templateMode ? (
     <>
       <Button type="submit" variant="outlined" disabled={saving}>
@@ -1312,9 +1472,14 @@ export function DocumentEditorForm({
           aria-haspopup="dialog"
           disabled={saving}
           startIcon={<RemixIcon icon="solar:plain-outline" width={18} />}
-          onClick={() => setSubmitConfirmOpen(true)}
+          onClick={() => {
+            setSelfSignatureImage(signatureOnPaper?.image ?? '');
+            setSubmitConfirmOpen(true);
+          }}
         >
-          ส่งดำเนินการ
+          {selfSignBeforeSubmit
+            ? (signatureOnPaper ? 'ส่งเสนอหนังสือ' : 'ลงนามและส่งเสนอหนังสือ')
+            : 'ส่งดำเนินการ'}
         </Button>
       )}
     </>
@@ -1361,6 +1526,7 @@ export function DocumentEditorForm({
       <Button type="button" variant="outlined" onClick={previewPdf}>
         {preview ? 'อัปเดตพรีวิวเอกสาร' : 'พรีวิวเอกสาร'}
       </Button>
+      {!templateMode && document?.status === 'ready' && <Box ref={setForwardActionContainer} />}
       {preview && (
         <Button type="button" color="inherit" onClick={() => setPreview(null)}>
           ปิดพรีวิว
@@ -1443,11 +1609,21 @@ export function DocumentEditorForm({
       </Stack>
     </Card>
   ) : undefined;
+  const status = !templateMode && document ? getDocumentCardStatus(document) : undefined;
+  const documentStatusRow = status && (
+    <Stack
+      direction="row"
+      sx={{ gridColumn: '1 / -1', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}
+    >
+      <Typography variant="body2" color="text.secondary">สถานะเอกสาร</Typography>
+      <Chip label={status.label} color={status.color} size="small" variant="soft" />
+    </Stack>
+  );
   const documentDetailsCard = (
     <Card
-      component="fieldset"
+      component={adminEditorLayout ? 'section' : 'fieldset'}
       aria-labelledby="document-additional-details-title"
-      disabled={readOnly || saving}
+      disabled={!adminEditorLayout && (readOnly || saving)}
       variant="outlined"
       sx={{ m: 0, p: 0, minWidth: 0 }}
     >
@@ -1501,6 +1677,7 @@ export function DocumentEditorForm({
               />
             </Box>
           )}
+          {documentStatusRow}
           {additionalDetailsSummary.length > 0 && (
             <Box component="dl" sx={{ gridColumn: '1 / -1', m: 0, display: 'grid', gap: 1 }}>
               {additionalDetailsSummary.map(({ label, value }) => (
@@ -1520,71 +1697,123 @@ export function DocumentEditorForm({
             </Box>
           )}
 
-          <Box
-            component="section"
-            aria-labelledby="document-attachments-label"
-            sx={{
-              gridColumn: '1 / -1',
-              minWidth: 0,
-              pt: 1.5,
-              borderTop: 1,
-              borderColor: 'divider',
-            }}
-          >
+          {(canManageAttachments || canAppendAttachment || savedAttachments.length > 0 || pendingAttachments.length > 0) && (
             <Box
+              component="section"
+              aria-labelledby="document-attachments-label"
               sx={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 1,
+                gridColumn: '1 / -1',
+                minWidth: 0,
+                pt: 1.5,
+                borderTop: 1,
+                borderColor: 'divider',
               }}
             >
-              <Typography id="document-attachments-label" component="h3" variant="subtitle2">
-                {t('documentAttachments.heading')}
-              </Typography>
-              {canManageAttachments && (
-                <Button
-                  type="button"
-                  variant="text"
-                  size="small"
-                  startIcon={<RiAddLine size={16} />}
-                  aria-label={t('documentAttachments.add')}
-                  aria-haspopup="dialog"
-                  disabled={readOnly || saving}
-                  onClick={() => setAttachmentsOpen(true)}
-                >
-                  เพิ่ม
-                </Button>
-              )}
-            </Box>
-            {savedAttachments.length + pendingAttachments.length ? (
               <Box
-                component="ul"
-                sx={{ m: 0, mt: 1, p: 0, display: 'grid', gap: 0.75, listStyle: 'none' }}
+                sx={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 1,
+                }}
               >
-                {savedAttachments.map((file) => (
-                  <Box
-                    key={file.id}
-                    component="li"
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      pr: canManageAttachments ? 0.5 : 0,
-                      borderRadius: 1,
-                      bgcolor: 'background.neutral',
-                    }}
+                <Typography id="document-attachments-label" component="h3" variant="subtitle2">
+                  {t('documentAttachments.heading')}
+                </Typography>
+                {(canManageAttachments || canAppendAttachment) && (
+                  <Button
+                    type="button"
+                    variant="text"
+                    size="small"
+                    startIcon={<RiAddLine size={16} />}
+                    aria-label={t('documentAttachments.add')}
+                    aria-haspopup="dialog"
+                    disabled={saving || attachFile.isPending}
+                    onClick={openAttachments}
                   >
-                    <ListItemButton
-                      component="a"
-                      href={attachmentUrl(file.id)}
+                    เพิ่ม
+                  </Button>
+                )}
+              </Box>
+              {savedAttachments.length + pendingAttachments.length > 0 && (
+                <Box
+                  component="ul"
+                  sx={{ m: 0, mt: 1, p: 0, display: 'grid', gap: 0.75, listStyle: 'none' }}
+                >
+                  {savedAttachments.map((file) => (
+                    <Box
+                      key={file.id}
+                      component="li"
                       sx={{
-                        gap: 1,
-                        pr: canManageAttachments ? 0 : undefined,
+                        display: 'flex',
+                        alignItems: 'center',
+                        pr: canManageAttachments ? 0.5 : 0,
                         borderRadius: 1,
-                        minWidth: 0,
-                        '&:hover': { bgcolor: 'transparent' },
-                        '&:hover .attachment-download-icon': { bgcolor: 'action.hover' },
+                        bgcolor: 'background.neutral',
+                      }}
+                    >
+                      <ListItemButton
+                        component="a"
+                        href={attachmentUrl(file.id)}
+                        sx={{
+                          gap: 1,
+                          pr: canManageAttachments ? 0 : undefined,
+                          borderRadius: 1,
+                          minWidth: 0,
+                          '&:hover': { bgcolor: 'transparent' },
+                          '&:hover .attachment-download-icon': { bgcolor: 'action.hover' },
+                        }}
+                      >
+                        <Box
+                          component="img"
+                          src={getFileIcon(file.name)}
+                          alt=""
+                          sx={{ width: 22, height: 22, flexShrink: 0 }}
+                        />
+                        <Typography variant="body2" sx={{ flex: 1, overflowWrap: 'anywhere' }}>
+                          {file.name}
+                        </Typography>
+                        <Box
+                          className="attachment-download-icon"
+                          sx={{
+                            display: 'grid',
+                            placeItems: 'center',
+                            width: 28,
+                            height: 28,
+                            borderRadius: '50%',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <RiDownloadLine size={18} aria-hidden />
+                        </Box>
+                      </ListItemButton>
+                      {canManageAttachments && (
+                        <IconButton
+                          type="button"
+                          size="small"
+                          aria-label={t('documentAttachments.remove', { name: file.name })}
+                          disabled={saving}
+                          onClick={() => setRemovedAttachmentIds((ids) => [...ids, file.id])}
+                        >
+                          <RiCloseLine size={18} />
+                        </IconButton>
+                      )}
+                    </Box>
+                  ))}
+                  {pendingAttachments.map((file, index) => (
+                    <Box
+                      key={`${file.name}-${index}`}
+                      component="li"
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 1,
+                        pl: 1,
+                        pr: 0.5,
+                        py: 0.5,
+                        borderRadius: 1,
+                        bgcolor: 'background.neutral',
                       }}
                     >
                       <Box
@@ -1593,81 +1822,27 @@ export function DocumentEditorForm({
                         alt=""
                         sx={{ width: 22, height: 22, flexShrink: 0 }}
                       />
-                      <Typography variant="body2" sx={{ flex: 1, overflowWrap: 'anywhere' }}>
-                        {file.name}
-                      </Typography>
-                      <Box
-                        className="attachment-download-icon"
-                        sx={{
-                          display: 'grid',
-                          placeItems: 'center',
-                          width: 28,
-                          height: 28,
-                          borderRadius: '50%',
-                          flexShrink: 0,
-                        }}
-                      >
-                        <RiDownloadLine size={18} aria-hidden />
+                      <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                        <Typography variant="body2">{file.name}</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {fData(file.size)} · {t('documentAttachments.pending')}
+                        </Typography>
                       </Box>
-                    </ListItemButton>
-                    {canManageAttachments && (
                       <IconButton
                         type="button"
                         size="small"
                         aria-label={t('documentAttachments.remove', { name: file.name })}
-                        disabled={saving}
-                        onClick={() => setRemovedAttachmentIds((ids) => [...ids, file.id])}
+                        disabled={readOnly || saving}
+                        onClick={() => removePendingAttachment(file)}
                       >
                         <RiCloseLine size={18} />
                       </IconButton>
-                    )}
-                  </Box>
-                ))}
-                {pendingAttachments.map((file, index) => (
-                  <Box
-                    key={`${file.name}-${index}`}
-                    component="li"
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 1,
-                      pl: 1,
-                      pr: 0.5,
-                      py: 0.5,
-                      borderRadius: 1,
-                      bgcolor: 'background.neutral',
-                    }}
-                  >
-                    <Box
-                      component="img"
-                      src={getFileIcon(file.name)}
-                      alt=""
-                      sx={{ width: 22, height: 22, flexShrink: 0 }}
-                    />
-                    <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                      <Typography variant="body2">{file.name}</Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {fData(file.size)} · {t('documentAttachments.pending')}
-                      </Typography>
                     </Box>
-                    <IconButton
-                      type="button"
-                      size="small"
-                      aria-label={t('documentAttachments.remove', { name: file.name })}
-                      disabled={readOnly || saving}
-                      onClick={() => removePendingAttachment(file)}
-                    >
-                      <RiCloseLine size={18} />
-                    </IconButton>
-                  </Box>
-                ))}
-              </Box>
-            ) : (
-              <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-                {t('documentAttachments.empty')}
-              </Typography>
-            )}
-          </Box>
+                  ))}
+                </Box>
+              )}
+            </Box>
+          )}
         </Box>
       ) : (
         <>
@@ -1699,6 +1874,7 @@ export function DocumentEditorForm({
             <Typography component="h2" variant="h6" sx={{ gridColumn: '1 / -1' }}>
               รายละเอียดอื่น ๆ
             </Typography>
+            {documentStatusRow}
             <Field.Text
               name="purpose"
               label="รายละเอียดเอกสาร"
@@ -1731,6 +1907,46 @@ export function DocumentEditorForm({
       )}
     </Card>
   );
+  const insertProposalBlock = (subject: string, names: string[]) => {
+    if (!bodyEditor || bodyEditor.isDestroyed || readOnly || saving) return;
+    let typography: DocumentSignatureTypography[] | undefined;
+    bodyEditor.state.doc.descendants((node) => {
+      if (typography) return false;
+      if (readDocumentSignatureSlot(node.attrs.signatureSlot)) {
+        typography = readSignatureTypography(node);
+        return false;
+      }
+      return true;
+    });
+    typography ??= findMemoSignaturePlaceholder(bodyEditor.state.doc)?.typography;
+
+    const lineFormats = Object.fromEntries(
+      names.flatMap((_, index) =>
+        [0, 1, 2].map((line) => {
+          const format = typography?.[line] ?? typography?.[0];
+          return [
+            `detail-${index * 3 + line}`,
+            {
+              fontSize: format?.fontSize,
+              formatting: {
+                fontFamily: DOCUMENT_FONT_FAMILIES.find((family) => family === format?.fontFamily),
+              },
+            },
+          ] as const;
+        })
+      )
+    );
+    const inserted = putDirectiveBlock(bodyEditor, {
+      id: PROPOSAL_BLOCK_ID,
+      name: subject,
+      assignee: names.join(', '),
+      signaturePlaceholders: names,
+      position: DEFAULT_PROPOSAL_BLOCK_POSITION,
+      lineFormats,
+    });
+    if (!inserted) toast.error('แทรกบล็อกการเสนอหนังสือไม่สำเร็จ');
+  };
+
   const documentCards = systemTemplateEditor ? (
     <>
       {documentDetailsCard}
@@ -1794,13 +2010,31 @@ export function DocumentEditorForm({
             </Button>
           )}
         </Box>
+        {!templateMode && !readOnly && (canSelfSign || selfSignBeforeSubmit) && (
+          <Field.Checkbox
+            name="content.selfSignBeforeSubmit"
+            label="ลงนามด้วยตนเองก่อนส่ง"
+            disabled={saving}
+            sx={{ '& .MuiFormControlLabel-label': { typography: 'body2' } }}
+            slotProps={{
+              wrapper: { sx: { gridColumn: '1 / -1', bgcolor: 'background.neutral', borderRadius: 1 } },
+              checkbox: { size: 'small' },
+            }}
+          />
+        )}
         {showSigningWarning && <DocumentSigningWarning />}
         {signerRows.map((row, index) => {
           const current = signerValues[index] ?? row;
           const avatarUrl = availableSigners.find(({ id }) => id === current.personId)?.avatarUrl;
           const signatureRole = current.role;
           const roleName = signatureRoles.data?.find(({ code }) => code === signatureRole)?.name;
-          const signingTask = document?.workflow?.find(
+          const signedBeforeSubmission =
+            readOnly && Boolean(document?.content?.selfSignBeforeSubmit) &&
+            Object.keys(document?.content?.electronicSignatures ?? {}).some(
+              (key) => key.split(':')[1] === current.personId
+            );
+          const editableSignature = !readOnly && current.personId === user?.id ? signatureOnPaper : undefined;
+          const signingTask = document?.workflow?.findLast(
             (task) => task.assignee_id === current.personId && task.role_code === 'SIGNATORY'
           );
           return (
@@ -1810,10 +2044,11 @@ export function DocumentEditorForm({
               aria-label={`ผู้ลงนามคนที่ ${index + 1}`}
               sx={{
                 ...documentPersonCardSx,
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'flex-start',
-                gap: 1,
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0, 1fr) auto',
+                alignItems: 'start',
+                columnGap: 0.75,
+                rowGap: 0.5,
               }}
             >
               <DocumentPerson
@@ -1823,178 +2058,242 @@ export function DocumentEditorForm({
                   .join(' · ')}
                 avatarUrl={avatarUrl}
               />
-              {document?.status === 'submitted' &&
-                current.personId &&
-                (signingTask ? (
-                  <Chip
-                    size="small"
-                    variant="soft"
-                    color={signingTask.completed_at ? 'success' : 'info'}
-                    label={signingTask.completed_at ? 'ลงนามแล้ว' : 'รอลงนาม'}
-                  />
-                ) : (
-                  <Button
-                    type="button"
-                    size="small"
-                    sx={{ flexShrink: 0 }}
-                    disabled={assignSigner.isPending}
-                    loading={
-                      assignSigner.isPending &&
-                      assignSigner.variables?.assigneeId === current.personId
-                    }
-                    onClick={() => {
-                      if (current.personId) {
-                        assignSigner.mutate({
-                          documentId: document.id,
-                          assigneeId: current.personId,
-                        });
-                      }
-                    }}
-                  >
-                    มอบหมายลงนาม
-                  </Button>
-                ))}
-              {!readOnly && (
-                <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-                  <IconButton
-                    id={`document-signer-menu-button-${row.id}`}
-                    type="button"
-                    size="small"
-                    aria-label={`เมนูผู้ลงนามคนที่ ${index + 1}`}
-                    aria-haspopup="menu"
-                    aria-expanded={signerMenu?.id === row.id}
-                    aria-controls={
-                      signerMenu?.id === row.id ? `document-signer-menu-${row.id}` : undefined
-                    }
-                    disabled={saving}
-                    onClick={(event) => setSignerMenu({ id: row.id, anchor: event.currentTarget })}
-                  >
-                    <RiMore2Line size={18} />
-                  </IconButton>
-                  <Menu
-                    anchorEl={signerMenu?.id === row.id ? signerMenu.anchor : null}
-                    open={signerMenu?.id === row.id}
-                    onClose={() => setSignerMenu(null)}
-                    anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-                    transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-                    slotProps={{
-                      list: {
-                        id: `document-signer-menu-${row.id}`,
-                        'aria-labelledby': `document-signer-menu-button-${row.id}`,
-                      },
-                    }}
-                  >
-                    <MenuItem
-                      onClick={() => {
-                        setSignerMenu(null);
-                        editSigner(index);
-                      }}
-                    >
-                      <ListItemIcon>
-                        <RiPencilLine size={18} />
-                      </ListItemIcon>
-                      แก้ไขผู้ลงนาม
-                    </MenuItem>
-                    <MenuItem
-                      disabled={
-                        !bodyEditor ||
-                        saving ||
-                        !current.personId ||
-                        !current.name.trim() ||
-                        !signatureRole ||
-                        Boolean(bodyEditor && findTableSignerBlock(bodyEditor, current.personId))
+              <Stack direction="row" spacing={0.25} sx={{ alignItems: 'center' }}>
+                {signedBeforeSubmission && <Chip size="small" color="success" label="ลงนามแล้ว" />}
+                {document?.status === 'submitted' && !signedBeforeSubmission &&
+                  current.personId &&
+                  (signingTask ? (
+                    <Chip
+                      size="small"
+                      variant="soft"
+                      color={signingTask.result === 'rejected' ? 'error' : signingTask.result === 'done' ? 'success' : 'info'}
+                      label={signingTask.result === 'rejected' ? 'ปฏิเสธ/ไม่อนุมัติ' : signingTask.result === 'done' ? 'ลงนามแล้ว' : 'รอลงนาม'}
+                    />
+                  ) : (
+                    <Button
+                      type="button"
+                      size="small"
+                      sx={{ flexShrink: 0 }}
+                      disabled={assignSigner.isPending}
+                      loading={
+                        assignSigner.isPending &&
+                        assignSigner.variables?.assigneeId === current.personId
                       }
                       onClick={() => {
-                        setSignerMenu(null);
-                        if (!bodyEditor || bodyEditor.isDestroyed) return;
-                        if (findTableSignerBlock(bodyEditor, current.personId)) return;
-                        const placeholder = findMemoSignaturePlaceholder(bodyEditor.state.doc);
-                        const block = documentSignatureSlotHtml(
-                          current,
-                          crypto.randomUUID(),
-                          undefined,
-                          placeholder?.typography
-                        );
-                        if (!block) return;
-                        const { $to } = bodyEditor.state.selection;
-                        const position = $to.depth ? $to.after(1) : $to.pos;
-                        bodyEditor.commands.insertContentAt(
-                          placeholder ? { from: placeholder.from, to: placeholder.to } : position,
-                          block,
-                          { updateSelection: true }
-                        );
-                      }}
-                    >
-                      <ListItemIcon>
-                        <RiAddLine size={18} />
-                      </ListItemIcon>
-                      แทรกบล็อกลงนาม
-                    </MenuItem>
-                    {signerRows.length > 1 && (
-                      <MenuItem
-                        disabled={saving || index === 0}
-                        onClick={() => {
-                          setSignerMenu(null);
-                          moveSigner(index, index - 1);
-                        }}
-                      >
-                        <ListItemIcon>
-                          <RiArrowUpLine size={18} />
-                        </ListItemIcon>
-                        เลื่อนขึ้น
-                      </MenuItem>
-                    )}
-                    {signerRows.length > 1 && (
-                      <MenuItem
-                        disabled={saving || index === signerRows.length - 1}
-                        onClick={() => {
-                          setSignerMenu(null);
-                          moveSigner(index, index + 1);
-                        }}
-                      >
-                        <ListItemIcon>
-                          <RiArrowDownLine size={18} />
-                        </ListItemIcon>
-                        เลื่อนลง
-                      </MenuItem>
-                    )}
-                    <MenuItem
-                      sx={{ color: 'error.main' }}
-                      onClick={() => {
-                        setSignerMenu(null);
-                        if (bodyEditor && !bodyEditor.isDestroyed) {
-                          const block = findTableSignerBlock(bodyEditor, current.personId);
-                          if (block) {
-                            bodyEditor.commands.insertContentAt(
-                              { from: block.from, to: block.to },
-                              [
-                                DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER,
-                                '([ชื่อ–นามสกุลผู้ลงนาม])',
-                                '[ตำแหน่ง]',
-                              ]
-                                .map(
-                                  (label, line) =>
-                                    `<p style="text-align:center">${formatDocumentSignatureLine(label, block.typography[line] ?? block.typography[0])}</p>`
-                                )
-                                .join('')
-                            );
-                          }
+                        if (current.personId) {
+                          assignSigner.mutate({
+                            documentId: document.id,
+                            assigneeId: current.personId,
+                          });
                         }
-                        removeSigner(index);
                       }}
                     >
-                      <ListItemIcon sx={{ color: 'inherit' }}>
-                        <RemixIcon icon="solar:trash-bin-trash-linear" width={18} />
-                      </ListItemIcon>
-                      ลบผู้ลงนาม
-                    </MenuItem>
-                  </Menu>
+                      มอบหมายลงนาม
+                    </Button>
+                  ))}
+                {!readOnly && (
+                  <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+                    <IconButton
+                      id={`document-signer-menu-button-${row.id}`}
+                      type="button"
+                      size="small"
+                      aria-label={`เมนูผู้ลงนามคนที่ ${index + 1}`}
+                      aria-haspopup="menu"
+                      aria-expanded={signerMenu?.id === row.id}
+                      aria-controls={
+                        signerMenu?.id === row.id ? `document-signer-menu-${row.id}` : undefined
+                      }
+                      disabled={saving}
+                      onClick={(event) => setSignerMenu({ id: row.id, anchor: event.currentTarget })}
+                    >
+                      <RiMore2Line size={18} />
+                    </IconButton>
+                    <Menu
+                      anchorEl={signerMenu?.id === row.id ? signerMenu.anchor : null}
+                      open={signerMenu?.id === row.id}
+                      onClose={() => setSignerMenu(null)}
+                      anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                      transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                      slotProps={{
+                        list: {
+                          id: `document-signer-menu-${row.id}`,
+                          'aria-labelledby': `document-signer-menu-button-${row.id}`,
+                        },
+                      }}
+                    >
+                      <MenuItem
+                        onClick={() => {
+                          setSignerMenu(null);
+                          editSigner(index);
+                        }}
+                      >
+                        <ListItemIcon>
+                          <RiPencilLine size={18} />
+                        </ListItemIcon>
+                        แก้ไขผู้ลงนาม
+                      </MenuItem>
+                      {editableSignature && (
+                        <MenuItem
+                          sx={{ color: 'error.main' }}
+                          onClick={() => {
+                            setSignerMenu(null);
+                            setDraftSignature(undefined);
+                          }}
+                        >
+                          <ListItemIcon sx={{ color: 'inherit' }}>
+                            <RemixIcon icon="solar:trash-bin-trash-linear" width={18} />
+                          </ListItemIcon>
+                          ลบลายเซ็น
+                        </MenuItem>
+                      )}
+                      <MenuItem
+                        disabled={
+                          !bodyEditor ||
+                          saving ||
+                          !current.personId ||
+                          !current.name.trim() ||
+                          !signatureRole ||
+                          Boolean(bodyEditor && findTableSignerBlock(bodyEditor, current.personId))
+                        }
+                        onClick={() => {
+                          setSignerMenu(null);
+                          if (!bodyEditor || bodyEditor.isDestroyed) return;
+                          if (findTableSignerBlock(bodyEditor, current.personId)) return;
+                          const placeholder = findMemoSignaturePlaceholder(bodyEditor.state.doc);
+                          const block = documentSignatureSlotHtml(
+                            current,
+                            crypto.randomUUID(),
+                            undefined,
+                            placeholder?.typography
+                          );
+                          if (!block) return;
+                          const { $to } = bodyEditor.state.selection;
+                          const position = $to.depth ? $to.after(1) : $to.pos;
+                          bodyEditor.commands.insertContentAt(
+                            placeholder ? { from: placeholder.from, to: placeholder.to } : position,
+                            block,
+                            { updateSelection: true }
+                          );
+                        }}
+                      >
+                        <ListItemIcon>
+                          <RiAddLine size={18} />
+                        </ListItemIcon>
+                        แทรกบล็อกลงนาม
+                      </MenuItem>
+                      {signerRows.length > 1 && (
+                        <MenuItem
+                          disabled={saving || index === 0}
+                          onClick={() => {
+                            setSignerMenu(null);
+                            moveSigner(index, index - 1);
+                          }}
+                        >
+                          <ListItemIcon>
+                            <RiArrowUpLine size={18} />
+                          </ListItemIcon>
+                          เลื่อนขึ้น
+                        </MenuItem>
+                      )}
+                      {signerRows.length > 1 && (
+                        <MenuItem
+                          disabled={saving || index === signerRows.length - 1}
+                          onClick={() => {
+                            setSignerMenu(null);
+                            moveSigner(index, index + 1);
+                          }}
+                        >
+                          <ListItemIcon>
+                            <RiArrowDownLine size={18} />
+                          </ListItemIcon>
+                          เลื่อนลง
+                        </MenuItem>
+                      )}
+                      <MenuItem
+                        sx={{ color: 'error.main' }}
+                        onClick={() => {
+                          setSignerMenu(null);
+                          if (bodyEditor && !bodyEditor.isDestroyed) {
+                            const block = findTableSignerBlock(bodyEditor, current.personId);
+                            if (block) {
+                              bodyEditor.commands.insertContentAt(
+                                { from: block.from, to: block.to },
+                                [
+                                  DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER,
+                                  '([ชื่อ–นามสกุลผู้ลงนาม])',
+                                  '[ตำแหน่ง]',
+                                ]
+                                  .map(
+                                    (label, line) =>
+                                      `<p style="text-align:center">${formatDocumentSignatureLine(label, block.typography[line] ?? block.typography[0])}</p>`
+                                  )
+                                  .join('')
+                              );
+                            }
+                          }
+                          removeSigner(index);
+                        }}
+                      >
+                        <ListItemIcon sx={{ color: 'inherit' }}>
+                          <RemixIcon icon="solar:trash-bin-trash-linear" width={18} />
+                        </ListItemIcon>
+                        ลบผู้ลงนาม
+                      </MenuItem>
+                    </Menu>
+                  </Box>
+                )}
+              </Stack>
+              {editableSignature && (
+                <Box
+                  sx={{
+                    gridColumn: '1 / -1',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 0.5,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <Chip size="small" variant="soft" color="success" label="ลงนามแล้ว" />
+                  <Button
+                    sx={{ minHeight: 28, py: 0.25, ml: 'auto' }}
+                    type="button"
+                    size="small"
+                    startIcon={<RiPencilLine size={16} />}
+                    aria-haspopup="dialog"
+                    disabled={saving}
+                    onClick={() => {
+                      setSelfSignatureImage('');
+                      setPaperSigningSlot(editableSignature.slot);
+                    }}
+                  >
+                    แก้ไขลายเซ็น
+                  </Button>
                 </Box>
               )}
             </Box>
           );
         })}
       </Card>
+      {!templateMode &&
+        (selfSignBeforeSubmit || copiedDocument || proposalSubject || proposalReviewerIds !== undefined) && (
+          <IncomingBookProposalCard
+            schoolId={school.id}
+            subject={proposalSubject ?? ''}
+            reviewerIds={proposalReviewerIds ?? []}
+            disabled={readOnly || saving}
+            inserted={directiveBlockIds?.includes(PROPOSAL_BLOCK_ID)}
+            onInsert={bodyEditor ? insertProposalBlock : undefined}
+            onChange={(ids, subject, names) => {
+              if (bodyEditor && !bodyEditor.isDestroyed && directiveBlockIds?.includes(PROPOSAL_BLOCK_ID)) {
+                if (ids.length && subject && names) insertProposalBlock(subject, names);
+                else removeDirectiveBlocks(bodyEditor, PROPOSAL_BLOCK_ID);
+              }
+              methods.setValue('content.incomingReviewerIds', ids, { shouldDirty: true });
+              methods.setValue('content.incomingProposalSubject', subject, { shouldDirty: true });
+            }}
+          />
+        )}
       {(!readOnly || (adminEditorLayout && directiveSteps.length > 0)) && (
         <DocumentDirectiveCard
           schoolId={school.id}
@@ -2027,20 +2326,9 @@ export function DocumentEditorForm({
             signatureDate,
           }) => {
             if (!bodyEditor || bodyEditor.isDestroyed) return false;
-            const { $to } = bodyEditor.state.selection;
-            let position: number | { from: number; to: number } = $to.depth
-              ? $to.after(1)
-              : $to.pos;
-            const blockId = directiveBlockKey(id);
-            let attrs = { directiveBlock: blockId, textAlign: 'center' };
-            bodyEditor.state.doc.forEach((node, offset) => {
-              if (node.attrs.directiveBlock === blockId && typeof position === 'number') {
-                position = { from: offset, to: offset + node.nodeSize };
-                attrs = { ...attrs, ...node.attrs };
-              }
-            });
-            const block = documentDirectiveBlockHtml({
-              id: blockId,
+            const { fontFamily, fontSize } = getDocumentBodyTypography(bodyEditor.getHTML());
+            const inserted = putDirectiveBlock(bodyEditor, {
+              id,
               name,
               assignee,
               details,
@@ -2048,23 +2336,19 @@ export function DocumentEditorForm({
               signedByName,
               signatureImage,
               signatureDate,
-              lineFormats: {
-                'signed-name': { fontSize: DEFAULT_DOCUMENT_FONT_SIZE },
-                'signature-date': { fontSize: DEFAULT_DOCUMENT_FONT_SIZE },
-              },
+              fontSize,
+              formatting: { fontFamily },
             });
-            const paragraph = block
-              ? createNodeFromContent(block, bodyEditor.schema).firstChild
-              : null;
-            const inserted =
-              paragraph?.attrs.directiveBlock === blockId &&
-              bodyEditor.commands.insertContentAt(
-                position,
-                paragraph.type.create(attrs, paragraph.content)
-              );
             if (!inserted) toast.error('แทรกบล็อกเกษียนในหนังสือไม่สำเร็จ');
             return Boolean(inserted);
           }}
+        />
+      )}
+      {!templateMode && document?.status === 'ready' && (
+        <DocumentForwardCard
+          document={document}
+          schoolId={school.id}
+          actionContainer={forwardActionContainer}
         />
       )}
       {document && (
@@ -2078,7 +2362,7 @@ export function DocumentEditorForm({
     </>
   );
 
-  const saveDocument = (values: Values, send = false) => {
+  const saveDocument = (values: Values, send = false, signatureImage?: string) => {
     if (saving) return;
     if (templateMode) {
       saveTemplate(values, 'draft');
@@ -2091,8 +2375,39 @@ export function DocumentEditorForm({
       return;
     }
     setShowSigningWarning(false);
-    const content = detailsSnapshot ? applyDetailsToPaper(values.content) : values.content;
-    mutation.mutate({ ...values, content, send });
+    const content = detailsSnapshot
+      ? applyDetailsToPaper(values.content)
+      : {
+          ...values.content,
+          bodyHtml: bodyEditor && !bodyEditor.isDestroyed ? bodyEditor.getHTML() : values.content.bodyHtml,
+        };
+    if (send && content.selfSignBeforeSubmit) {
+      const signer = (content.signers ?? []).filter(({ name }) => name.trim());
+      const slots = documentSignatureBlocks(content.bodyHtml).blocks;
+      if (
+        signer.length !== 1 ||
+        signer[0].personId !== user?.id ||
+        slots.filter(({ key }) => key.split(':')[1] === user?.id).length !== 1
+      ) {
+        toast.error('กรุณาระบุตัวเองเป็นผู้ลงนามเพียงคนเดียวและแทรกบล็อกลงนามก่อนส่ง');
+        return;
+      }
+      if (!content.incomingProposalSubject || !content.incomingReviewerIds?.length) {
+        toast.error('กรุณาระบุหัวข้อและเลือกผู้พิจารณาในการเสนอหนังสือ');
+        return;
+      }
+      if (!readElectronicSignatureImage(signatureImage)) {
+        toast.error('กรุณาลงลายเซ็นก่อนส่งเสนอหนังสือ');
+        return;
+      }
+    }
+    mutation.mutate({
+      ...values,
+      content,
+      send,
+      signatureImage: signatureImage ?? signatureOnPaper?.image,
+    });
+    if (send) closeSubmitConfirm();
   };
   const saveDraft = methods.handleSubmit((values) => saveDocument(values), onInvalid);
 
@@ -2109,18 +2424,24 @@ export function DocumentEditorForm({
           }}
         >
           {heading(
-            !readOnly && (
-              <Tooltip title={documentNameAction}>
+            (
+              <Tooltip title={readOnly ? 'ดูข้อมูลเอกสาร' : documentNameAction}>
                 <span>
                   <IconButton
                     type="button"
-                    aria-label={documentNameAction}
+                    aria-label={readOnly ? 'ดูข้อมูลเอกสาร' : documentNameAction}
                     sx={{ border: 1, borderColor: 'divider' }}
                     aria-haspopup="dialog"
                     disabled={saving}
                     onClick={openDetails}
                   >
-                    {hasDocumentTitle ? <RiPencilLine size={22} /> : <RiAddLine size={22} />}
+                    {readOnly ? (
+                      <RemixIcon icon="solar:eye-linear" width={22} />
+                    ) : hasDocumentTitle ? (
+                      <RiPencilLine size={22} />
+                    ) : (
+                      <RiAddLine size={22} />
+                    )}
                   </IconButton>
                 </span>
               </Tooltip>
@@ -2152,12 +2473,7 @@ export function DocumentEditorForm({
                 ทำสำเนาจากแม่แบบ
               </Button>
             )}
-            {!templateMode && templateAction}
-            {readOnly && (
-              <Button type="button" variant="outlined" aria-haspopup="dialog" onClick={openDetails}>
-                ดูข้อมูลเอกสาร
-              </Button>
-            )}
+            {!templateMode && !readOnly && templateAction}
             {previewActions}
             {adminEditorLayout && documentActions}
           </Box>
@@ -2179,7 +2495,7 @@ export function DocumentEditorForm({
               <Preview
                 content={{
                   ...preview.content,
-                  electronicSignatures: document?.content?.electronicSignatures,
+                  electronicSignatures: displayedSignatures,
                 }}
                 title={preview.title}
                 template={getSchoolDocumentTemplate(preview.templateSlug) ?? undefined}
@@ -2209,7 +2525,11 @@ export function DocumentEditorForm({
                   return;
                 }
                 const { view } = bodyEditor;
-                if (!view.dom.contains(event.target) || !event.target.closest('p')) return;
+                if (
+                  !view.dom.contains(event.target) ||
+                  !event.target.closest('p') ||
+                  event.target.closest('[data-sign-document-slot]')
+                ) return;
                 const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
                 if (!hit) return;
                 const managed = getManagedHeadingFieldAt(bodyEditor, hit.pos);
@@ -2246,6 +2566,20 @@ export function DocumentEditorForm({
                   if (document?.document_number && editor.isEditable) {
                     applyDocumentHeadingFields(editor, { number: document.document_number });
                   }
+                  if (editor.isEditable) {
+                    editor.commands.command(({ tr }) => {
+                      tr.doc.forEach((node, position) => {
+                        if (node.attrs.directiveBlock === PROPOSAL_BLOCK_ID && !node.attrs.signaturePosition) {
+                          tr.setNodeMarkup(position, undefined, {
+                            ...node.attrs,
+                            signaturePosition: DEFAULT_PROPOSAL_BLOCK_POSITION,
+                          });
+                        }
+                      });
+                      if (tr.docChanged) tr.setMeta('addToHistory', false);
+                      return true;
+                    });
+                  }
                   setBodyEditor(editor);
                 }}
                 placeholder={
@@ -2262,7 +2596,13 @@ export function DocumentEditorForm({
                   adminEditorLayout ? { wrapper: { sx: { borderRadius: 'inherit' } } } : undefined
                 }
                 documentSidebar={adminEditorLayout ? documentCards : undefined}
-                documentSignatures={document?.content?.electronicSignatures}
+                documentSignatures={displayedSignatures}
+                actionableSignatureSlots={actionableSignatureSlots}
+                onSignDocumentSlot={(slot) => {
+                  if (slot !== ownSignatureSlot || saving) return;
+                  setSelfSignatureImage('');
+                  setPaperSigningSlot(slot);
+                }}
                 documentPage={{
                   landscape: pageOrientation
                     ? pageOrientation === 'landscape'
@@ -2317,20 +2657,7 @@ export function DocumentEditorForm({
                       '& > [data-toolbar-break]': { display: 'none' },
                     },
                   }),
-                  [`& .${editorClasses.content.root} > .tiptap.ProseMirror`]: {
-                    fontFamily: 'Sarabun, sans-serif',
-                    fontSize: DEFAULT_DOCUMENT_FONT_SIZE,
-                    lineHeight: DEFAULT_DOCUMENT_LINE_HEIGHT,
-                    '& p': {
-                      font: 'inherit',
-                      letterSpacing: 'inherit',
-                      marginBottom: `${DEFAULT_DOCUMENT_PARAGRAPH_AFTER}px`,
-                    },
-                    [`& .${editorClasses.content.placeholder}:first-of-type::before`]: {
-                      font: 'inherit',
-                      letterSpacing: 'inherit',
-                    },
-                  },
+                  ...documentBodyTypographySx,
                 }}
               />
               {!memo &&
@@ -2488,7 +2815,7 @@ export function DocumentEditorForm({
 
         <Dialog
           open={attachmentsOpen}
-          onClose={() => setAttachmentsOpen(false)}
+          onClose={attachFile.isPending ? undefined : closeAttachments}
           aria-labelledby="document-attachments-title"
           fullWidth
           maxWidth="sm"
@@ -2501,27 +2828,56 @@ export function DocumentEditorForm({
               accept={DOCUMENT_ATTACHMENT_TYPES}
               maxSize={INCOMING_DOCUMENT_MAX_BYTES}
               maxFiles={1}
-              disabled={saving || readOnly}
+              previewOrientation="vertical"
+              value={attachmentInDialog ? [attachmentInDialog] : []}
+              disabled={saving || attachFile.isPending || Boolean(attachmentInDialog)}
               aria-labelledby="document-attachments-title"
               helperText={t('documentAttachments.hint')}
-              onRemove={removePendingAttachment}
+              onDrop={([file]) => {
+                if (!file || attachmentInDialog) return;
+                setAttachmentInDialog(file);
+                setAttachmentDialogError(null);
+              }}
+              onRemove={() => {
+                if (attachFile.isPending) return;
+                setAttachmentInDialog(null);
+                setAttachmentDialogError(null);
+              }}
             />
+            {attachmentDialogError && <Alert severity="error">{attachmentDialogError}</Alert>}
           </DialogContent>
           <DialogActions>
+            <Button type="button" color="inherit" onClick={closeAttachments} disabled={attachFile.isPending}>
+              {t('actions.cancel')}
+            </Button>
             <Button
               type="button"
               variant="contained"
-              onClick={async () => {
-                if (
-                  savedAttachments.length + methods.getValues('attachmentFiles').length >
-                  DOCUMENT_ATTACHMENT_LIMIT
-                ) {
-                  methods.setError('attachmentFiles', {
-                    message: t('documentAttachments.tooMany'),
-                  });
+              loading={attachFile.isPending}
+              disabled={canAppendAttachment && !attachmentInDialog}
+              onClick={() => {
+                const current = methods.getValues('attachmentFiles');
+                const next = attachmentInDialog ? [...current, attachmentInDialog] : current;
+                if (savedAttachments.length + next.length > DOCUMENT_ATTACHMENT_LIMIT) {
+                  setAttachmentDialogError(t('documentAttachments.tooMany'));
                   return;
                 }
-                if (await methods.trigger('attachmentFiles')) setAttachmentsOpen(false);
+                const validated = schema.shape.attachmentFiles.safeParse(next);
+                if (!validated.success) {
+                  setAttachmentDialogError(validated.error.issues[0].message);
+                  return;
+                }
+                if (canAppendAttachment && document && attachmentInDialog) {
+                  attachFile.mutate({ id: document.id, file: attachmentInDialog });
+                  return;
+                }
+                if (attachmentInDialog) {
+                  methods.setValue('attachmentFiles', validated.data, {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  });
+                }
+                closeAttachments();
               }}
             >
               {t('documentAttachments.done')}
@@ -2872,32 +3228,70 @@ export function DocumentEditorForm({
         </Dialog>
 
         <Dialog
-          open={submitConfirmOpen && canSendDocument}
-          onClose={() => setSubmitConfirmOpen(false)}
+          open={Boolean(paperSigningSlot) || (submitConfirmOpen && canSendDocument)}
+          onClose={closeSubmitConfirm}
           aria-labelledby="submit-document-title"
           fullWidth
-          maxWidth="xs"
+          maxWidth={selfSignBeforeSubmit ? 'sm' : 'xs'}
         >
-          <DialogTitle id="submit-document-title">ส่งเอกสารดำเนินการ</DialogTitle>
+          <DialogTitle id="submit-document-title">
+            {paperSigningSlot && signatureOnPaper
+              ? 'แก้ไขลายเซ็น'
+              : paperSigningSlot || (selfSignBeforeSubmit && !signatureOnPaper)
+                ? 'ลงนามเอกสาร'
+              : selfSignBeforeSubmit
+                ? 'ส่งเสนอหนังสือ'
+                : 'ส่งเอกสารดำเนินการ'}
+          </DialogTitle>
           <DialogContent>
-            <Typography variant="body2">
-              ระบบจะบันทึกการแก้ไข ส่งเอกสาร และมอบหมายงานให้ผู้ลงนามที่เลือกไว้โดยอัตโนมัติ
-            </Typography>
+            <Stack spacing={2}>
+              <Typography variant="body2">
+                {paperSigningSlot
+                  ? (signatureOnPaper ? 'ลงลายเซ็นใหม่เพื่อแทนลายเซ็นเดิม' : 'ลงลายเซ็นในบล็อกนี้')
+                  : signatureOnPaper
+                    ? 'ยืนยันส่งเอกสารพร้อมลายเซ็นให้ผู้พิจารณาที่เลือกไว้'
+                    : selfSignBeforeSubmit
+                      ? 'ลงลายเซ็นเพื่อยืนยันและส่งหนังสือให้ผู้พิจารณาที่เลือกไว้'
+                      : 'ระบบจะบันทึกการแก้ไข ส่งเอกสาร และมอบหมายงานให้ผู้ลงนามที่เลือกไว้โดยอัตโนมัติ'}
+              </Typography>
+              {selfSignBeforeSubmit && (paperSigningSlot || !signatureOnPaper) && (
+                <SignaturePad value={selfSignatureImage} onChange={setSelfSignatureImage} showInkControls />
+              )}
+            </Stack>
           </DialogContent>
           <DialogActions>
-            <Button type="button" onClick={() => setSubmitConfirmOpen(false)}>
+            <Button type="button" onClick={closeSubmitConfirm}>
               ยกเลิก
             </Button>
             <Button
               type="button"
               variant="contained"
-              disabled={saving}
+              disabled={saving || (selfSignBeforeSubmit && !readElectronicSignatureImage(selfSignatureImage))}
               onClick={() => {
-                setSubmitConfirmOpen(false);
-                void methods.handleSubmit((values) => saveDocument(values, true), onInvalid)();
+                if (paperSigningSlot) {
+                  if (paperSigningSlot !== ownSignatureSlot || !readElectronicSignatureImage(selfSignatureImage)) return;
+                  setDraftSignature({
+                    slot: paperSigningSlot,
+                    image: selfSignatureImage,
+                    signedAt: new Date().toISOString(),
+                  });
+                  closeSubmitConfirm();
+                  return;
+                }
+                void methods.handleSubmit(
+                  (values) => saveDocument(values, true, selfSignatureImage || undefined),
+                  (errors) => {
+                    closeSubmitConfirm();
+                    onInvalid(errors);
+                  }
+                )();
               }}
             >
-              ส่งดำเนินการ
+              {paperSigningSlot
+                ? 'ยืนยันลายเซ็น'
+                : selfSignBeforeSubmit
+                  ? 'ยืนยันและส่งเสนอหนังสือ'
+                  : 'ส่งดำเนินการ'}
             </Button>
           </DialogActions>
         </Dialog>

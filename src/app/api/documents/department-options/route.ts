@@ -12,7 +12,7 @@ export async function GET(request: Request) {
 
   const { data, error } = await supabaseAdmin
     .from('departments')
-    .select('id, name')
+    .select('id, name, parent_id')
     .eq('school_id', caller.schoolId)
     .order('name');
 

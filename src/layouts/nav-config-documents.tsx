@@ -12,7 +12,10 @@ import {
 import { SCHOOL_DOCUMENT_TEMPLATES } from 'src/sections/documents/document-catalog';
 import { DocumentWorkNavIcon } from 'src/sections/documents/components/document-work-nav-icon';
 
-export function createDocumentNav(documents: typeof paths.admin.documents): NavItemDataProps[] {
+export function createDocumentNav(
+  documents: Omit<typeof paths.admin.documents, 'all'>,
+  schoolDocumentsPath?: string
+): NavItemDataProps[] {
   const access = {
     featureKey: 'academic.documents',
     requiresDepartmentPermission: 'documents.access',
@@ -27,6 +30,9 @@ export function createDocumentNav(documents: typeof paths.admin.documents): NavI
       activePaths: [`${documents.root}/new`],
       icon: <RiFileList3Line />,
     },
+    ...(schoolDocumentsPath
+      ? [{ ...access, title: 'เอกสารในระบบ', path: schoolDocumentsPath, icon: <RiFileSearchLine /> }]
+      : []),
     {
       ...access,
       title: 'หนังสือรับ–ส่งภายนอก',

@@ -5,6 +5,7 @@ import { Extension } from '@tiptap/react';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Plugin, PluginKey, NodeSelection } from '@tiptap/pm/state';
 
+import { PROPOSAL_BLOCK_ID, isProposalSignatureLine } from 'src/lib/document-directive-block';
 import { readDocumentBlockKey, readDocumentSignatureSlot, readDocumentDirectiveBlock, DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER } from 'src/lib/document-signature-slot';
 
 export const DOCUMENT_SIGNATURE_ACTION_EVENT = 'document-signature-actions';
@@ -19,9 +20,14 @@ export type DocumentSignatureActionTarget = {
 export const DOCUMENT_SIGNATURE_CONTROLS_CLASS = 'document-signature-controls';
 export const DOCUMENT_SIGNATURE_HANDLE_CLASS = 'document-signature-drag-handle';
 
-export const documentSignatureDisplayKey = new PluginKey<DocumentElectronicSignatures>(
-  'documentSignatureDisplay'
-);
+type SignatureDisplay = {
+  signatures: DocumentElectronicSignatures;
+  actionableSlots: ReadonlySet<string>;
+  actionLabel?: string;
+  proposalApprovalSlot?: { key: string; index: number };
+};
+
+export const documentSignatureDisplayKey = new PluginKey<SignatureDisplay>('documentSignatureDisplay');
 export const DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS = 'document-signature-preview-anchor';
 export const DOCUMENT_SIGNATURE_PREVIEW_CLASS = 'document-signature-preview';
 
@@ -120,21 +126,36 @@ function placeBlock(
   const placement = getPlacement(view, source, clientX, clientY, snapToCenter);
   if (!placement) return;
   const { node, position } = placement;
-  const transaction = view.state.tr.setNodeMarkup(source, undefined, {
-    ...node.attrs,
-    signaturePosition: position,
-  });
-  transaction.setSelection(NodeSelection.create(transaction.doc, source));
+  const attrs = { ...node.attrs, signaturePosition: position };
+  const transaction = view.state.tr;
+  const $source = transaction.doc.resolve(source);
+  let selectionPosition = source;
+
+  if ($source.depth === 0) {
+    transaction.setNodeMarkup(source, undefined, attrs);
+  } else {
+    // Position floating signatures relative to the paper, outside the table.
+    const afterContainer = $source.after(1);
+    const signature = node.type.create(attrs, node.content, node.marks);
+    transaction.replaceWith(source, source + node.nodeSize, node.type.create());
+    selectionPosition = transaction.mapping.map(afterContainer);
+    transaction.insert(selectionPosition, signature);
+  }
+
+  transaction.setSelection(NodeSelection.create(transaction.doc, selectionPosition));
   view.dispatch(transaction);
 }
 
 export const DocumentSignatureDrag = Extension.create({
   name: 'documentSignatureDrag',
   addOptions() {
-    return { canEditDirective: undefined as ((id: string) => boolean) | undefined };
+    return {
+      canEditDirective: undefined as ((id: string) => boolean) | undefined,
+      onSignDocumentSlot: undefined as ((slot: string) => void) | undefined,
+    };
   },
   addProseMirrorPlugins() {
-    const { canEditDirective } = this.options;
+    const { canEditDirective, onSignDocumentSlot } = this.options;
     function canEditBlock(view: EditorView, attrs: { directiveBlock?: string }) {
       const directive = readDocumentDirectiveBlock(attrs.directiveBlock);
       return view.editable || Boolean(directive && canEditDirective?.(directive));
@@ -208,10 +229,10 @@ export const DocumentSignatureDrag = Extension.create({
     }
 
     return [
-      new Plugin<DocumentElectronicSignatures>({
+      new Plugin<SignatureDisplay>({
         key: documentSignatureDisplayKey,
         state: {
-          init: () => ({}),
+          init: () => ({ signatures: {}, actionableSlots: new Set<string>() }),
           apply: (transaction, previous) =>
             transaction.getMeta(documentSignatureDisplayKey) ?? previous,
         },
@@ -219,7 +240,7 @@ export const DocumentSignatureDrag = Extension.create({
         props: {
           decorations(state) {
             const widgets: Decoration[] = [];
-            const signatures = documentSignatureDisplayKey.getState(state) ?? {};
+            const signatureDisplay = documentSignatureDisplayKey.getState(state);
             state.doc.descendants((node, position, parent) => {
               const slot = readDocumentBlockKey(node.attrs);
               if (!slot) return true;
@@ -227,23 +248,74 @@ export const DocumentSignatureDrag = Extension.create({
               if (parent !== state.doc && !isSignature) return false;
               const kind = isSignature ? 'signature' : 'directive';
               const blockLabel = isSignature ? 'บล็อกลงนาม' : 'บล็อกเกษียน';
-              const signature = isSignature ? signatures[slot] : undefined;
-              if (isSignature) {
+              const proposalSlot =
+                slot === PROPOSAL_BLOCK_ID ? signatureDisplay?.proposalApprovalSlot : undefined;
+              const signingKey = proposalSlot?.key ?? slot;
+              const signature = isSignature ? signatureDisplay?.signatures[slot] : undefined;
+              const canSign =
+                (isSignature || Boolean(proposalSlot)) &&
+                !signature &&
+                signatureDisplay?.actionableSlots.has(signingKey);
+              const actionLabel = proposalSlot
+                ? 'ลงชื่อก่อนอนุมัติ'
+                : signatureDisplay?.actionLabel ?? 'ลงนามเอกสาร';
+
+              if (slot === PROPOSAL_BLOCK_ID) {
+                node.forEach((child, offset, index) => {
+                  const breakNode = node.maybeChild(index + 1);
+                  if (child.type.name !== 'directiveSignatureImage' || breakNode?.type.name !== 'hardBreak') return;
+                  const imageFrom = position + 1 + offset;
+                  const breakFrom = imageFrom + child.nodeSize;
+                  const lineFrom = breakFrom + breakNode.nodeSize;
+                  widgets.push(
+                    Decoration.node(imageFrom, breakFrom, { style: 'display:none' }),
+                    Decoration.node(breakFrom, lineFrom, { style: 'display:none' }),
+                    Decoration.widget(
+                      lineFrom,
+                      (view) => {
+                        const document = view.dom.ownerDocument;
+                        const anchor = document.createElement('span');
+                        anchor.className = DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS;
+                        const preview = document.createElement('span');
+                        preview.className = DOCUMENT_SIGNATURE_PREVIEW_CLASS;
+                        const image = document.createElement('img');
+                        image.src = child.attrs.src;
+                        image.alt = 'ลายเซ็นอนุมัติ';
+                        preview.append(image);
+                        anchor.append(preview);
+                        return anchor;
+                      },
+                      { side: -1, stopEvent: () => true }
+                    )
+                  );
+                });
+              }
+
+              if (isSignature || (proposalSlot && canSign)) {
                 let leadingBreaks = 0;
                 let lineStart = 0;
                 let lineText = '';
                 let signatureLine: number | undefined;
+                let proposalReviewerIndex = 0;
+                const finishProposalLine = () => {
+                  if (proposalSlot && isProposalSignatureLine(lineText)) {
+                    if (proposalReviewerIndex === proposalSlot.index) signatureLine = lineStart;
+                    proposalReviewerIndex += 1;
+                  }
+                };
                 node.forEach((child, offset) => {
                   if (signatureLine !== undefined) return;
                   if (child.type.name === 'hardBreak') {
+                    finishProposalLine();
                     if (offset === leadingBreaks) leadingBreaks += child.nodeSize;
                     lineStart = offset + child.nodeSize;
                     lineText = '';
                     return;
                   }
                   lineText += child.textContent;
-                  if (lineText.trimStart().startsWith('ลงชื่อ')) signatureLine = lineStart;
+                  if (!proposalSlot && lineText.trimStart().startsWith('ลงชื่อ')) signatureLine = lineStart;
                 });
+                if (signatureLine === undefined) finishProposalLine();
                 widgets.push(
                   Decoration.widget(
                     position + 1 + (signatureLine ?? leadingBreaks),
@@ -251,21 +323,28 @@ export const DocumentSignatureDrag = Extension.create({
                       const document = view.dom.ownerDocument;
                       const anchor = document.createElement('span');
                       anchor.className = DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS;
-                      const preview = document.createElement('span');
+                      const preview = canSign
+                        ? document.createElement('button')
+                        : document.createElement('span');
+                      if (canSign) {
+                        preview.setAttribute('type', 'button');
+                        preview.dataset.signDocumentSlot = '';
+                        preview.textContent = actionLabel;
+                        preview.setAttribute('aria-haspopup', 'dialog');
+                        preview.addEventListener('click', () => onSignDocumentSlot?.(signingKey));
+                      }
                       preview.className = DOCUMENT_SIGNATURE_PREVIEW_CLASS;
                       if (signature) {
                         const image = document.createElement('img');
                         image.src = signature.image;
                         image.alt = 'ลายเซ็น';
                         preview.append(image);
-                      } else {
-                        preview.textContent = 'รอลงนาม';
                       }
                       anchor.append(preview);
                       return anchor;
                     },
                     {
-                      key: `signature-preview-${slot}-${signature?.signedAt ?? 'pending'}`,
+                      key: `signature-preview-${signingKey}-${signature?.signedAt ?? (canSign ? actionLabel : 'pending')}`,
                       side: -1,
                       stopEvent: () => true,
                     }
@@ -352,7 +431,7 @@ export const DocumentSignatureDrag = Extension.create({
                       );
                     });
 
-                    if (parent === state.doc) controls.append(handle);
+                    controls.append(handle);
                     controls.append(actions);
                     return controls;
                   },

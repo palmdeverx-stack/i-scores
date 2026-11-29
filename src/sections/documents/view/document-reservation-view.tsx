@@ -1,7 +1,12 @@
 'use client';
 
+import type { UserDocument } from '../document-actions';
+
+import { z } from 'zod';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -9,23 +14,32 @@ import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import Table from '@mui/material/Table';
 import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import MenuItem from '@mui/material/MenuItem';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import InputAdornment from '@mui/material/InputAdornment';
 import TableContainer from '@mui/material/TableContainer';
 
 import { RouterLink } from 'src/routes/components';
 
+import { toast } from 'src/components/snackbar';
+import { RemixIcon } from 'src/components/remix-icon';
+import { Form, Field } from 'src/components/hook-form';
 import { BackButton } from 'src/components/back-button/back-button';
 import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import { useAuthContext } from 'src/auth/hooks';
 
-import { listMyDocuments } from '../document-actions';
 import { useDocumentNumberPermission } from '../use-document-number-permission';
+import { listMyDocuments, applyReservedDocumentNumber } from '../document-actions';
 import { DocumentReservationDialog } from '../components/document-reservation-dialog';
 import { getDocumentIssueStatus, DOCUMENT_ISSUE_STATUSES } from '../document-issue-status';
 
@@ -33,6 +47,7 @@ export function DocumentReservationView() {
   const { user } = useAuthContext();
   const numberingPermission = useDocumentNumberPermission();
   const [open, setOpen] = useState(false);
+  const [reservationToUse, setReservationToUse] = useState<UserDocument | null>(null);
   const [search, setSearch] = useState('');
   const table = useTable({ defaultRowsPerPage: 10 });
   const {
@@ -54,33 +69,33 @@ export function DocumentReservationView() {
   const root = user?.role === 'school_admin' ? '/admin/documents' : '/teacher/documents';
   return (
     <>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        <BackButton href={`${root}/my`} label="กลับหน้าเอกสารของฉัน" />
-        <Typography component="h1" variant="h3">
-          จองเลขเอกสารล่วงหน้า
-        </Typography>
-      </Box>
-      <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
-        จองเลขสำหรับเรื่องหรือโครงการที่วางแผนไว้ แล้วเลือกแม่แบบและเติมเนื้อหาในภายหลัง
-      </Typography>
       <Box
-        sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap', justifyContent: 'space-between' }}
+        sx={{
+          mb: 3,
+          gap: 2,
+          display: 'flex',
+          alignItems: { xs: 'flex-start', sm: 'center' },
+          flexDirection: { xs: 'column', sm: 'row' },
+          justifyContent: 'space-between',
+        }}
       >
-        <TextField
-          size="small"
-          label="ค้นหาเลขเอกสาร / เรื่อง"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            table.onResetPage();
-          }}
-        />
+        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+          <BackButton href={`${root}/my`} label="กลับหน้าเอกสารของฉัน" />
+          <Box>
+            <Typography component="h1" variant="h3">
+              จองเลขเอกสารล่วงหน้า
+            </Typography>
+            <Typography color="text.secondary" sx={{ mt: 1 }}>
+              จองเลขสำหรับเรื่องหรือโครงการที่วางแผนไว้ แล้วเลือกแม่แบบและเติมเนื้อหาในภายหลัง
+            </Typography>
+          </Box>
+        </Box>
         <Button
           variant="contained"
+          startIcon={<RemixIcon icon="mingcute:add-line" />}
           disabled={numberingPermission.data !== true}
-          onClick={() => {
-            setOpen(true);
-          }}
+          onClick={() => setOpen(true)}
+          sx={{ flexShrink: 0 }}
         >
           จองเลขใหม่
         </Button>
@@ -104,7 +119,47 @@ export function DocumentReservationView() {
           {error.message}
         </Alert>
       ) : (
-        <Card>
+        <Card variant="outlined">
+          <Box
+            sx={{
+              gap: 2,
+              py: 2.5,
+              px: 2.5,
+              display: 'flex',
+              alignItems: { xs: 'stretch', sm: 'center' },
+              flexDirection: { xs: 'column', sm: 'row' },
+              justifyContent: 'space-between',
+            }}
+          >
+            <Box>
+              <Typography component="h2" variant="h6">
+                รายการจองเลขเอกสาร
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {isLoading ? 'กำลังโหลด...' : `${reservations.length} รายการ`}
+              </Typography>
+            </Box>
+            <TextField
+              size="small"
+              placeholder="ค้นหาเลขเอกสาร / เรื่อง"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                table.onResetPage();
+              }}
+              sx={{ width: { xs: 1, sm: 340 } }}
+              slotProps={{
+                htmlInput: { 'aria-label': 'ค้นหาเลขเอกสาร / เรื่อง' },
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <RemixIcon icon="eva:search-fill" />
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+          </Box>
           <TableContainer>
             <Table sx={{ minWidth: 700 }}>
               <TableHead>
@@ -140,13 +195,20 @@ export function DocumentReservationView() {
                       />
                     </TableCell>
                     <TableCell align="right">
-                      <Button
-                        component={RouterLink}
-                        href={`${root}/my/${document.id}`}
-                        size="small"
-                      >
-                        {document.status === 'reserved' ? 'เติมเนื้อหา' : 'ดูเอกสาร'}
-                      </Button>
+                      <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
+                        {document.status === 'reserved' && document.document_number && numberingPermission.data === true && (
+                          <Button size="small" onClick={() => setReservationToUse(document)}>
+                            เลือกเอกสาร
+                          </Button>
+                        )}
+                        <Button
+                          component={RouterLink}
+                          href={`${root}/my/${document.id}`}
+                          size="small"
+                        >
+                          {document.status === 'reserved' ? 'เติมเนื้อหา' : 'ดูเอกสาร'}
+                        </Button>
+                      </Box>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -173,9 +235,94 @@ export function DocumentReservationView() {
           />
         </Card>
       )}
+      {reservationToUse && (
+        <ApplyNumberDialog
+          reservation={reservationToUse}
+          drafts={documents.filter((document) =>
+            document.status === 'draft' &&
+            document.content &&
+            !document.document_number &&
+            !document.reserved_at &&
+            !document.incoming_registration &&
+            !document.outgoing_registration
+          )}
+          onClose={() => setReservationToUse(null)}
+        />
+      )}
       {open && numberingPermission.data === true && (
         <DocumentReservationDialog onClose={() => setOpen(false)} onSuccess={table.onResetPage} />
       )}
     </>
+  );
+}
+
+
+const applyNumberSchema = z.object({
+  documentId: z.uuid({ error: 'กรุณาเลือกเอกสารฉบับร่าง' }),
+});
+
+function ApplyNumberDialog({
+  reservation,
+  drafts,
+  onClose,
+}: {
+  reservation: UserDocument;
+  drafts: UserDocument[];
+  onClose: () => void;
+}) {
+  const client = useQueryClient();
+  const methods = useForm({
+    resolver: zodResolver(applyNumberSchema),
+    defaultValues: { documentId: '' },
+  });
+  const apply = useMutation({
+    mutationFn: ({ documentId }: z.infer<typeof applyNumberSchema>) =>
+      applyReservedDocumentNumber(documentId, reservation.id),
+    onSuccess: async (document) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['my-documents'] }),
+        client.invalidateQueries({ queryKey: ['my-document'] }),
+      ]);
+      toast.success(`ใช้เลขที่จอง ${document.document_number} แล้ว`);
+      onClose();
+    },
+  });
+
+  return (
+    <Dialog
+      open
+      fullWidth
+      maxWidth="sm"
+      onClose={apply.isPending ? undefined : onClose}
+      aria-labelledby="apply-reserved-number-title"
+    >
+      <Form methods={methods} onSubmit={methods.handleSubmit((values) => apply.mutate(values))}>
+        <DialogTitle id="apply-reserved-number-title">ใช้เลขที่จอง {reservation.document_number}</DialogTitle>
+        <DialogContent dividers>
+          <Box sx={{ pt: 1, display: 'grid', gap: 2 }}>
+            {drafts.length ? (
+              <Field.Select name="documentId" label="เอกสารฉบับร่าง" required disabled={apply.isPending}>
+                {drafts.map((draft) => (
+                  <MenuItem key={draft.id} value={draft.id} sx={{ whiteSpace: 'normal' }}>
+                    {draft.title}
+                  </MenuItem>
+                ))}
+              </Field.Select>
+            ) : (
+              <Alert severity="info">ยังไม่มีฉบับร่างที่ยังไม่ได้ออกเลขหนังสือ</Alert>
+            )}
+            {apply.error && <Alert severity="error">{apply.error.message}</Alert>}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button type="button" color="inherit" disabled={apply.isPending} onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button type="submit" variant="contained" loading={apply.isPending} disabled={!drafts.length}>
+            ใช้เลขที่จอง
+          </Button>
+        </DialogActions>
+      </Form>
+    </Dialog>
   );
 }

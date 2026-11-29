@@ -39,20 +39,13 @@ import {
 } from 'src/lib/document-bullets';
 import {
   isDocumentLink,
+  PROPOSAL_BLOCK_ID,
+  isProposalSignatureLine,
   readDirectiveLineAlignment,
   readDirectiveTextTransform,
   INCOMING_DIRECTIVE_FONT_SIZE,
   DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE,
 } from 'src/lib/document-directive-block';
-import {
-  readDocumentListGap,
-  readDocumentNumbering,
-  readDocumentListIndent,
-  formatDocumentListNumber,
-  DOCUMENT_LIST_GAP_ATTRIBUTE,
-  DOCUMENT_NUMBERING_ATTRIBUTE,
-  DOCUMENT_LIST_INDENT_ATTRIBUTE,
-} from 'src/lib/document-numbering';
 import {
   readTableEdge,
   readTableSpan,
@@ -63,6 +56,16 @@ import {
   DOCUMENT_TABLE_CELL_ATTRIBUTES,
   DOCUMENT_TABLE_ROW_HEIGHT_ATTRIBUTE,
 } from 'src/lib/document-table';
+import {
+  toThaiDigits,
+  readDocumentListGap,
+  readDocumentNumbering,
+  readDocumentListIndent,
+  formatDocumentListNumber,
+  DOCUMENT_LIST_GAP_ATTRIBUTE,
+  DOCUMENT_NUMBERING_ATTRIBUTE,
+  DOCUMENT_LIST_INDENT_ATTRIBUTE,
+} from 'src/lib/document-numbering';
 import {
   readDocumentSignatureSlot,
   readDocumentDirectiveBlock,
@@ -147,8 +150,11 @@ function inlineFontSize(node: RichNode): number {
   );
 }
 
-function renderInline(node: RichNode, key: number): ReactNode {
-  if (tree.isTextNode(node)) return tree.getTextNodeContent(node);
+function renderInline(node: RichNode, key: number, omitSignatureDots = false): ReactNode {
+  if (tree.isTextNode(node)) {
+    const text = tree.getTextNodeContent(node);
+    return omitSignatureDots ? text.replace(/\s*\.+\s*$/, '') : text;
+  }
   if (!tree.isElementNode(node)) return null;
 
   const tag = tree.getTagName(node);
@@ -176,7 +182,9 @@ function renderInline(node: RichNode, key: number): ReactNode {
     );
   }
 
-  const children = tree.getChildNodes(node).map(renderInline);
+  const children = tree.getChildNodes(node).map((child, index) =>
+    renderInline(child, index, omitSignatureDots)
+  );
   const rawStyle = tree.getAttrList(node).find((attr) => attr.name === 'style')?.value;
   const { fontSize, color, backgroundColor, fontFamily, fontWeight } =
     readDocumentTextStyles(rawStyle);
@@ -528,10 +536,41 @@ function renderBlock(
     (size, child) => Math.max(size, inlineFontSize(child)),
     baseSize
   );
+  const isProposal = attrs.some(
+    ({ name, value }) => name === DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE && value === PROPOSAL_BLOCK_ID
+  );
   const lineSpacing =
-    lineHeight ?? (signatureSlot ? DOCUMENT_SIGNATURE_LINE_HEIGHT : DEFAULT_DOCUMENT_LINE_HEIGHT);
+    lineHeight ??
+    (signatureSlot || isProposal ? DOCUMENT_SIGNATURE_LINE_HEIGHT : DEFAULT_DOCUMENT_LINE_HEIGHT);
   const isTextBlock = /^(p|pre|h[1-6])$/.test(tag);
-  const blankParagraph = tag === 'p' && !documentNodeText(node).trim();
+  const plainText = documentNodeText(node).trim();
+  const blankParagraph = tag === 'p' && !plainText;
+  if (isProposal && /^ลงชื่อ\s+\.{3,}$/.test(plainText)) {
+    return (
+      <View key={key} wrap={false} style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4 }}>
+        <Text
+          style={{
+            fontSize: baseSize * CSS_PX_TO_POINTS,
+            lineHeight: `${lineSpacing * lineSize * CSS_PX_TO_POINTS}pt`,
+            ...(fontFamily && { fontFamily }),
+            ...(fontWeight && { fontWeight }),
+            ...(color && { color }),
+          }}
+        >
+          {children.map((child, index) => renderInline(child, index, true))}
+        </Text>
+        <View
+          style={{
+            flexGrow: 1,
+            marginBottom: lineSize * CSS_PX_TO_POINTS * 0.22,
+            borderBottomWidth: 0.6,
+            borderBottomStyle: 'dotted',
+            borderBottomColor: color ?? '#1C252E',
+          }}
+        />
+      </View>
+    );
+  }
   return (
     <Text
       key={key}
@@ -555,7 +594,7 @@ function renderBlock(
       }}
     >
       {blankParagraph && '\u00a0'}
-      {isTextBlock ? children.map(renderInline) : renderInline(node, 0)}
+      {isTextBlock ? children.map((child, index) => renderInline(child, index)) : renderInline(node, 0)}
     </Text>
   );
 }
@@ -606,16 +645,37 @@ function renderDirectiveBlock(
             child.attrs.find(({ name }) => name === DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE)?.value
           )
         : undefined;
-    if (node.childNodes.some(lineAlignment)) {
+    const isProposal = node.attrs.some(
+      ({ name, value }) => name === DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE && value === PROPOSAL_BLOCK_ID
+    );
+    if (isProposal || node.childNodes.some(lineAlignment)) {
       const lines: RichNode[][] = [[]];
       for (const child of node.childNodes) {
         if (tree.isElementNode(child) && child.tagName === 'br') lines.push([]);
         else lines[lines.length - 1].push(child);
       }
+      function approvalImage(line: RichNode[]): string | undefined {
+        const image = line[0];
+        if (!isProposal || line.length !== 1 || !tree.isElementNode(image) || image.tagName !== 'img') {
+          return undefined;
+        }
+        if (!image.attrs.some(({ name, value }) => name === 'alt' && value === DIRECTIVE_SIGNATURE_IMAGE_ALT)) {
+          return undefined;
+        }
+        return readDocumentImageSource(image.attrs.find(({ name }) => name === 'src')?.value);
+      }
       const baseStyle = node.attrs.find(({ name }) => name === 'style')?.value ?? '';
       return (
         <View key={index} wrap={false}>
           {lines.map((children, line) => {
+            const nextLine = lines[line + 1];
+            if (nextLine && approvalImage(children) && isProposalSignatureLine(nextLine.map(documentNodeText).join(''))) {
+              return null;
+            }
+            const previousLine = lines[line - 1];
+            const signatureImage = previousLine && isProposalSignatureLine(children.map(documentNodeText).join(''))
+              ? approvalImage(previousLine)
+              : undefined;
             const first = children[0];
             if (children.length === 1 && tree.isElementNode(first) && first.tagName === 'img') {
               return (
@@ -631,7 +691,34 @@ function renderDirectiveBlock(
                   { name: 'style', value: `${baseStyle};text-align:${alignment}` },
                 ]
               : node.attrs;
-            return renderBlock({ ...node, attrs, childNodes: children }, line, width, margins);
+            const text = renderBlock(
+              { ...node, attrs, childNodes: children },
+              line,
+              width,
+              margins,
+              undefined,
+              undefined,
+              isProposal ? { first: true, last: true } : undefined
+            );
+            if (!signatureImage) return text;
+            const imageWidth = Math.min(width, 135);
+            const imageHeight = imageWidth * 0.26;
+            return (
+              <View key={line} style={{ position: 'relative' }}>
+                {text}
+                <Image
+                  src={signatureImage}
+                  style={{
+                    position: 'absolute',
+                    top: -imageHeight + 4,
+                    left: (width - imageWidth) / 2,
+                    width: imageWidth,
+                    height: imageHeight,
+                    objectFit: 'contain',
+                  }}
+                />
+              </View>
+            );
           })}
         </View>
       );
@@ -692,7 +779,7 @@ export function EditableDocumentPdf({
   template?: SchoolDocumentTemplate;
   title: string;
 }) {
-  const documentNumber = content.documentNumber.trim();
+  const documentNumber = toThaiDigits(content.documentNumber.trim());
   const bodyNodes =
     content.bodyHtml === undefined
       ? undefined
@@ -701,10 +788,21 @@ export function EditableDocumentPdf({
         ).childNodes;
   const documentLines =
     bodyNodes?.map(documentNodeText).join('\n') ?? stripEmptyMemoLabels(content.body);
-  const hasNumberLine = documentLines.split('\n').some((line) => {
-    const value = line.trim().replace(/^(?:เลขที่(?:เอกสาร)?|ที่)\s*/, '');
-    return value === documentNumber && /^(?:เลขที่|ที่)/.test(line.trim());
-  });
+  const isNumberLine = (line: string) => {
+    const heading = /^\s*(?:เลขที่(?:หนังสือ|เอกสาร)?|ที่)\s*/u.exec(line);
+    if (!heading) return false;
+    const value = toThaiDigits(line.slice(heading[0].length));
+    return value.startsWith(documentNumber) &&
+      (!value[documentNumber.length] || /\s/u.test(value[documentNumber.length]));
+  };
+  function hasNumberParagraph(node: RichNode): boolean {
+    if (!tree.isElementNode(node)) return false;
+    return (node.tagName === 'p' && isNumberLine(documentNodeText(node))) ||
+      node.childNodes.some(hasNumberParagraph);
+  }
+  const hasNumberLine = bodyNodes
+    ? bodyNodes.some(hasNumberParagraph)
+    : documentLines.split('\n').some(isNumberLine);
 
   const margin = content.pageMargin ?? 'template';
   const padding = margin === 'template' ? undefined : DOCUMENT_MARGINS_CM[margin] * CM_TO_POINTS;

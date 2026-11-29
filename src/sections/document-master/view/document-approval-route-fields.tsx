@@ -14,6 +14,8 @@ import Typography from '@mui/material/Typography';
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
+import { DOCUMENT_NUMBERING_TIMING_LABELS } from 'src/lib/document-types';
+
 import { Field } from 'src/components/hook-form';
 
 import { listDocumentSigners } from 'src/sections/documents/document-actions';
@@ -82,8 +84,11 @@ export function DocumentApprovalRouteFields() {
       />
       {(route?.numbering === 'issue' || route?.numbering === 'department') && (
         <Field.Select name="approvalRoute.numberingTiming" label="ออกเลขเมื่อใด" required>
-          <MenuItem value="before_signing">ก่อนส่งลงนาม</MenuItem>
-          <MenuItem value="after_approval">หลังอนุมัติ</MenuItem>
+          {Object.entries(DOCUMENT_NUMBERING_TIMING_LABELS).map(([value, label]) => (
+            <MenuItem key={value} value={value}>
+              {label}
+            </MenuItem>
+          ))}
         </Field.Select>
       )}
       <Typography variant="body2" color="text.secondary">
@@ -94,7 +99,7 @@ export function DocumentApprovalRouteFields() {
       </Typography>
       <Field.Select
         name="approvalRoute.destination"
-        label="ปลายทางหลังอนุมัติ"
+        label={route?.numberingTiming === 'after_signing' ? 'ปลายทางหลังออกเลข' : 'ปลายทางหลังอนุมัติ'}
         onValueChange={(value) => {
           if (value !== 'department') setValue('approvalRoute.departmentId', '');
           if (value !== 'person') setValue('approvalRoute.personId', '');

@@ -15,6 +15,7 @@ import {
   getDocumentSigningError,
   DOCUMENT_TYPE_REQUIRED_MESSAGE,
 } from 'src/sections/documents/document-content';
+import { READY_FORWARD_ROLES, getLatestDocumentDecisions, getDocumentForwardingStatus } from 'src/sections/documents/document-workflow-decisions';
 import {
   documentAttachmentPath,
   INCOMING_DOCUMENT_BUCKET,
@@ -25,12 +26,13 @@ import {
 
 import { resolveDocumentType } from './resolve-document-type';
 import { validateDirectivePlan } from './validate-directive-plan';
+import { saveDraftDocumentSignature } from './save-draft-document-signature';
 import { validateDocumentDepartments } from './validate-document-department';
 
 // ----------------------------------------------------------------------
 
 const DOCUMENT_FIELDS =
-  'id, school_id, created_by, template_slug, title, purpose, content, incoming_registration, document_number, document_sequence, requested_document_sequence, planned_date, reserved_at, status, submitted_at, completed_at, created_at, updated_at';
+  'id, school_id, created_by, template_slug, title, purpose, content, incoming_registration, document_number, document_sequence, requested_document_sequence, planned_date, reserved_at, status, submitted_at, completed_at, created_at, updated_at, archive_location';
 const EXTERNAL_TYPE_NAMES = [...Object.values(EXTERNAL_DOCUMENT_TYPES), 'หนังสือส่งออกภายนอก'];
 
 async function authorize(request: Request) {
@@ -53,13 +55,27 @@ export async function GET(request: Request) {
   const internalOnly = new URL(request.url).searchParams.get('scope') === 'internal';
   const query = supabaseAdmin
     .from('school_user_documents')
-    .select(`${DOCUMENT_FIELDS}, current_work:school_document_work!school_document_work_document_id_fkey(assignee_name, role_name)`)
+    .select(
+      `${DOCUMENT_FIELDS}, current_work:school_document_work!school_document_work_document_id_fkey(assignee_name, role_name), decision_work:school_document_work!school_document_work_document_id_fkey(assignee_id, role_code, result), forwarding_work:school_document_work!school_document_work_document_id_fkey(role_code, completed_at, result)`
+    )
+    .eq('decision_work.school_id', caller.schoolId)
+    .in('decision_work.role_code', ['SIGNATORY', 'APPROVER'])
+    .eq('forwarding_work.school_id', caller.schoolId)
+    .in('forwarding_work.role_code', READY_FORWARD_ROLES)
+    .order('created_at', { ascending: false, referencedTable: 'decision_work' })
+    .order('id', { ascending: false, referencedTable: 'decision_work' })
     .eq('current_work.school_id', caller.schoolId)
     .is('current_work.completed_at', null)
     .eq('school_id', caller.schoolId)
     .eq('created_by', caller.sub)
     .order('updated_at', { ascending: false });
-  if (internalOnly) query.is('incoming_registration', null).is('outgoing_registration', null);
+  if (internalOnly) {
+    query
+      .is('incoming_registration', null)
+      .is('outgoing_registration', null)
+      .neq('status', 'reserved')
+      .or('reserved_at.is.null,content.not.is.null');
+  }
 
   const [{ data, error }, externalTypes] = await Promise.all([
     query,
@@ -87,7 +103,18 @@ export async function GET(request: Request) {
       content?.documentTypeName?.trim() || getSchoolDocumentTemplate(template_slug)?.code || '';
     return !externalIds.has(content?.documentTypeId) && !EXTERNAL_TYPE_NAMES.includes(typeName);
   });
-  return NextResponse.json({ documents });
+  return NextResponse.json({
+    documents: documents.map(({ decision_work, forwarding_work, ...document }) => {
+      const workflow_rejected =
+        document.status === 'submitted' &&
+        getLatestDocumentDecisions(decision_work ?? []).some(({ result }) => result === 'rejected');
+      return {
+        ...document,
+        workflow_rejected,
+        forwarding_status: getDocumentForwardingStatus(forwarding_work ?? []),
+      };
+    }),
+  });
 }
 
 export async function POST(request: Request) {
@@ -185,6 +212,14 @@ export async function POST(request: Request) {
   if (!reserve && content?.success) {
     const message = getDocumentSigningError(content.data);
     if (message) return NextResponse.json({ message }, { status: 400 });
+    const draftSignatureError = saveDraftDocumentSignature(
+      content.data,
+      caller.sub,
+      Object.hasOwn(body, 'draftSignature') ? body.draftSignature : body.draftSignatureImage
+    );
+    if (draftSignatureError) {
+      return NextResponse.json({ message: draftSignatureError }, { status: 400 });
+    }
     const invalidType = await resolveDocumentType(content.data, caller.schoolId);
     if (invalidType) return invalidType;
     const invalidPlan = await validateDirectivePlan(caller.schoolId, content.data.directivePlan);

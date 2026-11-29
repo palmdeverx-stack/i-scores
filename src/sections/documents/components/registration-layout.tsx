@@ -2,12 +2,10 @@ import type { ReactNode } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
-import Button from '@mui/material/Button';
+import Stack from '@mui/material/Stack';
 import CardHeader from '@mui/material/CardHeader';
 import Typography from '@mui/material/Typography';
 import CardContent from '@mui/material/CardContent';
-
-import { RouterLink } from 'src/routes/components';
 
 import { BackButton } from 'src/components/back-button/back-button';
 
@@ -138,36 +136,50 @@ export function RegistrationSection({
   );
 }
 
-export function RegistrationActions({
-  backPath,
+export function RegistrationPreview({
   label,
-  saving,
-  disabled,
+  emptyMessage,
+  children,
 }: {
-  backPath: string;
   label: string;
-  saving: boolean;
-  disabled?: boolean;
+  emptyMessage?: string;
+  children?: ReactNode;
 }) {
   return (
     <Card
       variant="outlined"
       sx={{
-        p: 2,
-        position: 'sticky',
-        bottom: 16,
-        zIndex: 5,
-        boxShadow: (theme) => theme.vars.customShadows.z8,
+        minWidth: 0,
+        px: { xs: 1.5, sm: 2 },
+        pt: { xs: 1.5, sm: 2 },
+        pb: 4,
+        bgcolor: 'background.neutral',
       }}
     >
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 1 }}>
-        <Button component={RouterLink} href={backPath} color="inherit" disabled={saving}>
-          ยกเลิก
-        </Button>
-        <Button type="submit" variant="contained" loading={saving} disabled={disabled}>
-          {label}
-        </Button>
-      </Box>
+      <Stack spacing={2}>
+        <Typography variant="body2" color="text.secondary">
+          A4 · {label}
+        </Typography>
+        {children || (
+          <Box
+            sx={{
+              width: 1,
+              maxWidth: '210mm',
+              aspectRatio: '210 / 297',
+              mx: 'auto',
+              display: 'grid',
+              placeItems: 'center',
+              px: 2,
+              bgcolor: 'common.white',
+              boxShadow: '0 4px 18px rgba(0,0,0,0.06)',
+            }}
+          >
+            <Typography variant="body2" color="text.secondary" align="center">
+              {emptyMessage}
+            </Typography>
+          </Box>
+        )}
+      </Stack>
     </Card>
   );
 }

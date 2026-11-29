@@ -10,7 +10,7 @@ import { DepartmentPermissionGuard } from 'src/auth/guard';
 export default function Page() {
   return (
     <DepartmentPermissionGuard permission="documents.access">
-      <MyDocumentListView detailBasePath={paths.teacher.documents.root} allowGrid />
+      <MyDocumentListView detailBasePath={paths.teacher.documents.root} allowGrid showUpdatedAt />
     </DepartmentPermissionGuard>
   );
 }

@@ -38,6 +38,9 @@ export type EditorProps = UseEditorOptions & {
   onEditDirective?: (id: string) => void;
   canEditDirective?: (id: string) => boolean;
   documentSignatures?: DocumentElectronicSignatures;
+  actionableSignatureSlots?: readonly string[];
+  proposalApprovalSignatureSlot?: { key: string; index: number };
+  onSignDocumentSlot?: (slot: string) => void;
   documentPage?: {
     landscape: boolean;
     size?: DocumentPaperSize;

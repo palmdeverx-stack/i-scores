@@ -3,12 +3,12 @@ import { NextResponse } from 'next/server';
 
 import { requireRole } from 'src/lib/auth-token';
 import { supabaseAdmin } from 'src/lib/supabase-admin';
-import { decodeSignatureDataUrl } from 'src/lib/signature-image';
 import { canIssueDocumentNumber } from 'src/lib/document-number-permission';
 import { canViewViaPermission } from 'src/lib/department-permission-access';
 import { readDocumentSignaturePosition } from 'src/lib/document-signature-slot';
 import { readDocumentImageSource, DOCUMENT_BODY_HTML_LIMIT } from 'src/lib/document-image';
 import { DOCUMENT_FONT_WEIGHTS, DOCUMENT_FONT_FAMILIES } from 'src/lib/document-text-format';
+import { getDocumentProposalAction, DOCUMENT_PROPOSAL_ACTIONS } from 'src/lib/document-proposal-types';
 import {
   documentSignatureBlocks,
   readElectronicSignatureImage,
@@ -21,9 +21,10 @@ import {
   MAX_DOCUMENT_DIRECTIVE_DETAILS_LENGTH,
   MAX_DOCUMENT_DIRECTIVE_ADDRESSEE_LENGTH,
 } from 'src/lib/document-directive-plan';
-import { isDocumentLink, isDirectiveColor, readDirectiveLine, isDirectiveFontSize, DIRECTIVE_ALIGNMENTS, DIRECTIVE_TEXT_TRANSFORMS, documentDirectiveBlockHtml, appendDocumentDirectiveBlocks, positionedIncomingDirectiveHtml } from 'src/lib/document-directive-block';
+import { isDocumentLink, isDirectiveColor, readDirectiveLine, isDirectiveFontSize, DIRECTIVE_ALIGNMENTS, DIRECTIVE_TEXT_TRANSFORMS, documentDirectiveBlockHtml, appendDocumentDirectiveBlocks, positionedIncomingDirectiveHtml, insertProposalApprovalSignature, getProposalApprovalSignatureSlot } from 'src/lib/document-directive-block';
 
 import { EXTERNAL_DOCUMENT_TYPES } from 'src/sections/documents/document-catalog';
+import { DocumentArchiveLocationSchema } from 'src/sections/documents/document-archive-schema';
 import {
   incomingDocumentPath,
   documentAttachmentPath,
@@ -34,6 +35,7 @@ import {
 } from 'src/sections/documents/incoming-registration-schema';
 
 import { readDocumentWorkflow } from '../read-document-workflow';
+import { readDrawnDocumentSignature } from '../read-drawn-document-signature';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 const fail = (message: string, status: number) =>
@@ -72,7 +74,7 @@ async function workQueues(caller: NonNullable<Awaited<ReturnType<typeof authoriz
     ...(canIssue ? ['and(assignee_id.is.null,role_code.eq.WORKFLOW_NUMBER)'] : []),
     ...[...departmentIds].map(
       (departmentId) =>
-        `and(assignee_id.is.null,role_code.eq.WORKFLOW_DELIVER,target_department_id.eq.${departmentId})`
+        `and(assignee_id.is.null,role_code.in.(WORKFLOW_DELIVER,READY_FORWARD),target_department_id.eq.${departmentId})`
     ),
   ].join(',');
   return { filter, canIssue, departmentIds };
@@ -83,7 +85,7 @@ const WORK_FIELDS =
 const DOCUMENT_FIELDS =
   'title, purpose, status, template_slug, updated_at, document_number, reference_number:content->>documentNumber, author:app_users!school_user_documents_created_by_fkey(first_name, last_name, avatar_url)';
 
-const ACKNOWLEDGMENT_ONLY_ROLES = ['CONTACT_GROUP', 'ACKNOWLEDGER', 'WORKFLOW_NOTICE'];
+const ACKNOWLEDGMENT_ONLY_ROLES = ['CONTACT_GROUP', 'ACKNOWLEDGER', 'WORKFLOW_NOTICE', 'READY_ACKNOWLEDGE'];
 
 export async function GET(request: Request) {
   const caller = await authorize(request);
@@ -99,7 +101,7 @@ export async function GET(request: Request) {
     const findTask = (filter: string) => {
       const query = supabaseAdmin
         .from('school_document_work')
-        .select(`${workFields}, document:school_user_documents!school_document_work_document_id_fkey(id, created_by, title, purpose, document_number, content, incoming_registration, outgoing_registration, status, created_at, submitted_at, updated_at, template_slug, author:app_users!school_user_documents_created_by_fkey(first_name, last_name, avatar_url))`)
+        .select(`${workFields}, document:school_user_documents!school_document_work_document_id_fkey(id, created_by, title, purpose, document_number, content, incoming_registration, outgoing_registration, status, created_at, submitted_at, updated_at, template_slug, archive_location, author:app_users!school_user_documents_created_by_fkey(first_name, last_name, avatar_url))`)
         .eq('school_id', caller.schoolId)
         .eq('document.school_id', caller.schoolId)
         .not('document.status', 'in', '(reserved,cancelled)')
@@ -143,12 +145,13 @@ export async function GET(request: Request) {
       const path = selected
         ? documentAttachmentPath(caller.schoolId, document.created_by, document.id, selected.id)
         : incomingDocumentPath(caller.schoolId, document.created_by, document.id);
-      const previewOriginal = attachment === 'original' && params.get('preview') === '1';
-      if (previewOriginal || (attachment === 'original' && registration?.receiptStampSchoolName)) {
+      const previewAttachment = params.get('preview') === '1';
+      const stampOriginal = attachment === 'original' && Boolean(registration?.receiptStampSchoolName);
+      if (previewAttachment || stampOriginal) {
         try {
           const stored = await supabaseAdmin.storage.from(INCOMING_DOCUMENT_BUCKET).download(path);
           if (stored.error) return fail('เปิดไฟล์แนบไม่สำเร็จ', 500);
-          if (!registration?.receiptStampSchoolName) {
+          if (!stampOriginal) {
             if (!INCOMING_DOCUMENT_TYPES.some((type) => type === stored.data.type)) {
               return fail('ไฟล์นี้ไม่รองรับการแสดงตัวอย่าง', 415);
             }
@@ -156,6 +159,7 @@ export async function GET(request: Request) {
               headers: {
                 ...headers,
                 'Content-Type': stored.data.type,
+                'Content-Disposition': 'inline',
                 'X-Content-Type-Options': 'nosniff',
               },
             });
@@ -167,13 +171,13 @@ export async function GET(request: Request) {
               ...headers,
               'Content-Type': 'application/pdf',
               'X-Content-Type-Options': 'nosniff',
-              ...(!previewOriginal && {
+              ...(!previewAttachment && {
                 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(incomingReceiptFilename(file.name))}`,
               }),
             },
           });
         } catch {
-          return fail('สร้างไฟล์ประทับตรารับเข้าไม่สำเร็จ', 500);
+          return fail(stampOriginal ? 'สร้างไฟล์ประทับตรารับเข้าไม่สำเร็จ' : 'เปิดพรีวิวไฟล์แนบไม่สำเร็จ', 500);
         }
       }
       const { data: signed, error: storageError } = await supabaseAdmin.storage
@@ -196,6 +200,14 @@ export async function GET(request: Request) {
     const sourceAssignee = sourceWork?.data?.assignee;
     const sourcePerson = Array.isArray(sourceAssignee) ? sourceAssignee[0] : sourceAssignee;
     const signatures = readDocumentElectronicSignatures(document.content?.electronicSignatures);
+    const proposalApprovalSignatureSlot =
+      !registration &&
+      document.status === 'submitted' &&
+      task.role_code === DOCUMENT_PROPOSAL_ACTIONS.approve.role &&
+      task.assignee_id === caller.sub &&
+      !task.completed_at
+        ? getProposalApprovalSignatureSlot(document.content, caller.sub)
+        : undefined;
     const signatureSlots =
       document.status === 'submitted' &&
       task.role_code === 'SIGNATORY' &&
@@ -213,6 +225,7 @@ export async function GET(request: Request) {
       {
         title: document.title,
         documentTypeName,
+        isIncomingDocument: Boolean(registration),
         documentId: document.id,
         createdAt: document.created_at,
         submittedAt: document.submitted_at,
@@ -233,7 +246,9 @@ export async function GET(request: Request) {
         task: {
           role_code: task.role_code,
           role_name: task.role_name,
+          assignee_id: task.assignee_id,
           assignee_name: task.assignee_name,
+          completed_at: task.completed_at,
           result: task.result,
           note: task.note,
         },
@@ -243,16 +258,21 @@ export async function GET(request: Request) {
           (task.assignee_id === caller.sub ||
             (task.assignee_id === null &&
               ((task.role_code === 'WORKFLOW_NUMBER' && queues?.canIssue) ||
-                (task.role_code === 'WORKFLOW_DELIVER' &&
+                ((task.role_code === 'WORKFLOW_DELIVER' || task.role_code === 'READY_FORWARD') &&
                   queues?.departmentIds.has(task.target_department_id))))),
-        signatureSlots,
+        signatureSlots: proposalApprovalSignatureSlot ? [proposalApprovalSignatureSlot] : signatureSlots,
+        proposalApprovalSignatureSlot,
         revision: document.updated_at,
         status: document.status,
+        archiveLocation: document.archive_location,
         number: document.document_number || document.content?.documentNumber,
         issuedNumber: document.document_number,
         content: document.content,
         templateSlug: document.template_slug,
         purpose: document.purpose,
+        forwardPurpose: ['READY_FORWARD', 'READY_ACKNOWLEDGE'].includes(task.role_code)
+          ? task.forward_note
+          : null,
         files: [
           ...(original
             ? [{
@@ -338,10 +358,84 @@ const AssignmentSchema = z.object({
   sourceWorkId: z.uuid().optional(),
 });
 
+const ReadyForwardSchema = z.discriminatedUnion('recipientType', [
+  z.object({
+    documentId: z.uuid(),
+    recipientType: z.literal('person'),
+    recipientId: z.uuid(),
+    mode: z.enum(['forward', 'acknowledge']),
+    purpose: z.string().trim().min(1).max(1000),
+  }),
+  z.object({
+    documentId: z.uuid(),
+    recipientType: z.literal('department'),
+    recipientId: z.uuid(),
+    mode: z.literal('forward'),
+    purpose: z.string().trim().min(1).max(1000),
+  }),
+]);
+
+async function forwardReadyDocument(
+  caller: NonNullable<Awaited<ReturnType<typeof authorize>>>,
+  body: unknown
+) {
+  const parsed = ReadyForwardSchema.safeParse(body);
+  if (!parsed.success) return fail('กรุณาตรวจผู้รับและวัตถุประสงค์การส่งต่อ', 400);
+
+  const { documentId, recipientType, recipientId, mode, purpose } = parsed.data;
+  if (recipientType === 'person') {
+    const { data: person, error } = await supabaseAdmin
+      .from('app_users')
+      .select('role')
+      .eq('id', recipientId)
+      .eq('school_id', caller.schoolId)
+      .eq('is_active', true)
+      .in('role', ['teacher', 'school_admin'])
+      .maybeSingle();
+    if (error) return fail('ตรวจสอบผู้รับหนังสือไม่สำเร็จ', 500);
+    if (!person || !(await canViewViaPermission({ ...caller, sub: recipientId, role: person.role }, 'documents.access'))) {
+      return fail('ผู้รับยังไม่มีสิทธิ์เข้าถึงงานเอกสาร', 400);
+    }
+  }
+
+  const { data, error } = await supabaseAdmin.rpc('forward_ready_school_document', {
+    target_school: caller.schoolId,
+    target_document: documentId,
+    sender: caller.sub,
+    recipient: recipientType === 'person' ? recipientId : null,
+    department: recipientType === 'department' ? recipientId : null,
+    mode,
+    instruction: purpose,
+  });
+  if (error?.code === 'PGRST202') return fail('ระบบส่งต่อหนังสือยังไม่พร้อม', 503);
+  if (error?.code === '23514') return fail('หนังสือจัดเก็บแล้ว', 409);
+  if (error) return fail('ส่งต่อหนังสือไม่สำเร็จ', 500);
+  if (!data) return fail('เอกสารไม่พร้อมส่งต่อ ผู้รับไม่พร้อม หรือมีงานส่งต่อรอดำเนินการอยู่', 409);
+  return NextResponse.json({ id: data }, { status: 201, headers });
+}
+
 export async function POST(request: Request) {
   const caller = await authorize(request);
   if (!caller) return fail('ไม่มีสิทธิ์มอบหมายงานเอกสาร', 403);
-  const input = AssignmentSchema.safeParse(await request.json().catch(() => null));
+  const body = await request.json().catch(() => null);
+  if (body?.action === 'archive-ready') {
+    const parsed = z.object({
+      documentId: z.uuid(),
+      location: DocumentArchiveLocationSchema,
+    }).safeParse(body);
+    if (!parsed.success) return fail('กรุณาตรวจข้อมูลสถานที่จัดเก็บ', 400);
+    const { data, error } = await supabaseAdmin.rpc('archive_forwarded_school_document', {
+      target_school: caller.schoolId,
+      target_document: parsed.data.documentId,
+      owner_id: caller.sub,
+      location: parsed.data.location,
+    });
+    if (error) return fail('จัดเก็บหนังสือไม่สำเร็จ', 500);
+    if (!data) return fail('หนังสือจัดเก็บแล้ว หรือยังมีงานส่งต่อที่ดำเนินการไม่เสร็จ', 409);
+    return NextResponse.json({ location: data }, { headers });
+  }
+  if (body?.action === 'forward-ready') return forwardReadyDocument(caller, body);
+  const input = AssignmentSchema.safeParse(body);
   if (!input.success) return fail('กรุณาตรวจข้อมูลมอบหมายงาน', 400);
   const { documentId, assigneeId, role, dueDate, sourceWorkId } = input.data;
   if (sourceWorkId) {
@@ -356,6 +450,9 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (sourceError) return fail('ตรวจสอบงานต้นทางไม่สำเร็จ', 500);
     if (!source) return fail('ไม่พบงานที่คุณสามารถส่งต่อได้', 404);
+    if (getDocumentProposalAction(source.role_code)) {
+      return fail('กรุณาบันทึกผลตามประเภทการเสนอหนังสือ', 403);
+    }
     if (ACKNOWLEDGMENT_ONLY_ROLES.includes(source.role_code)) {
       return fail('งานนี้มีสิทธิ์รับทราบเท่านั้น', 403);
     }
@@ -445,6 +542,9 @@ export async function POST(request: Request) {
     return fail('งานต้นทางเปลี่ยนสถานะแล้ว', 409);
   if (error?.code === '23505') return fail('งานนี้ยังรอดำเนินการอยู่', 409);
   if (error?.code === '23514') {
+    if (error.message === 'Document has finished signing') {
+      return fail('เอกสารลงนามครบและเข้าสู่ขั้นตอนออกเลขแล้ว', 409);
+    }
     return fail(
       error.message === 'Document is waiting for numbering'
         ? 'เอกสารรอออกเลขหนังสือก่อนมอบหมายงานลงนามหรืออนุมัติ'
@@ -487,6 +587,10 @@ const DirectiveStepSchema = z.object({
   signatureCaptionHtml: DirectiveBlockTextSchema.optional(),
   ...DirectiveLineFormatSchema.shape,
   lineFormats: z.record(z.string().refine(readDirectiveLine), DirectiveLineFormatSchema).optional(),
+  lineText: z
+    .record(z.string().refine(readDirectiveLine), z.string().trim().min(1).max(2000).regex(/^[^\r\n]+$/))
+    .refine((lines) => Object.values(lines).reduce((length, value) => length + value.length, 0) <= DOCUMENT_BODY_HTML_LIMIT)
+    .optional(),
   position: z.string().refine((value) => Boolean(readDocumentSignaturePosition(value))).optional(),
 }).refine(({ signatureImage, signatureDate }) => Boolean(signatureImage) === Boolean(signatureDate));
 
@@ -608,6 +712,10 @@ export async function PATCH(request: Request) {
     if (!task || ACKNOWLEDGMENT_ONLY_ROLES.includes(task.role_code)) {
       return fail('ไม่มีสิทธิ์เกษียนงานนี้', 403);
     }
+    const action = getDocumentProposalAction(task.role_code);
+    if (action && action !== DOCUMENT_PROPOSAL_ACTIONS.instruct && action !== DOCUMENT_PROPOSAL_ACTIONS.approve) {
+      return fail('งานนี้ไม่มีสิทธิ์เกษียนหนังสือ', 403);
+    }
     const { data, error } = await supabaseAdmin.rpc('annotate_document_work', {
       target_school: caller.schoolId,
       target_work: input.data.id,
@@ -641,26 +749,105 @@ export async function PATCH(request: Request) {
   if (directives && ACKNOWLEDGMENT_ONLY_ROLES.includes(task.role_code)) {
     return fail('งานนี้มีสิทธิ์รับทราบเท่านั้น', 403);
   }
+  const proposalAction = getDocumentProposalAction(task.role_code);
+  const supportsReturn =
+    task.role_code === 'INCOMING_REVIEW' ||
+    proposalAction === DOCUMENT_PROPOSAL_ACTIONS.verify ||
+    proposalAction === DOCUMENT_PROPOSAL_ACTIONS.instruct;
+  if (proposalAction) {
+    const isApproval = proposalAction === DOCUMENT_PROPOSAL_ACTIONS.approve;
+    const validResult =
+      (isApproval && (result === 'approved' || result === 'rejected')) ||
+      (!isApproval && (result === 'done' || (result === 'returned' && supportsReturn)));
+    const canSubmitDirectives =
+      proposalAction === DOCUMENT_PROPOSAL_ACTIONS.instruct || (isApproval && result === 'approved');
+    if (!validResult || (directives && !canSubmitDirectives)) {
+      return fail('ผลดำเนินการไม่ตรงกับประเภทการเสนอหนังสือ', 400);
+    }
+    if (
+      !note &&
+      (result === 'rejected' ||
+        proposalAction === DOCUMENT_PROPOSAL_ACTIONS.comment ||
+        (result === 'done' && proposalAction === DOCUMENT_PROPOSAL_ACTIONS.instruct && !directives))
+    ) {
+      return fail('กรุณาระบุข้อความก่อนบันทึกผลการเสนอหนังสือ', 400);
+    }
+  }
+  if (proposalAction === DOCUMENT_PROPOSAL_ACTIONS.approve && result === 'approved') {
+    if (task.assignee_id !== caller.sub) return fail('ไม่มีสิทธิ์อนุมัติหนังสือฉบับนี้', 403);
+    const { data: document, error } = await supabaseAdmin
+      .from('school_user_documents')
+      .select('content, updated_at, incoming_registration')
+      .eq('school_id', caller.schoolId)
+      .eq('id', task.document_id)
+      .eq('status', 'submitted')
+      .maybeSingle();
+    if (error) return fail('โหลดเอกสารไม่สำเร็จ', 500);
+    if (!document?.content) return fail('เอกสารนี้ไม่อยู่ระหว่างเสนออนุมัติ', 409);
+
+    const slot = document.incoming_registration ? undefined : getProposalApprovalSignatureSlot(document.content, caller.sub);
+    if (slot) {
+      if (!signature || signature.slot !== slot.key) {
+        return fail('กรุณาลงชื่อในบล็อกเสนอหนังสือก่อนอนุมัติ', 400);
+      }
+      if (signature.revision !== document.updated_at || (directives && directives.revision !== signature.revision)) {
+        return fail('เอกสารเปลี่ยนแล้ว กรุณาโหลดใหม่ก่อนลงชื่อและอนุมัติ', 409);
+      }
+      const image = readDrawnDocumentSignature(signature.image);
+      const renderedBody = image && insertProposalApprovalSignature(document.content.bodyHtml, slot.index, image);
+      if (!renderedBody) return fail('ลายเซ็นหรือช่องลงชื่อไม่ถูกต้อง', 400);
+      if (renderedBody.length > DOCUMENT_BODY_HTML_LIMIT) {
+        return fail('เนื้อหาและลายเซ็นเกินขนาดที่เอกสารรองรับ', 400);
+      }
+      if (directives) {
+        return confirmDirectives(
+          caller,
+          { ...input.data, signature: undefined },
+          { ...document, content: { ...document.content, bodyHtml: renderedBody } },
+          task.assignee_name
+        );
+      }
+      const { data: completed, error: completeError } = await supabaseAdmin.rpc(
+        'confirm_document_work_directives',
+        {
+          target_school: caller.schoolId,
+          target_work: id,
+          sender: caller.sub,
+          expected_revision: signature.revision,
+          rendered_body: renderedBody,
+          directives: [],
+          work_result: 'approved',
+          work_note: note,
+          signature_slot: null,
+          signature_image: null,
+        }
+      );
+      if (completeError?.code === '23514' || (!completeError && !completed)) {
+        return fail('เอกสารเปลี่ยนแล้ว กรุณาโหลดใหม่ก่อนอนุมัติ', 409);
+      }
+      if (completeError) return fail('บันทึกลายเซ็นและผลอนุมัติไม่สำเร็จ', 500);
+      return NextResponse.json({ success: true, completed: true }, { headers });
+    }
+  }
+  if (task.role_code === 'SIGNATORY' && result === 'rejected') {
+    if (task.assignee_id !== caller.sub) return fail('ไม่มีสิทธิ์ปฏิเสธลงนามงานนี้', 403);
+    if (!note || signature || directives) return fail('กรุณาระบุเหตุผลที่ปฏิเสธลงนาม', 400);
+
+    const { data, error } = await supabaseAdmin.rpc('reject_document_signature_work', {
+      target_school: caller.schoolId,
+      target_work: id,
+      signer: caller.sub,
+      rejection_reason: note,
+    });
+    if (error?.code === 'PGRST202') return fail('ระบบบันทึกผลปฏิเสธลงนามยังไม่พร้อม', 503);
+    if (error) return fail('บันทึกผลปฏิเสธลงนามไม่สำเร็จ', 500);
+    if (!data) return fail('สถานะงานเปลี่ยนแล้ว กรุณาโหลดใหม่', 409);
+    return NextResponse.json({ success: true }, { headers });
+  }
   if (task.role_code === 'SIGNATORY') {
     if (!signature) return fail('กรุณาลงลายเซ็นก่อนยืนยัน', 400);
-    const image = readElectronicSignatureImage(signature.image);
-    const bytes = image ? decodeSignatureDataUrl(image) : null;
-    if (
-      !image ||
-      !bytes ||
-      bytes.length < 24 ||
-      bytes.toString('ascii', 12, 16) !== 'IHDR' ||
-      ![
-        [750, 195],
-        [1000, 260],
-        [1500, 390],
-        [2000, 520],
-      ].some(
-        ([width, height]) => bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height
-      )
-    ) {
-      return fail('รูปแบบลายเซ็นไม่ถูกต้อง', 400);
-    }
+    const image = readDrawnDocumentSignature(signature.image);
+    if (!image) return fail('รูปแบบลายเซ็นไม่ถูกต้อง', 400);
 
     const { data: document, error: documentError } = await supabaseAdmin
       .from('school_user_documents')
@@ -703,7 +890,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ success: true, completed: slots.length === 1 }, { headers });
   }
   if (signature) return fail('งานนี้ไม่มีสิทธิ์ลงลายเซ็น', 403);
-  if (task.role_code === 'INCOMING_REVIEW' && result === 'returned') {
+  if (supportsReturn && result === 'returned') {
     if (task.assignee_id !== caller.sub) return fail('ไม่มีสิทธิ์ส่งคืนงานนี้', 403);
     if (!note || directives) return fail('กรุณาระบุเหตุผลที่ไม่รับพิจารณา', 400);
     if (!task.sender_id) return fail('ไม่พบผู้ส่งหนังสือสำหรับส่งคืน', 409);
@@ -711,11 +898,10 @@ export async function PATCH(request: Request) {
     const [document, sender] = await Promise.all([
       supabaseAdmin
         .from('school_user_documents')
-        .select('content, updated_at')
+        .select('content, updated_at, incoming_registration')
         .eq('id', task.document_id)
         .eq('school_id', caller.schoolId)
         .eq('status', 'submitted')
-        .not('incoming_registration', 'is', null)
         .maybeSingle(),
       supabaseAdmin
         .from('app_users')
@@ -727,7 +913,12 @@ export async function PATCH(request: Request) {
         .maybeSingle(),
     ]);
     if (document.error || sender.error) return fail('ตรวจสอบข้อมูลส่งคืนไม่สำเร็จ', 500);
-    if (!document.data?.content) return fail('หนังสือฉบับนี้ส่งคืนไม่ได้แล้ว', 409);
+    if (
+      !document.data?.content ||
+      (!document.data.incoming_registration && document.data.content.selfSignBeforeSubmit !== true && !proposalAction)
+    ) {
+      return fail('หนังสือฉบับนี้ส่งคืนไม่ได้แล้ว', 409);
+    }
     if (
       !sender.data ||
       !(await canViewViaPermission(
@@ -765,7 +956,7 @@ export async function PATCH(request: Request) {
     if (error) return fail('ส่งหนังสือคืนไม่สำเร็จ', 500);
     return NextResponse.json({ success: true }, { headers });
   }
-  if ((task.role_code === 'APPROVER') === (result === 'done')) {
+  if (!proposalAction && (task.role_code === 'APPROVER') === (result === 'done')) {
     return fail('ผลดำเนินการไม่ตรงกับหน้าที่', 400);
   }
   if (directives) {

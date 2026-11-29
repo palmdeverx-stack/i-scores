@@ -48,12 +48,17 @@ export default function Layout({ children }: Props) {
   const workId = pathname.startsWith(workDetailPrefix)
     ? pathname.slice(workDetailPrefix.length)
     : '';
+  const schoolDocumentPrefix = `${paths.admin.documents.all}/`;
+  const isSchoolDocumentPreview =
+    pathname.startsWith(schoolDocumentPrefix) &&
+    /^[^/]+\/preview\/?$/.test(pathname.slice(schoolDocumentPrefix.length));
   const hideHeader =
     pathname === paths.admin.documents.detail('new') ||
-    correspondenceId === 'new' ||
+    ['new', 'outgoing/new'].includes(correspondenceId) ||
     pathname.startsWith(`${paths.admin.documents.templates}/`) ||
     Boolean(documentId && !documentId.includes('/')) ||
     isIncomingDetail ||
+    isSchoolDocumentPreview ||
     Boolean(workId && !workId.includes('/'));
 
   const subscriptionQuery = useSchoolSubscription(user?.school_id);

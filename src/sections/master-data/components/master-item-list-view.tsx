@@ -1,6 +1,7 @@
 'use client';
 
 import type { DocumentContactPerson } from 'src/lib/document-contact-groups';
+import type { DocumentProposalAction } from 'src/lib/document-proposal-types';
 import type { ExternalOrganizationDetails } from 'src/lib/external-organizations';
 import type { DocumentSourceRule, DocumentApprovalRoute } from 'src/lib/document-types';
 
@@ -20,6 +21,7 @@ import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Tooltip from '@mui/material/Tooltip';
 import TableRow from '@mui/material/TableRow';
+import MenuItem from '@mui/material/MenuItem';
 import FormGroup from '@mui/material/FormGroup';
 import FormLabel from '@mui/material/FormLabel';
 import TableBody from '@mui/material/TableBody';
@@ -37,6 +39,7 @@ import FormHelperText from '@mui/material/FormHelperText';
 import TableContainer from '@mui/material/TableContainer';
 import TablePagination from '@mui/material/TablePagination';
 
+import { DOCUMENT_PROPOSAL_ACTIONS, DocumentProposalActionSchema } from 'src/lib/document-proposal-types';
 import {
   ExternalOrganizationDetailsSchema,
   EMPTY_EXTERNAL_ORGANIZATION_DETAILS,
@@ -53,6 +56,7 @@ import {
   allowsInternalOrganizations,
   DEFAULT_DOCUMENT_APPROVAL_ROUTE,
   documentSourceRuleFromSelection,
+  DOCUMENT_NUMBERING_TIMING_LABELS,
 } from 'src/lib/document-types';
 
 import { RemixIcon } from 'src/components/remix-icon';
@@ -76,6 +80,7 @@ type MasterItem = {
   description?: string | null;
   details?: ExternalOrganizationDetails | null;
   source_rule?: DocumentSourceRule;
+  action?: DocumentProposalAction;
   approval_route?: DocumentApprovalRoute | null;
   sort_order?: number;
   is_active: boolean;
@@ -98,6 +103,7 @@ const ItemSchema = z.object({
       }
     })
     .optional(),
+  action: DocumentProposalActionSchema.optional(),
   approvalRoute: DocumentApprovalRouteSchema.optional(),
   allowInternal: z.boolean(),
   allowExternal: z.boolean(),
@@ -128,6 +134,7 @@ type Props<TItem extends MasterItem> = {
   showDescription?: boolean;
   showSourceRule?: boolean;
   showApprovalRoute?: boolean;
+  showProposalAction?: boolean;
   showExternalOrganizationDetails?: boolean;
   showSortOrder?: boolean;
   readOnly?: boolean;
@@ -141,6 +148,7 @@ type Props<TItem extends MasterItem> = {
     description?: string;
     sourceRule?: DocumentSourceRule;
     approvalRoute?: DocumentApprovalRoute;
+    action?: DocumentProposalAction;
     details?: ExternalOrganizationDetails;
     people?: DocumentContactPerson[];
   }) => Promise<TItem>;
@@ -154,6 +162,7 @@ type Props<TItem extends MasterItem> = {
       description?: string;
       sourceRule?: DocumentSourceRule;
       approvalRoute?: DocumentApprovalRoute;
+    action?: DocumentProposalAction;
       details?: ExternalOrganizationDetails;
       people?: DocumentContactPerson[];
     }
@@ -172,6 +181,7 @@ export function MasterItemListView<TItem extends MasterItem>({
   showDescription = false,
   showSourceRule = false,
   showApprovalRoute = false,
+  showProposalAction = false,
   showExternalOrganizationDetails = false,
   showSortOrder = true,
   readOnly = false,
@@ -256,6 +266,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       description: '',
       details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
       approvalRoute: showApprovalRoute ? DEFAULT_DOCUMENT_APPROVAL_ROUTE : undefined,
+      action: showProposalAction ? 'instruct' : undefined,
       allowInternal: false,
       allowExternal: false,
       sortOrder: '0',
@@ -350,6 +361,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       description: '',
       details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
       approvalRoute: showApprovalRoute ? DEFAULT_DOCUMENT_APPROVAL_ROUTE : undefined,
+      action: showProposalAction ? 'instruct' : undefined,
       allowInternal: false,
       allowExternal: false,
       sortOrder: '0',
@@ -368,6 +380,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       description: '',
       details: showExternalOrganizationDetails ? EMPTY_EXTERNAL_ORGANIZATION_DETAILS : undefined,
       approvalRoute: showApprovalRoute ? DEFAULT_DOCUMENT_APPROVAL_ROUTE : undefined,
+      action: showProposalAction ? 'instruct' : undefined,
       allowInternal: false,
       allowExternal: false,
       sortOrder: String(filteredItems.length * 10 + 10),
@@ -388,6 +401,7 @@ export function MasterItemListView<TItem extends MasterItem>({
       details: showExternalOrganizationDetails
         ? (item.details ?? EMPTY_EXTERNAL_ORGANIZATION_DETAILS)
         : undefined,
+      action: item.action,
       approvalRoute: showApprovalRoute
         ? { ...DEFAULT_DOCUMENT_APPROVAL_ROUTE, ...item.approval_route }
         : undefined,
@@ -407,7 +421,8 @@ export function MasterItemListView<TItem extends MasterItem>({
     Number(showCode) +
     Number(showSortOrder) +
     Number(showSourceRule) +
-    Number(showApprovalRoute);
+    Number(showApprovalRoute) +
+    Number(showProposalAction);
 
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
@@ -473,7 +488,8 @@ export function MasterItemListView<TItem extends MasterItem>({
                 {showCode && <TableCell>รหัสระบบ</TableCell>}
                 {showSortOrder && <TableCell align="center">ลำดับ</TableCell>}
                 {showSourceRule && <TableCell>เลือกหน่วยงานภายนอก</TableCell>}
-                {showApprovalRoute && <TableCell>หลังอนุมัติ</TableCell>}
+                {showProposalAction && <TableCell>การดำเนินการของผู้รับ</TableCell>}
+                {showApprovalRoute && <TableCell>การออกเลขและปลายทาง</TableCell>}
                 <TableCell align="center">สถานะ</TableCell>
                 <TableCell align="right">จัดการ</TableCell>
               </TableRow>
@@ -531,6 +547,9 @@ export function MasterItemListView<TItem extends MasterItem>({
                       />
                     </TableCell>
                   )}
+                  {showProposalAction && (
+                    <TableCell>{item.action ? DOCUMENT_PROPOSAL_ACTIONS[item.action].label : '—'}</TableCell>
+                  )}
                   {showApprovalRoute && (
                     <TableCell>
                       <Stack spacing={0.5} alignItems="flex-start">
@@ -554,9 +573,9 @@ export function MasterItemListView<TItem extends MasterItem>({
                         {(item.approval_route?.numbering === 'issue' ||
                           item.approval_route?.numbering === 'department') && (
                           <Typography variant="caption" color="text.secondary">
-                            {item.approval_route.numberingTiming === 'before_signing'
-                              ? 'ก่อนส่งลงนาม'
-                              : 'หลังอนุมัติ'}
+                            {DOCUMENT_NUMBERING_TIMING_LABELS[
+                              item.approval_route.numberingTiming ?? 'after_approval'
+                            ]}
                           </Typography>
                         )}
                         <Typography variant="caption" color="text.secondary">
@@ -711,6 +730,13 @@ export function MasterItemListView<TItem extends MasterItem>({
                 multiline
                 minRows={showApprovalRoute ? 2 : 3}
               />
+            )}
+            {showProposalAction && (
+              <Field.Select name="action" label="การดำเนินการของผู้รับ" required>
+                {Object.entries(DOCUMENT_PROPOSAL_ACTIONS).map(([action, { label }]) => (
+                  <MenuItem value={action} key={action}>{label}</MenuItem>
+                ))}
+              </Field.Select>
             )}
             {showSourceRule && (
               <FormControl component="fieldset" variant="standard">

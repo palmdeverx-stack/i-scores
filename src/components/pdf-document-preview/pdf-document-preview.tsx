@@ -164,12 +164,14 @@ function PdfPreviewFrame({
   fileName,
   url,
   showPrint,
+  printUrl = url,
   children,
 }: {
   label: string;
   fileName: string;
   url: string | null;
   showPrint?: boolean;
+  printUrl?: string | null;
   children: ReactNode;
 }) {
   return (
@@ -188,7 +190,7 @@ function PdfPreviewFrame({
           {label}
         </Typography>
         <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-          {showPrint && <PdfPrintButton fileName={fileName} key={url} url={url} />}
+          {showPrint && <PdfPrintButton fileName={fileName} key={printUrl} url={printUrl} />}
           <Button
             component="a"
             href={url ?? undefined}
@@ -214,6 +216,7 @@ export function PdfFilePreview({
   renderPageOverlay,
   loading,
   downloadUrl = url,
+  showPrint = false,
 }: {
   url: string;
   fileName: string;
@@ -222,9 +225,10 @@ export function PdfFilePreview({
   renderPageOverlay?: (page: number) => ReactNode;
   loading?: ReactNode;
   downloadUrl?: string | null;
+  showPrint?: boolean;
 }) {
   return (
-    <PdfPreviewFrame label={label} fileName={fileName} url={downloadUrl}>
+    <PdfPreviewFrame label={label} fileName={fileName} url={downloadUrl} showPrint={showPrint} printUrl={url}>
       <PdfPages
         key={url}
         url={url}

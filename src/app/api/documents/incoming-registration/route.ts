@@ -574,17 +574,17 @@ export async function GET(request: Request) {
   }
   const id = z.uuid().safeParse(rawId);
   if (!id.success) return invalid('รหัสเอกสารไม่ถูกต้อง');
-  const { data, error } = await supabaseAdmin
-    .from('school_user_documents')
-    .select('incoming_registration')
-    .eq('school_id', caller.schoolId)
-    .eq('created_by', caller.sub)
-    .eq('id', id.data)
-    .maybeSingle();
-  if (error) return invalid('อ่านข้อมูลหนังสือรับไม่สำเร็จ', 500);
-  if (!data?.incoming_registration) return invalid('ไม่พบทะเบียนหนังสือรับ', 404);
   const download = params.get('download') === '1';
   const preview = params.get('preview') === '1';
+  const schoolScope = params.get('scope') === 'school' && (download || preview);
+  const query = supabaseAdmin
+    .from('school_user_documents')
+    .select('incoming_registration, created_by')
+    .eq('school_id', caller.schoolId)
+    .eq('id', id.data);
+  const { data, error } = await (schoolScope ? query : query.eq('created_by', caller.sub)).maybeSingle();
+  if (error) return invalid('อ่านข้อมูลหนังสือรับไม่สำเร็จ', 500);
+  if (!data?.incoming_registration) return invalid('ไม่พบทะเบียนหนังสือรับ', 404);
   if (!download && !preview) {
     return NextResponse.json(
       { registration: data.incoming_registration },
@@ -597,7 +597,7 @@ export async function GET(request: Request) {
   const fileName = data?.incoming_registration?.documentFile?.name;
   if (!fileName) return invalid('ไม่พบไฟล์ต้นฉบับ', 404);
   const storage = supabaseAdmin.storage.from(INCOMING_DOCUMENT_BUCKET);
-  const path = incomingDocumentPath(caller.schoolId, caller.sub, id.data);
+  const path = incomingDocumentPath(caller.schoolId, data.created_by, id.data);
   const registration = data.incoming_registration;
   if ((preview && !download) || registration.receiptStampSchoolName) {
     const { data: file, error: storageError } = await storage.download(path);

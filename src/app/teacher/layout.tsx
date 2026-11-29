@@ -41,11 +41,14 @@ type Props = {
 export default function Layout({ children }: Props) {
   const { user } = useAuthContext();
   const pathname = usePathname();
-  const workDetailPrefix = `${paths.teacher.documents.work}/`;
-  const workId = pathname.startsWith(workDetailPrefix)
-    ? pathname.slice(workDetailPrefix.length)
-    : '';
-  const hideHeader = Boolean(workId && !workId.includes('/'));
+  const hideHeader =
+    pathname === paths.teacher.documents.detail('new') ||
+    [paths.teacher.documents.work, paths.teacher.documents.my].some((basePath) => {
+      const prefix = `${basePath}/`;
+      if (!pathname.startsWith(prefix)) return false;
+      const id = pathname.slice(prefix.length);
+      return Boolean(id && !id.includes('/'));
+    });
   const subscriptionQuery = useSchoolSubscription(user?.school_id);
   const uiSettingsQuery = useSystemUiSettings(Boolean(user));
   const navData = useMemo(() => {

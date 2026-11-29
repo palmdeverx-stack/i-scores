@@ -220,7 +220,7 @@ const rawNavData: NavSectionProps['data'] = [
   },
   {
     subheader: 'งานเอกสาร',
-    items: createDocumentNav(paths.admin.documents),
+    items: createDocumentNav(paths.admin.documents, paths.admin.documents.all),
   },
   {
     subheader: 'บุคลากรและนักเรียน',

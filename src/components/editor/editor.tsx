@@ -26,9 +26,13 @@ import FormHelperText from '@mui/material/FormHelperText';
 
 import { DIRECTIVE_SIGNATURE_IMAGE_ALT } from 'src/lib/document-image';
 import { DOCUMENT_HEADING_FONT_SIZES } from 'src/lib/document-text-format';
-import { DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE } from 'src/lib/document-directive-block';
 import { readDocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 import { documentEditorText, sanitizeDocumentRichText } from 'src/lib/document-rich-text';
+import {
+  PROPOSAL_BLOCK_ID,
+  DIRECTIVE_LINE_ATTRIBUTE,
+  DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE,
+} from 'src/lib/document-directive-block';
 import {
   DOCUMENT_SIGNATURE_LINE_HEIGHT,
   DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
@@ -119,6 +123,9 @@ export function Editor({
   onDocumentDateChange,
   documentSidebar,
   documentSignatures,
+  actionableSignatureSlots,
+  proposalApprovalSignatureSlot,
+  onSignDocumentSlot,
   canEditDirective,
   onEditDirective,
   documentPage,
@@ -148,10 +155,14 @@ export function Editor({
     );
   }, []);
   const directiveControlRef = useRef(canEditDirective);
+  const signSlotRef = useRef(onSignDocumentSlot);
   const directiveControlsEnabled = Boolean(canEditDirective);
   useEffect(() => {
     directiveControlRef.current = canEditDirective;
   }, [canEditDirective]);
+  useEffect(() => {
+    signSlotRef.current = onSignDocumentSlot;
+  }, [onSignDocumentSlot]);
   const rulerRef = useRef<HTMLDivElement>(null);
   const landscape = documentPage?.landscape;
   const paper = DOCUMENT_PAPER_SIZES[documentPage?.size ?? 'A4'];
@@ -303,6 +314,7 @@ export function Editor({
           DocumentParagraphFormat,
           DocumentSignatureDrag.configure({
             canEditDirective: (id: string) => directiveControlRef.current?.(id) ?? false,
+            onSignDocumentSlot: (slot: string) => signSlotRef.current?.(slot),
           }),
           DocumentPagination,
           DocumentTableEdges,
@@ -338,10 +350,15 @@ export function Editor({
     if (!editor || editor.isDestroyed || !documentFormat) return;
     editor.view.dispatch(
       editor.state.tr
-        .setMeta(documentSignatureDisplayKey, readDocumentElectronicSignatures(documentSignatures))
+        .setMeta(documentSignatureDisplayKey, {
+          signatures: readDocumentElectronicSignatures(documentSignatures),
+          actionableSlots: new Set(actionableSignatureSlots),
+          actionLabel: editable ? 'ลงนามด้วยตนเอง' : 'ลงนามเอกสาร',
+          proposalApprovalSlot: proposalApprovalSignatureSlot,
+        })
         .setMeta('addToHistory', false)
     );
-  }, [editor, documentFormat, documentSignatures]);
+  }, [editor, documentFormat, documentSignatures, actionableSignatureSlots, proposalApprovalSignatureSlot, editable]);
 
   const headerSession =
     activeRegionPage === null
@@ -435,8 +452,9 @@ export function Editor({
     [editor]
   );
 
+  const syncDocumentContent = directiveControlsEnabled || (documentFormat && !editable);
   useEffect(() => {
-    if (!editor || editor.isDestroyed || !directiveControlsEnabled) return;
+    if (!editor || editor.isDestroyed || !syncDocumentContent) return;
     const { doc, tr } = editor.state;
     const next = createDocument(initialContent, editor.schema);
     if (doc.eq(next)) return;
@@ -471,10 +489,10 @@ export function Editor({
         .setMeta('preventUpdate', true)
         .setMeta('addToHistory', false)
     );
-  }, [editor, directiveControlsEnabled, initialContent]);
+  }, [editor, syncDocumentContent, initialContent]);
 
   useEffect(() => {
-    if (directiveControlsEnabled) return undefined;
+    if (syncDocumentContent) return undefined;
 
     const timer = setTimeout(() => {
       if (!editor?.isDestroyed && editor?.isEmpty && initialContent !== '<p></p>') {
@@ -483,7 +501,7 @@ export function Editor({
       }
     }, 200);
     return () => clearTimeout(timer);
-  }, [initialContent, editor, documentFormat, directiveControlsEnabled]);
+  }, [initialContent, editor, documentFormat, syncDocumentContent]);
 
   useEffect(() => {
     if (resetValue && !initialContent) {
@@ -565,7 +583,8 @@ export function Editor({
         <EditorRoot
           className={mergeClasses([editorClasses.root, className], {
             [editorClasses.state.error]: !!error,
-            [editorClasses.state.disabled]: !editable && !documentSidebar && !directiveControlsEnabled,
+            [editorClasses.state.disabled]:
+              !editable && !documentFormat && !documentSidebar && !directiveControlsEnabled,
             [editorClasses.state.fullscreen]: fullscreen,
           })}
           sx={[
@@ -787,13 +806,24 @@ export function Editor({
                     pt: editable || directiveControlsEnabled ? 4 : 1,
                     pb: 1,
                     overflowWrap: 'anywhere',
+                    ...(editable && {
+                      '@media (hover: hover) and (pointer: fine)': {
+                        '&:not(:hover):not(:focus-within)': {
+                          borderColor: 'transparent',
+                          [`& .${DOCUMENT_SIGNATURE_CONTROLS_CLASS}`]: {
+                            opacity: 0,
+                            pointerEvents: 'none',
+                          },
+                        },
+                      },
+                    }),
                   },
-                [`& p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]:has(.${DOCUMENT_SIGNATURE_PREVIEW_CLASS} img)`]: {
-                  borderColor: 'transparent',
-                },
-                ...(directiveControlsEnabled && {
-                  [`& p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}], & p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]:hover, & p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]:focus-within`]:
-                    { borderColor: 'transparent' },
+                ...(!editable && {
+                  [`& p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}], & p[${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}]:not(:has([data-directive-controls]))`]:
+                    {
+                      borderColor: 'transparent',
+                      '&:hover, &:focus-within': { borderColor: 'transparent' },
+                    },
                 }),
                 [`& td p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}], & th p[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]`]:
                   { marginInline: 'auto' },
@@ -804,6 +834,13 @@ export function Editor({
                 [`& p[${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}]`]: {
                   pt: editable ? 4.5 : 1,
                   '&:has([data-directive-controls])': { pt: 4.5 },
+                },
+                [`& p[${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}="${PROPOSAL_BLOCK_ID}"] span:nth-child(3n + 1 of [${DIRECTIVE_LINE_ATTRIBUTE}])`]: {
+                  display: 'inline-block',
+                  maxWidth: '100%',
+                  verticalAlign: 'bottom',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
                 },
                 [`& .${DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS}`]: {
                   position: 'relative',
@@ -818,13 +855,20 @@ export function Editor({
                   display: 'grid',
                   placeItems: 'center',
                   height: 28,
-                  border: '1px dashed',
-                  borderColor: 'divider',
+                  border: 0,
                   borderRadius: 0.5,
                   color: 'text.secondary',
+                  fontFamily: 'inherit',
                   fontSize: 12,
                   pointerEvents: 'none',
-                  '&:has(img)': { border: 0 },
+                  '&[data-sign-document-slot]': {
+                    bgcolor: 'primary.lighter',
+                    color: 'primary.main',
+                    cursor: 'pointer',
+                    pointerEvents: 'auto',
+                    '&:hover': { bgcolor: 'primary.light', color: 'primary.contrastText' },
+                    '&:focus-visible': { outline: '2px solid', outlineOffset: 2 },
+                  },
                   '& img': { width: 'min(180px, 100%)', height: '100%', objectFit: 'contain' },
                 },
                 [`& p[${DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE}]`]: {
@@ -892,7 +936,8 @@ export function Editor({
                   }
                 />
               )}
-              {!inlineDocument && (editable || (!documentSidebar && !directiveControlsEnabled)) && (
+              {!inlineDocument &&
+                (editable || (!documentFormat && !documentSidebar && !directiveControlsEnabled)) && (
                 <Toolbar
                   editor={toolbarEditor ?? editor}
                   fullItem={fullItem}

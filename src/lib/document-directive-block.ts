@@ -1,7 +1,7 @@
 import type { DefaultTreeAdapterTypes } from 'parse5';
 import type { DocumentFontFamily } from './document-text-format';
 
-import { parseFragment, defaultTreeAdapter } from 'parse5';
+import { serialize, parseFragment, defaultTreeAdapter } from 'parse5';
 
 import { escapeHtml } from './escape-html';
 import { formatElectronicSignatureDate } from './document-electronic-signatures';
@@ -12,12 +12,14 @@ import {
   DOCUMENT_FONT_SIZES,
   DOCUMENT_FONT_FAMILIES,
   readDocumentTextStyles,
+  DEFAULT_DOCUMENT_FONT_SIZE,
   DEFAULT_DOCUMENT_FONT_FAMILY,
 } from './document-text-format';
 import {
   readDocumentSignatureDate,
   readDocumentDirectiveBlock,
   readDocumentSignaturePosition,
+  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
   DOCUMENT_SIGNATURE_DATE_ATTRIBUTE,
   DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE,
   DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
@@ -47,6 +49,8 @@ export type DirectiveTextFormatting = {
   transform?: (typeof DIRECTIVE_TEXT_TRANSFORMS)[number];
   link?: string;
 };
+
+export const PROPOSAL_BLOCK_ID = 'c8cb55e7-a992-423e-bdcb-62866fb4d308';
 
 export const DIRECTIVE_LINE_ATTRIBUTE = 'data-document-directive-line';
 export const DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE = 'data-document-directive-line-alignment';
@@ -91,6 +95,110 @@ const legacyDirectiveBlockKeys: Record<string, string> = {
   deputyDirector: '00000000-0000-4000-8000-000000000002',
   director: '00000000-0000-4000-8000-000000000003',
 };
+
+export function isProposalSignatureLine(text: string) {
+  return /^ลงชื่อ\s+\.{3,}$/.test(text.trim());
+}
+
+function findProposalApprovalLine(bodyHtml: string | undefined, index: number) {
+  const root = parseFragment(bodyHtml ?? '');
+
+  function textFrom(node: DefaultTreeAdapterTypes.ChildNode): string {
+    if (defaultTreeAdapter.isTextNode(node)) return node.value;
+    if (defaultTreeAdapter.isElementNode(node)) return node.childNodes.map(textFrom).join('');
+    return '';
+  }
+
+  for (const block of root.childNodes) {
+    if (
+      !defaultTreeAdapter.isElementNode(block) ||
+      block.tagName !== 'p' ||
+      !block.attrs.some(({ name, value }) => name === DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE && value === PROPOSAL_BLOCK_ID)
+    ) continue;
+
+    const lines: DefaultTreeAdapterTypes.ChildNode[][] = [[]];
+    for (const child of block.childNodes) {
+      if (defaultTreeAdapter.isElementNode(child) && child.tagName === 'br') lines.push([]);
+      else lines[lines.length - 1].push(child);
+    }
+    const line = lines.filter((nodes) => isProposalSignatureLine(nodes.map(textFrom).join('')))[index]?.[0];
+    if (line) return { root, block, line };
+  }
+  return undefined;
+}
+
+export function getProposalApprovalSignatureSlot(
+  content: { bodyHtml?: string; incomingReviewerIds?: string[] } | null | undefined,
+  reviewerId: string
+) {
+  const index = content?.incomingReviewerIds?.indexOf(reviewerId) ?? -1;
+  return index >= 0 && findProposalApprovalLine(content?.bodyHtml, index)
+    ? { key: `${PROPOSAL_BLOCK_ID}:${reviewerId}`, index }
+    : undefined;
+}
+
+export function insertProposalApprovalSignature(
+  bodyHtml: string | undefined,
+  index: number,
+  signatureImage: string
+) {
+  const match = findProposalApprovalLine(bodyHtml, index);
+  const image = readDocumentImageSource(signatureImage);
+  if (!match || !image) return undefined;
+
+  const { root, block, line } = match;
+  const fragment = parseFragment(
+    `<img src="${escapeHtml(image)}" alt="${DIRECTIVE_SIGNATURE_IMAGE_ALT}" width="150" height="39"><br>`
+  );
+  for (const child of [...fragment.childNodes]) {
+    defaultTreeAdapter.detachNode(child);
+    defaultTreeAdapter.insertBefore(block, child, line);
+  }
+  return serialize(root);
+}
+
+export function getDocumentBodyTypography(bodyHtml?: string) {
+  type Typography = { fontFamily: DocumentFontFamily; fontSize: number };
+  const defaults: Typography = {
+    fontFamily: DEFAULT_DOCUMENT_FONT_FAMILY,
+    fontSize: DEFAULT_DOCUMENT_FONT_SIZE,
+  };
+  const samples = new Map<string, { typography: Typography; length: number }>();
+
+  function collect(node: DefaultTreeAdapterTypes.ChildNode, inherited: Typography) {
+    if (defaultTreeAdapter.isTextNode(node)) {
+      const length = node.value.replace(/\s/g, '').length;
+      if (!length) return;
+      const key = `${inherited.fontFamily}:${inherited.fontSize}`;
+      const sample = samples.get(key);
+      if (sample) sample.length += length;
+      else samples.set(key, { typography: inherited, length });
+      return;
+    }
+    if (!defaultTreeAdapter.isElementNode(node) || /^h[1-6]$/.test(node.tagName)) return;
+    if (node.attrs.some(({ name }) =>
+      name === DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE || name === DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE
+    )) return;
+
+    const style = readDocumentTextStyles(node.attrs.find(({ name }) => name === 'style')?.value);
+    const typography = {
+      fontFamily: style.fontFamily ?? inherited.fontFamily,
+      fontSize: style.fontSize ?? inherited.fontSize,
+    };
+    node.childNodes.forEach((child) => collect(child, typography));
+  }
+
+  parseFragment(bodyHtml ?? '').childNodes.forEach((node) => collect(node, defaults));
+  let selected = defaults;
+  let longest = 0;
+  for (const { typography, length } of samples.values()) {
+    if (length > longest) {
+      selected = typography;
+      longest = length;
+    }
+  }
+  return selected;
+}
 
 export function directiveBlockKey(id: string) {
   return legacyDirectiveBlockKeys[id] ?? id;
@@ -172,6 +280,7 @@ export function documentDirectiveBlockHtml({
   signatureImage,
   signatureDate,
   signedByName,
+  signaturePlaceholders,
   position,
   blockDate,
   blockTextHtml,
@@ -181,6 +290,7 @@ export function documentDirectiveBlockHtml({
   fontSize,
   formatting,
   lineFormats,
+  lineText,
 }: {
   id: string;
   name: string;
@@ -190,6 +300,7 @@ export function documentDirectiveBlockHtml({
   signatureImage?: string;
   signatureDate?: string;
   signedByName?: string;
+  signaturePlaceholders?: string[];
   position?: string;
   blockDate?: string;
   blockTextHtml?: string;
@@ -199,22 +310,29 @@ export function documentDirectiveBlockHtml({
   fontSize?: number;
   formatting?: DirectiveTextFormatting;
   lineFormats?: Record<string, DirectiveLineFormat>;
+  lineText?: Record<string, string>;
 }) {
   const blockId = readDocumentDirectiveBlock(directiveBlockKey(id));
   if (!blockId) return '';
-  const lines = [
-    ...(addressee ? [{ id: 'addressee', value: `เรียน ${addressee}` }] : []),
-    ...(!blockTextHtml
-      ? [
-          { id: 'title', value: name },
-          ...(details?.split(/\r?\n/).map((value, index) => ({ id: `detail-${index}`, value })) ??
-            []),
-        ]
-      : []),
-    ...(!blockTextHtml || !blockTextIncludesAssignee
-      ? [{ id: 'assignee', value: `ผู้รับผิดชอบ ${assignee}` }]
-      : []),
-  ];
+  const lines = signaturePlaceholders?.length
+    ? signaturePlaceholders.flatMap((signer, index) => [
+        { id: `detail-${index * 3}`, value: 'ลงชื่อ ................................................' },
+        { id: `detail-${index * 3 + 1}`, value: `(${signer})` },
+        { id: `detail-${index * 3 + 2}`, value: name },
+      ])
+    : [
+        ...(addressee ? [{ id: 'addressee', value: `เรียน ${addressee}` }] : []),
+        ...(!blockTextHtml
+          ? [
+              { id: 'title', value: name },
+              ...(details?.split(/\r?\n/).map((value, index) => ({ id: `detail-${index}`, value })) ??
+                []),
+            ]
+          : []),
+        ...(!blockTextHtml || !blockTextIncludesAssignee
+          ? [{ id: 'assignee', value: `ผู้รับผิดชอบ ${assignee}` }]
+          : []),
+      ];
   const image = readDocumentImageSource(signatureImage);
   const date = readDocumentSignatureDate(blockDate);
   const positionAttribute = readDocumentSignaturePosition(position)
@@ -223,6 +341,7 @@ export function documentDirectiveBlockHtml({
   const dateAttribute = date ? ` ${DOCUMENT_SIGNATURE_DATE_ATTRIBUTE}="${date}"` : '';
   const textAlign = DIRECTIVE_ALIGNMENTS.includes(alignment) ? alignment : 'center';
   function renderLine({ id: lineId, value }: { id: string; value: string }) {
+    value = lineText?.[lineId] ?? value;
     if (!value) return '';
     const line = lineFormats?.[lineId];
     const {

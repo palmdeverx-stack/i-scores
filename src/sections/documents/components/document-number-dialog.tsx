@@ -83,8 +83,8 @@ export function DocumentNumberDialog({
   const [issuance, unit] = useWatch({ control: methods.control, name: ['issuance', 'unit'] });
   const departments = useDocumentMasterOptions('departments', schoolId, !canChooseIssuance);
   const validUnit = departments.data?.some(({ id }) => id === unit);
-  const shouldPreview =
-    canChooseIssuance && (issuance === 'onSave' || (issuance === 'department' && validUnit));
+  const shouldPreview = canChooseIssuance && (issuance !== 'department' || validUnit);
+  const isIssuing = issuance !== 'later';
   const previewUnit = issuance === 'department' ? unit : '';
   const preview = useQuery({
     queryKey: ['document-number-preview', schoolId, previewUnit],
@@ -99,7 +99,7 @@ export function DocumentNumberDialog({
       return (await response.json()) as { current: string | null; next: string | null };
     },
   });
-  const exhausted = Boolean(shouldPreview && preview.data && !preview.data.next);
+  const exhausted = Boolean(isIssuing && shouldPreview && preview.data && !preview.data.next);
   const submit = methods.handleSubmit((values) => {
     if (canApply && !exhausted && (values.issuance !== 'department' || validUnit)) onApply(values);
   });
@@ -173,18 +173,22 @@ export function DocumentNumberDialog({
                       ) : (
                         preview.data && (
                           <>
-                            <Typography variant="body2" color="text.secondary">
-                              เลขปัจจุบัน{' '}
+                            <Typography variant="caption" color="text.secondary">
+                              {issuance === 'department' ? 'เลขที่หนังสือล่าสุดของฝ่าย' : 'เลขที่หนังสือกลางล่าสุด'}
+                            </Typography>
+                            <Typography variant="subtitle2">
                               {preview.data.current == null
                                 ? 'ยังไม่มีเลข'
                                 : toThaiDigits(preview.data.current)}
                             </Typography>
-                            <Typography variant="subtitle2">
-                              {preview.data.next
-                                ? `คาดว่าจะออกเลข ${toThaiDigits(preview.data.next)}`
-                                : 'ชุดเลขนี้เต็มแล้ว'}
-                            </Typography>
-                            {preview.data.next && (
+                            {isIssuing && (
+                              <Typography variant="body2">
+                                {preview.data.next
+                                  ? `คาดว่าจะออกเลข ${toThaiDigits(preview.data.next)}`
+                                  : 'ชุดเลขนี้เต็มแล้ว'}
+                              </Typography>
+                            )}
+                            {isIssuing && preview.data.next && (
                               <Typography variant="caption" color="text.secondary">
                                 เลขจริงอาจเปลี่ยนหากมีการออกเลขก่อนบันทึก
                               </Typography>

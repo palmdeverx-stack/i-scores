@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { parseFragment, defaultTreeAdapter as tree } from 'parse5';
 
 import { escapeHtml } from 'src/lib/escape-html';
+import { toThaiDigits } from 'src/lib/document-numbering';
 import { DOCUMENT_BODY_HTML_LIMIT } from 'src/lib/document-image';
 import { documentEditorText, sanitizeDocumentRichText } from 'src/lib/document-rich-text';
 import {
@@ -113,6 +114,7 @@ export const DocumentContentSchema = z.object({
   attachmentFiles: z.array(DocumentAttachmentSchema).max(DOCUMENT_ATTACHMENT_LIMIT).optional(),
   dueDate: IncomingRegistrationSchema.shape.dueDate.optional(),
   directivePlan: DocumentDirectivePlanSchema.nullish(),
+  selfSignBeforeSubmit: z.boolean().optional(),
   incomingProposalSubject: IncomingProposalSubjectSchema.optional(),
   incomingReviewerIds: IncomingReviewerIdsSchema.optional(),
   incomingSendToRecipientGroup: z.boolean().optional(),
@@ -329,7 +331,7 @@ export function templateDocumentHtml(template: SchoolDocumentTemplate, content: 
   return [
     `<h2 style="text-align:center">${escapeHtml(template.name)}</h2>`,
     memo ? line('ส่วนราชการ', content.department) : line('โรงเรียน', content.schoolName),
-    line('ที่', content.documentNumber),
+    line('ที่', toThaiDigits(content.documentNumber)),
     line('วันที่', date),
     line('เรื่อง', content.subject),
     line('เรียน', content.recipient),

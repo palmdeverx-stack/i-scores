@@ -40,6 +40,7 @@ function requiredApiFeatures(role: SessionRole, pathname: string): string[] {
       '/api/documents/type-options',
       '/api/documents/system-templates',
       '/api/documents/directive-types',
+      '/api/documents/proposal-types',
       '/api/documents/external-organizations',
       '/api/documents/contact-groups',
       '/api/documents/signature-roles',
@@ -53,7 +54,7 @@ function requiredApiFeatures(role: SessionRole, pathname: string): string[] {
   }
   if (
     role === 'school_admin' &&
-    /^\/api\/admin\/(?:document-types|external-organizations|document-contact-groups|document-signature-roles|document-directive-types)(?:\/|$)/.test(
+    /^\/api\/admin\/(?:document-types|external-organizations|document-contact-groups|document-signature-roles|document-directive-types|document-proposal-types)(?:\/|$)/.test(
       pathname
     )
   ) {

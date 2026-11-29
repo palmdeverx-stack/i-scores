@@ -197,6 +197,7 @@ export const paths = {
     masterData: {
       externalOrganizations: `${ROOTS.ADMIN}/master-data/external-organizations`,
       documentFields: `${ROOTS.ADMIN}/master-data/document-fields`,
+      documentProposalTypes: `${ROOTS.ADMIN}/master-data/document-proposal-types`,
       documentDirectiveTypes: `${ROOTS.ADMIN}/master-data/document-directive-types`,
       documentSignatureRoles: `${ROOTS.ADMIN}/master-data/document-signature-roles`,
       documentContactGroups: `${ROOTS.ADMIN}/master-data/document-contact-groups`,
@@ -271,6 +272,7 @@ export const paths = {
     documents: {
       root: `${ROOTS.ADMIN}/documents`,
       my: `${ROOTS.ADMIN}/documents/my`,
+      all: `${ROOTS.ADMIN}/documents/all`,
       externalCorrespondence: `${ROOTS.ADMIN}/documents/external-correspondence`,
       work: `${ROOTS.ADMIN}/documents/work`,
       reserve: `${ROOTS.ADMIN}/documents/reserve`,

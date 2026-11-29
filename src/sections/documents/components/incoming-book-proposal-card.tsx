@@ -1,5 +1,7 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 import { z } from 'zod';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -21,6 +23,8 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
+import { DOCUMENT_PROPOSAL_TYPES_QUERY_KEY } from 'src/lib/document-proposal-types';
+
 import { Field } from 'src/components/hook-form';
 import { RiAddLine, RemixIcon, RiMore2Line, RiPencilLine } from 'src/components/remix-icon';
 
@@ -29,7 +33,6 @@ import {
   MAX_INCOMING_REVIEWERS,
   IncomingReviewerIdsSchema,
   IncomingProposalSubjectSchema,
-  MAX_INCOMING_PROPOSAL_SUBJECT_LENGTH,
 } from '../incoming-registration-schema';
 
 const proposalFormSchema = z.object({
@@ -42,13 +45,19 @@ export function IncomingBookProposalCard({
   reviewerIds,
   subject,
   onChange,
-  disabled,
+  onInsert,
+  inserted,
+  headerAction,
+  disabled = !onChange,
 }: {
   schoolId?: string;
   reviewerIds: string[];
   subject: string;
-  onChange: (ids: string[], subject: string) => void;
-  disabled: boolean;
+  onChange?: (ids: string[], subject: string, reviewerNames?: string[]) => void;
+  onInsert?: (subject: string, reviewerNames: string[]) => void;
+  inserted?: boolean;
+  headerAction?: ReactNode;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
@@ -66,6 +75,23 @@ export function IncomingBookProposalCard({
     setOpen(false);
     picker.reset();
   };
+  const types = useQuery({
+    queryKey: [DOCUMENT_PROPOSAL_TYPES_QUERY_KEY, schoolId, 'options'],
+    queryFn: async ({ signal }) => {
+      const response = await fetch('/api/documents/proposal-types', { signal, cache: 'no-store' });
+      if (!response.ok) throw new Error('โหลดประเภทการเสนอหนังสือไม่สำเร็จ');
+      const body: { items: { name: string }[] } = await response.json();
+      return body.items;
+    },
+    enabled: Boolean(schoolId && choosing),
+  });
+  const subjectOptions = new Set(
+    types.data
+      ?.map(({ name }) => name)
+      .filter((name) => IncomingProposalSubjectSchema.safeParse(name).success)
+  );
+  if (subject) subjectOptions.add(subject);
+
   const people = useQuery({
     queryKey: ['document-directive-assignees', schoolId],
     queryFn: ({ signal }) => listDocumentSigners(signal, { forWork: true }),
@@ -74,14 +100,17 @@ export function IncomingBookProposalCard({
   const hasProposal = Boolean(subject || reviewerIds.length);
   const options = people.data ?? [];
   const peopleById = new Map(options.map((person) => [person.id, person]));
+  const reviewerNames = (ids: string[]) =>
+    ids.map((id) => peopleById.get(id)?.name ?? 'บุคลากรไม่พร้อมใช้งาน');
 
   return (
     <Card variant="outlined" sx={{ p: 2, minWidth: 0 }}>
       <Stack spacing={1.25}>
-        <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
           <Typography component="h2" variant="h6">
             การเสนอหนังสือ
           </Typography>
+          {headerAction}
           {!disabled && !hasProposal && (
             <Button
               size="small"
@@ -155,11 +184,25 @@ export function IncomingBookProposalCard({
           </ListItemIcon>
           แก้ไข
         </MenuItem>
+        {onInsert && (
+          <MenuItem
+            disabled={!subject || !reviewerIds.length || people.isPending || people.isError}
+            onClick={() => {
+              setMenuAnchor(null);
+              onInsert(subject, reviewerNames(reviewerIds));
+            }}
+          >
+            <ListItemIcon>
+              <RemixIcon icon="solar:document-add-linear" width={18} />
+            </ListItemIcon>
+            {inserted ? 'อัปเดตบล็อกลงหนังสือ' : 'แทรกบล็อกลงหนังสือ'}
+          </MenuItem>
+        )}
         <MenuItem
           sx={{ color: 'error.main' }}
           onClick={() => {
             setMenuAnchor(null);
-            onChange([], '');
+            onChange?.([], '');
           }}
         >
           <ListItemIcon sx={{ color: 'inherit' }}>
@@ -180,12 +223,27 @@ export function IncomingBookProposalCard({
           <Stack spacing={2} pt={1}>
             <FormProvider {...picker}>
               <Stack spacing={2}>
-                <Field.Text
+                <Field.Select
                   required
                   name="subject"
                   label="หัวข้อ"
-                  slotProps={{ htmlInput: { maxLength: MAX_INCOMING_PROPOSAL_SUBJECT_LENGTH } }}
-                />
+                  disabled={types.isPending || types.isError || !subjectOptions.size}
+                  helperText={
+                    types.isPending
+                      ? 'กำลังโหลดหัวข้อ…'
+                      : types.isError
+                        ? 'โหลดหัวข้อจากข้อมูลหลักไม่สำเร็จ'
+                        : !subjectOptions.size
+                          ? 'ไม่มีหัวข้อในข้อมูลหลัก'
+                          : undefined
+                  }
+                >
+                  {[...subjectOptions].map((name) => (
+                    <MenuItem key={name} value={name}>
+                      {name}
+                    </MenuItem>
+                  ))}
+                </Field.Select>
                 <Field.Autocomplete
                   name="reviewerIds"
                   label="เลือกบุคลากร"
@@ -221,7 +279,7 @@ export function IncomingBookProposalCard({
               disabled || people.isPending || people.isError || picker.formState.isSubmitting
             }
             onClick={picker.handleSubmit((values) => {
-              onChange(values.reviewerIds, values.subject);
+              onChange?.(values.reviewerIds, values.subject, reviewerNames(values.reviewerIds));
               closeDialog();
             })}
           >

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { UserDocumentStatus } from '../document-actions';
+import type { UserDocument, UserDocumentStatus } from '../document-actions';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -9,6 +9,8 @@ import Avatar from '@mui/material/Avatar';
 import { RouterLink } from 'src/routes/components';
 
 import { RemixIcon } from 'src/components/remix-icon';
+
+import { getLatestDocumentDecisions, getDocumentForwardingStatus, DOCUMENT_WORKFLOW_REJECTED_LABEL } from '../document-workflow-decisions';
 
 export const DOCUMENT_CARD_STATUS: Record<
   UserDocumentStatus,
@@ -20,6 +22,30 @@ export const DOCUMENT_CARD_STATUS: Record<
   ready: { label: 'พร้อมใช้งาน', color: 'success' },
   cancelled: { label: 'ยกเลิก', color: 'default' },
 };
+
+export function getDocumentCardStatus(
+  document: Pick<UserDocument, 'status' | 'archive_location' | 'incoming_registration' |
+    'returned_reviews' | 'workflow_rejected' | 'workflow' | 'forwarding_status'>
+) {
+  if (document.archive_location) return { label: 'จัดเก็บแล้ว', color: 'success' } as const;
+  if (document.incoming_registration?.returnedToOriginAt) {
+    return { label: 'ส่งคืนต้นทาง', color: 'error' } as const;
+  }
+  if (document.status === 'submitted' && document.incoming_registration && document.returned_reviews?.length) {
+    return { label: 'ไม่รับพิจารณา', color: 'error' } as const;
+  }
+  const rejected = document.workflow_rejected ??
+    getLatestDocumentDecisions([...(document.workflow ?? [])].reverse()).some(({ result }) => result === 'rejected');
+  if (document.status === 'submitted' && rejected) {
+    return { label: DOCUMENT_WORKFLOW_REJECTED_LABEL, color: 'error' } as const;
+  }
+  if (document.status === 'ready') {
+    const forwarding = document.forwarding_status ?? getDocumentForwardingStatus(document.workflow ?? []);
+    if (forwarding === 'completed') return { label: 'เสร็จสิ้น', color: 'success' } as const;
+    if (forwarding === 'pending') return { label: 'รอผลการส่งต่อ', color: 'info' } as const;
+  }
+  return DOCUMENT_CARD_STATUS[document.status];
+}
 
 export const documentCardMenuButtonSx = {
   flexShrink: 0,

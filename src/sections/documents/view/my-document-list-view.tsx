@@ -31,6 +31,8 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
+import { toThaiDigits } from 'src/lib/document-numbering';
+
 import { toast } from 'src/components/snackbar';
 import { RemixIcon, RiFileCopyLine } from 'src/components/remix-icon';
 import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
@@ -44,6 +46,7 @@ import { EXTERNAL_DOCUMENT_TYPES, getSchoolDocumentTemplate } from '../document-
 import {
   DocumentListCard,
   DOCUMENT_CARD_STATUS,
+  getDocumentCardStatus,
   documentCardMenuButtonSx,
 } from '../components/document-list-card';
 import {
@@ -73,6 +76,8 @@ function selectInternalDocuments(documents: UserDocument[]) {
   return documents.filter((document) => {
     const typeName = getDocumentTypeName(document);
     return (
+      document.status !== 'reserved' &&
+      (!document.reserved_at || Boolean(document.content)) &&
       !document.incoming_registration &&
       !document.outgoing_registration &&
       typeName !== EXTERNAL_DOCUMENT_TYPES.incoming &&
@@ -96,16 +101,6 @@ function getSenderOrganization(document: UserDocument) {
   );
 }
 
-function getListDocumentStatus(document: UserDocument) {
-  if (document.incoming_registration?.returnedToOriginAt) {
-    return { label: 'ส่งคืนต้นทาง', color: 'error' } as const;
-  }
-  if (document.status === 'submitted' && document.incoming_registration && document.returned_reviews?.length) {
-    return { label: 'ไม่รับพิจารณา', color: 'error' } as const;
-  }
-  return DOCUMENT_CARD_STATUS[document.status];
-}
-
 function DocumentCurrentLocation({
   document,
   author,
@@ -114,12 +109,13 @@ function DocumentCurrentLocation({
   author?: string;
 }) {
   if (!document.current_work) return null;
-  const location =
-    document.status === 'ready'
+  const location = document.archive_location
+    ? 'จัดเก็บโดยผู้จัดทำ'
+    : document.status === 'ready' && document.forwarding_status !== 'pending'
       ? 'ดำเนินการเสร็จแล้ว'
       : document.status === 'cancelled'
         ? 'สิ้นสุดเส้นทาง'
-        : document.status === 'submitted'
+        : document.status === 'submitted' || document.forwarding_status === 'pending'
           ? [
               ...new Set(
                 document.current_work.map(
@@ -170,7 +166,9 @@ export function MyDocumentListView({
   const useIncomingRegistration =
     externalCorrespondence && detailBasePath === paths.admin.documents.root;
   const useIncomingForm = useIncomingRegistration && direction === 'incoming';
-  const columnCount = 5 + 3 * Number(useIncomingForm) + Number(showUpdatedAt);
+  const showDocumentNumberColumn = !externalCorrespondence;
+  const columnCount =
+    5 + 3 * Number(useIncomingForm) + Number(showUpdatedAt) + Number(showDocumentNumberColumn);
   const useOutgoingForm = useIncomingRegistration && direction === 'outgoing';
   const useTeacherExternalEditor =
     externalCorrespondence && detailBasePath === paths.teacher.documents.root;
@@ -447,11 +445,13 @@ export function MyDocumentListView({
                 sx={{ width: { xs: 1, sm: 170 } }}
               >
                 <MenuItem value="">ทั้งหมด</MenuItem>
-                {Object.entries(DOCUMENT_CARD_STATUS).map(([status, { label }]) => (
-                  <MenuItem key={status} value={status}>
-                    {label}
-                  </MenuItem>
-                ))}
+                {Object.entries(DOCUMENT_CARD_STATUS)
+                  .filter(([status]) => status !== 'reserved')
+                  .map(([status, { label }]) => (
+                    <MenuItem key={status} value={status}>
+                      {label}
+                    </MenuItem>
+                  ))}
               </TextField>
             )}
             {allowGrid && (
@@ -508,7 +508,7 @@ export function MyDocumentListView({
               >
                 {visibleDocuments.map((document) => {
                   const template = getSchoolDocumentTemplate(document.template_slug);
-                  const status = getListDocumentStatus(document);
+                  const status = getDocumentCardStatus(document);
                   const detailPath = documentHref(document);
                   const numberLabel = getDocumentNumberLabel(document);
                   const isExternal = document.content?.source === 'external';
@@ -634,8 +634,11 @@ export function MyDocumentListView({
             <Table sx={{ minWidth: 900 }}>
               <TableHead>
                 <TableRow>
-                  {useIncomingForm && <TableCell>เลขรับเข้า</TableCell>}
+                  {useIncomingForm && (
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>เลขรับเข้า</TableCell>
+                  )}
                   <TableCell>เอกสาร</TableCell>
+                  {showDocumentNumberColumn && <TableCell>เลขที่เอกสาร</TableCell>}
                   <TableCell>{useIncomingForm ? 'กลุ่มเรียน' : 'ประเภท'}</TableCell>
                   {useIncomingForm && <TableCell>จากหน่วยงาน</TableCell>}
                   {useIncomingForm && <TableCell>คนรับเข้า</TableCell>}
@@ -654,7 +657,7 @@ export function MyDocumentListView({
                 {!isLoading &&
                   visibleDocuments.map((document) => {
                     const template = getSchoolDocumentTemplate(document.template_slug);
-                    const status = getListDocumentStatus(document);
+                    const status = getDocumentCardStatus(document);
                     const documentType = getDocumentTypeName(document, template);
                     const registration = document.incoming_registration;
                     const incomingDocumentNumber = registration?.documentNumber?.trim();
@@ -666,11 +669,15 @@ export function MyDocumentListView({
                     return (
                       <TableRow key={document.id} hover>
                         {useIncomingForm && (
-                          <TableCell>{registration?.registrationNumber || '—'}</TableCell>
+                          <TableCell>
+                            {registration?.registrationNumber
+                              ? toThaiDigits(registration.registrationNumber)
+                              : '—'}
+                          </TableCell>
                         )}
                         <TableCell sx={{ maxWidth: 360 }}>
                           <Typography variant="subtitle2">{document.title}</Typography>
-                          {!showNumberUnderTitle && numberLabel && (
+                          {!showDocumentNumberColumn && !showNumberUnderTitle && numberLabel && (
                             <Typography variant="caption" component="div" color="text.secondary">
                               {numberLabel}
                             </Typography>
@@ -693,6 +700,13 @@ export function MyDocumentListView({
                             </Typography>
                           )}
                         </TableCell>
+                        {showDocumentNumberColumn && (
+                          <TableCell sx={{ maxWidth: 180, overflowWrap: 'anywhere' }}>
+                            {document.document_number
+                              ? toThaiDigits(document.document_number)
+                              : '—'}
+                          </TableCell>
+                        )}
                         {useIncomingForm ? (
                           <TableCell sx={{ maxWidth: 240, overflowWrap: 'anywhere' }}>
                             {registration?.recipient?.trim() || '—'}
@@ -848,7 +862,7 @@ export function MyDocumentListView({
           onClick={() => setMenu(null)}
         >
           <RemixIcon icon="solar:file-check-outline" width={18} aria-hidden />
-          ดูเอกสาร / PDF
+          ดูรายละเอียดเอกสาร
         </MenuItem>
         {menu && !externalCorrespondence && menu.document.status !== 'reserved' && (
           <MenuItem
@@ -923,12 +937,12 @@ const thaiTime = new Intl.DateTimeFormat('th-TH', {
 function DocumentDateTime({ value }: { value: string }) {
   const date = new Date(value);
   return (
-    <time dateTime={value}>
+    <Box component="time" dateTime={value} sx={{ display: 'inline-block', whiteSpace: 'nowrap' }}>
       {thaiDate.format(date)}
       <Typography component="span" variant="caption" color="text.secondary" display="block">
         เวลา {thaiTime.format(date)} น.
       </Typography>
-    </time>
+    </Box>
   );
 }
 

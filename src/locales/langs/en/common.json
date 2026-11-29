@@ -69,7 +69,7 @@
     "empty": "No attachments yet",
     "pending": "Pending save",
     "remove": "Remove {{name}}",
-    "done": "Done",
+    "done": "OK",
     "hint": "Select one PDF, JPG or PNG at a time. Up to 5 files, 4 MB total.",
     "tooMany": "Attach up to 5 files.",
     "tooLarge": "Attachments must total 4 MB or less."

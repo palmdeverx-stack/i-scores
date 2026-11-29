@@ -9,6 +9,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
 import Table from '@mui/material/Table';
@@ -17,6 +18,8 @@ import Dialog from '@mui/material/Dialog';
 import MenuItem from '@mui/material/MenuItem';
 import Checkbox from '@mui/material/Checkbox';
 import TableRow from '@mui/material/TableRow';
+import TextField from '@mui/material/TextField';
+import Container from '@mui/material/Container';
 import FormGroup from '@mui/material/FormGroup';
 import FormLabel from '@mui/material/FormLabel';
 import TableHead from '@mui/material/TableHead';
@@ -28,6 +31,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import TableContainer from '@mui/material/TableContainer';
+import TablePagination from '@mui/material/TablePagination';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { DashboardContent } from 'src/layouts/dashboard';
@@ -46,7 +50,7 @@ import {
 
 import { toast } from 'src/components/snackbar';
 import { Field } from 'src/components/hook-form';
-import { RiAddLine } from 'src/components/remix-icon';
+import { RiAddLine, RemixIcon } from 'src/components/remix-icon';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -75,6 +79,10 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
   const client = useQueryClient();
   const canCreate = allowCreate && user?.role === 'master_admin' && !user.school_id;
   const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const Layout = allowCreate ? DashboardContent : Container;
   const query = useQuery({
     queryKey: [DOCUMENT_FIELDS_QUERY_KEY, user?.school_id ?? 'system', 'catalog', canCreate],
     queryFn: ({ signal }) => listDocumentFields(canCreate, signal),
@@ -110,78 +118,137 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
     setAdding(true);
   }
 
+  const term = search.trim().toLowerCase();
+  const filteredFields = (query.data ?? []).filter((field) =>
+    field.label.toLowerCase().includes(term)
+  );
+  const activePage = Math.min(page, Math.max(0, Math.ceil(filteredFields.length / rowsPerPage) - 1));
+  const visibleFields = allowCreate
+    ? filteredFields
+    : filteredFields.slice(activePage * rowsPerPage, (activePage + 1) * rowsPerPage);
+
   return (
-    <DashboardContent>
-      <Stack spacing={2.5}>
-        <Stack direction="row" alignItems="center" justifyContent="space-between" gap={2}>
-          <Typography variant="h4" component="h1">
+    <Layout {...(!allowCreate && { maxWidth: false as const, sx: { pb: 5 } })}>
+      <Box
+        sx={{
+          mb: 3,
+          gap: 2,
+          display: 'flex',
+          alignItems: { xs: 'flex-start', sm: 'center' },
+          flexDirection: { xs: 'column', sm: 'row' },
+          justifyContent: 'space-between',
+        }}
+      >
+        <Box>
+          <Typography component="h1" variant="h3">
             ช่องข้อมูลเอกสาร
           </Typography>
-          {canCreate && (
-            <Button
-              variant="contained"
-              startIcon={<RiAddLine />}
-              disabled={query.isError}
-              onClick={openCreateDialog}
-            >
-              เพิ่มช่องข้อมูล
-            </Button>
-          )}
-        </Stack>
-        {query.isError ? (
+          <Typography sx={{ mt: 1, color: 'text.secondary' }}>
+            ดูช่องข้อมูลที่ใช้ในฟอร์มเอกสาร
+          </Typography>
+        </Box>
+        {canCreate && (
+          <Button
+            variant="contained"
+            startIcon={<RiAddLine />}
+            disabled={query.isError}
+            onClick={openCreateDialog}
+          >
+            เพิ่มช่องข้อมูล
+          </Button>
+        )}
+      </Box>
+
+      <Card>
+        {!allowCreate && (
+          <Box sx={{ p: 2.5 }}>
+            <TextField
+              fullWidth
+              size="small"
+              value={search}
+              placeholder="ค้นหาช่องข้อมูลเอกสาร"
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(0);
+              }}
+              slotProps={{
+                input: { startAdornment: <RemixIcon icon="solar:magnifer-linear" /> },
+                htmlInput: { 'aria-label': 'ค้นหาช่องข้อมูลเอกสาร' },
+              }}
+            />
+          </Box>
+        )}
+        {query.isError && (
           <Alert
             severity="error"
+            sx={{ mx: 2.5, mb: 2 }}
             action={<Button onClick={() => void query.refetch()}>ลองใหม่</Button>}
           >
             {query.error.message}
           </Alert>
-        ) : (
-          <Card>
-            <TableContainer>
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>ชื่อช่อง</TableCell>
-                    <TableCell>ประเภทข้อมูล</TableCell>
-                    <TableCell>การแสดงช่องกรอก</TableCell>
-                    <TableCell>สถานะ</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {(query.data ?? []).map((field) => (
-                    <TableRow key={field.key}>
-                      <TableCell>{field.label}</TableCell>
-                      <TableCell>
-                        {kinds.find(({ kind }) => kind === field.kind)?.label ?? 'Field.Text'}
-                        {supportsDocumentFieldOptionSource(field.kind) && (
-                          <Typography component="div" variant="caption" color="text.secondary">
-                            {
-                              Object.entries(DOCUMENT_FIELD_OPTION_SOURCES).find(
-                                ([key]) => key === optionSourceFor(field)
-                              )?.[1]
-                            }
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {presentationLabels[getDocumentFieldPresentation(field)]}
-                      </TableCell>
-                      <TableCell>{field.active ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}</TableCell>
-                    </TableRow>
-                  ))}
-                  {!query.data?.length && (
-                    <TableRow>
-                      <TableCell colSpan={4} align="center">
-                        {query.isPending ? 'กำลังโหลด…' : 'ยังไม่มีช่องข้อมูล'}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </Card>
         )}
-      </Stack>
+        <TableContainer>
+          <Table>
+            <TableHead>
+              <TableRow>
+                <TableCell>ชื่อช่อง</TableCell>
+                <TableCell>ประเภทข้อมูล</TableCell>
+                <TableCell>การแสดงช่องกรอก</TableCell>
+                <TableCell align="center">สถานะ</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {visibleFields.map((field) => (
+                <TableRow key={field.key} hover>
+                  <TableCell>{field.label}</TableCell>
+                  <TableCell>
+                    {kinds.find(({ kind }) => kind === field.kind)?.label ?? 'Field.Text'}
+                    {supportsDocumentFieldOptionSource(field.kind) && (
+                      <Typography component="div" variant="caption" color="text.secondary">
+                        {
+                          Object.entries(DOCUMENT_FIELD_OPTION_SOURCES).find(
+                            ([key]) => key === optionSourceFor(field)
+                          )?.[1]
+                        }
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell>{presentationLabels[getDocumentFieldPresentation(field)]}</TableCell>
+                  <TableCell align="center">
+                    <Chip
+                      size="small"
+                      label={field.active ? 'ใช้งาน' : 'ปิดใช้งาน'}
+                      color={field.active ? 'success' : 'default'}
+                      variant="soft"
+                    />
+                  </TableCell>
+                </TableRow>
+              ))}
+              {!query.isError && !visibleFields.length && (
+                <TableRow>
+                  <TableCell colSpan={4} align="center">
+                    {query.isPending ? 'กำลังโหลด…' : term ? 'ไม่พบช่องข้อมูล' : 'ยังไม่มีช่องข้อมูล'}
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        {!allowCreate && (
+          <TablePagination
+            component="div"
+            count={filteredFields.length}
+            page={activePage}
+            rowsPerPage={rowsPerPage}
+            rowsPerPageOptions={[10, 25, 50]}
+            onPageChange={(_, nextPage) => setPage(nextPage)}
+            onRowsPerPageChange={(event) => {
+              setRowsPerPage(Number(event.target.value));
+              setPage(0);
+            }}
+          />
+        )}
+      </Card>
       {canCreate && adding && (
         <Dialog
           open
@@ -310,6 +377,6 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
           </FormProvider>
         </Dialog>
       )}
-    </DashboardContent>
+    </Layout>
   );
 }

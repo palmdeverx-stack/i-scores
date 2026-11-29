@@ -6,6 +6,7 @@ import type { DocumentContent } from '../document-content';
 import type { DirectiveBounds } from '../components/incoming-directive-pdf';
 import type { UserDocument, UserDocumentStatus } from '../document-actions';
 import type { DocumentDirectiveStep } from 'src/lib/document-directive-plan';
+import type { DocumentWorkResult as Result } from '../document-workflow-decisions';
 import type { DocumentDirectiveCardHandle } from '../components/document-directive-card';
 import type {
   DirectiveLineFormat,
@@ -61,6 +62,7 @@ import { applyIssuedNumberToHtml } from 'src/lib/document-number-field';
 import { DOCUMENT_SIGNATURE_ROLES_QUERY_KEY } from 'src/lib/document-signature-roles';
 import { readElectronicSignatureImage } from 'src/lib/document-electronic-signatures';
 import { DOCUMENT_DIRECTIVE_TYPES_QUERY_KEY } from 'src/lib/document-directive-types';
+import { getDocumentProposalAction, DOCUMENT_PROPOSAL_ACTIONS } from 'src/lib/document-proposal-types';
 import {
   DEFAULT_DOCUMENT_FONT_SIZE,
   DEFAULT_DOCUMENT_FONT_FAMILY,
@@ -82,10 +84,12 @@ import {
   readDirectiveLine,
   cleanDirectiveBlockText,
   DIRECTIVE_LINE_ATTRIBUTE,
+  getDocumentBodyTypography,
   documentDirectiveBlockHtml,
   INCOMING_DIRECTIVE_FONT_SIZE,
   appendDocumentDirectiveBlocks,
   INCOMING_DIRECTIVE_FONT_FAMILY,
+  insertProposalApprovalSignature,
   incomingDirectiveSignatureCaption,
 } from 'src/lib/document-directive-block';
 
@@ -95,6 +99,7 @@ import { editorClasses } from 'src/components/editor/classes';
 import { useFilePreview } from 'src/components/file-thumbnail';
 import { getFileIcon } from 'src/components/file-thumbnail/utils';
 import { BackButton } from 'src/components/back-button/back-button';
+import { documentBodyTypographySx } from 'src/components/editor/styles';
 import { LinkControls } from 'src/components/editor/components/link-block';
 import { toolbarIcons } from 'src/components/editor/components/toolbar-icons';
 import { DocumentColorPalette } from 'src/components/editor/components/document-text-colors';
@@ -116,14 +121,20 @@ import { useAuthContext } from 'src/auth/hooks';
 
 import { getSchoolDocumentTemplate } from '../document-catalog';
 import { useDocumentWorkCounts } from '../use-document-work-counts';
+import { getDocumentWorkResultLabel } from '../document-workflow-decisions';
 import { DocumentWorkflowCard } from '../components/document-workflow-card';
 import { DocumentDirectiveCard } from '../components/document-directive-card';
+import { IncomingBookProposalCard } from '../components/incoming-book-proposal-card';
 import { DocumentPerson, documentPersonCardSx } from '../components/document-person';
 import {
   directiveContentSx,
   DirectivePreviewControls,
 } from '../components/directive-preview-controls';
-import { DocumentListCard, DOCUMENT_CARD_STATUS, documentCardMenuButtonSx } from '../components/document-list-card';
+import {
+  DocumentListCard,
+  DOCUMENT_CARD_STATUS,
+  documentCardMenuButtonSx,
+} from '../components/document-list-card';
 import {
   listMyDocuments,
   assignDocumentWork,
@@ -138,7 +149,11 @@ import {
 
 function WorkPreviewLoading() {
   return (
-    <Box role="status" aria-label="กำลังโหลดเอกสาร" sx={{ maxWidth: '210mm', mx: 'auto', width: 1 }}>
+    <Box
+      role="status"
+      aria-label="กำลังโหลดเอกสาร"
+      sx={{ maxWidth: '210mm', mx: 'auto', width: 1 }}
+    >
       <Skeleton variant="rectangular" sx={{ height: 'auto', aspectRatio: '210 / 297' }} />
     </Box>
   );
@@ -166,13 +181,6 @@ const WorkPdfFilePreview = dynamic(
 );
 
 const endpoint = '/api/documents/work';
-const resultLabels = {
-  done: 'ดำเนินการแล้ว',
-  approved: 'อนุมัติ',
-  rejected: 'ไม่อนุมัติ',
-  returned: 'ส่งกลับให้แก้ไข',
-};
-type Result = keyof typeof resultLabels;
 type WorkTab = 'pending' | 'sent' | 'completed';
 type Task = {
   id: string;
@@ -219,25 +227,23 @@ function workDutyLabel(task: Pick<Task, 'role_code' | 'role_name'>) {
   return task.role_name;
 }
 
-function workResultLabel(task: Pick<Task, 'role_code' | 'result'>) {
-  if (!task.result) return undefined;
-  if (task.role_code === 'INCOMING_REVIEW' && task.result === 'returned') return 'ไม่รับพิจารณา';
-  if (task.role_code.startsWith('INCOMING_REVIEW_RETURN_') && task.result === 'done') {
-    return 'ยุติการดำเนินการแล้ว';
-  }
-  return resultLabels[task.result];
-}
-
-function WorkStatusChip({ task, tab }: { task: Task; tab: WorkTab }) {
+function WorkStatusChip({
+  task,
+  tab,
+}: {
+  task: Pick<Task, 'completed_at' | 'result' | 'role_code' | 'role_name'>;
+  tab: WorkTab;
+}) {
   if (task.completed_at) {
-    const label =
-      task.role_code === 'CONTACT_GROUP' && task.result === 'done'
-        ? 'รับทราบแล้ว'
-        : task.role_code === 'SIGNATORY' && task.result === 'done'
-          ? 'ลงนามแล้ว'
-          : workResultLabel(task) ?? 'เสร็จแล้ว';
+    const label = getDocumentWorkResultLabel(task) ?? 'เสร็จแล้ว';
     const color =
-      task.result === 'rejected' ? 'error' : task.result === 'returned' ? 'warning' : 'success';
+      task.result === 'rejected'
+        ? 'error'
+        : task.result === 'returned'
+          ? 'warning'
+          : task.role_code.startsWith('INCOMING_REVIEW_RETURN_')
+            ? 'default'
+            : 'success';
     return <Chip size="small" variant="soft" color={color} label={label} />;
   }
 
@@ -246,7 +252,7 @@ function WorkStatusChip({ task, tab }: { task: Task; tab: WorkTab }) {
   }
 
   const label =
-    task.role_code === 'CONTACT_GROUP'
+    ['CONTACT_GROUP', 'READY_ACKNOWLEDGE'].includes(task.role_code)
       ? 'รอรับทราบ'
       : tab === 'sent'
         ? 'รอผู้รับดำเนินการ'
@@ -261,22 +267,26 @@ function WorkStatusChip({ task, tab }: { task: Task; tab: WorkTab }) {
 type WorkDetail = {
   documentId: string;
   documentTypeName: string;
+  isIncomingDocument: boolean;
   createdAt: string;
   submittedAt: string | null;
   author: Task['document']['author'];
   canManageWork: boolean;
   forwardedFrom: { assignee_name: string; avatar_url?: string | null; note: string | null } | null;
-  task: Pick<Task, 'role_code' | 'role_name' | 'assignee_name' | 'result' | 'note'>;
+  task: Pick<Task, 'role_code' | 'role_name' | 'assignee_id' | 'assignee_name' | 'completed_at' | 'result' | 'note'>;
   title: string;
   number?: string;
   issuedNumber?: string | null;
   content: DocumentContent | null;
   templateSlug: string;
   purpose: string | null;
+  forwardPurpose?: string | null;
+  archiveLocation?: UserDocument['archive_location'];
   status: UserDocumentStatus;
   revision: string;
   canComplete: boolean;
   signatureSlots: { key: string; index: number }[];
+  proposalApprovalSignatureSlot?: { key: string; index: number };
   files: { id: string; name: string }[];
 };
 
@@ -881,6 +891,10 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
     html: string;
     initialHtml: string;
   } | null>(null);
+  const [directiveTextEdit, setDirectiveTextEdit] = useState<{
+    id: string;
+    lines: { key: string; value: string; originalText: string }[];
+  } | null>(null);
   const [directiveToolbar, setDirectiveToolbar] = useState<{
     id: string;
     anchor: VirtualElement;
@@ -1019,10 +1033,27 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
   const isSignatory = task?.role_code === 'SIGNATORY';
   const isApprover = task?.role_code === 'APPROVER';
   const isIncomingReview = task?.role_code === 'INCOMING_REVIEW';
+  const proposalAction = getDocumentProposalAction(task?.role_code);
+  const proposalApproval = proposalAction === DOCUMENT_PROPOSAL_ACTIONS.approve;
+  const proposalApprovalSignatureSlot = detail.data?.proposalApprovalSignatureSlot;
+  const hasPendingApprovalSignature = Boolean(
+    pendingSignature && pendingSignature.slot === proposalApprovalSignatureSlot?.key
+  );
+  const hasPendingSigningSignature = isSignatory && Boolean(pendingSignature);
+  const proposalComment = proposalAction === DOCUMENT_PROPOSAL_ACTIONS.comment;
+  const proposalInstruction = proposalAction === DOCUMENT_PROPOSAL_ACTIONS.instruct;
+  const canEditWorkDirectives = !proposalAction || proposalInstruction || proposalApproval;
+  const declineLabel = isSignatory
+    ? 'ปฏิเสธลงนาม'
+    : isIncomingReview
+      ? 'ไม่รับพิจารณา'
+      : proposalAction && 'decline' in proposalAction
+        ? proposalAction.decline
+        : undefined;
   const isIncomingReviewReturn = task?.role_code.startsWith('INCOMING_REVIEW_RETURN_');
   const requiresGroupAcknowledgment = task?.role_code === 'CONTACT_GROUP';
   const isGroupNotice = task?.role_code === 'CONTACT_GROUP_NOTICE';
-  const result = chosenResult ?? (isApprover ? 'approved' : 'done');
+  const result = chosenResult ?? (isApprover || proposalApproval ? 'approved' : 'done');
   const returnToWorkList = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: workflowKey, refetchType: 'none' }),
@@ -1094,12 +1125,14 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
               fontSize: directiveBlocks[step.id]?.fontSize,
               formatting: directiveBlocks[step.id]?.formatting,
               lineFormats: directiveBlocks[step.id]?.lineFormats,
+              lineText: block?.lineText,
             };
           }),
         }
       : undefined;
   function clearDirectives() {
     setPdfTextEdit(null);
+    setDirectiveTextEdit(null);
     setDirectives([]);
     setDirectiveBlocks({});
     setShowDirectivePdf(false);
@@ -1108,8 +1141,22 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
     mutationFn: (action: 'acknowledge' | 'forward' | 'complete' | 'decline' | 'end-return') =>
       sendWork('PATCH', {
         id: workId,
-        result: action === 'decline' ? 'returned' : action === 'end-return' ? 'done' : result,
+        result:
+          action === 'decline'
+            ? isSignatory || proposalApproval
+              ? 'rejected'
+              : 'returned'
+            : action === 'end-return'
+              ? 'done'
+              : result,
         note: action === 'decline' ? declineReason.trim() : note,
+        ...(action === 'complete' && proposalApprovalSignatureSlot && pendingSignature && {
+          signature: {
+            slot: pendingSignature.slot,
+            revision: pendingSignature.revision,
+            image: pendingSignature.image,
+          },
+        }),
         directives:
           action === 'complete' || action === 'forward' ? directiveConfirmation : undefined,
       }),
@@ -1121,9 +1168,17 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
         return;
       }
       if (action === 'decline') {
-        toast.success('ส่งหนังสือคืนผู้ส่งแล้ว');
+        toast.success(
+          isSignatory
+            ? 'บันทึกผลปฏิเสธลงนามแล้ว'
+            : proposalApproval
+              ? 'บันทึกผลไม่อนุมัติแล้ว'
+              : 'ส่งหนังสือคืนผู้ส่งแล้ว'
+        );
       } else if (action === 'end-return') {
         toast.success('ยุติการดำเนินการแล้ว');
+      } else if (proposalAction) {
+        toast.success(proposalAction.done);
       } else if (directives.length) {
         toast.success('บันทึกการเกษียนและส่งงานแล้ว');
       }
@@ -1133,7 +1188,7 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
       await returnToWorkList();
     },
     onError: (error, action) => {
-      if (action === 'end-return') toast.error(error.message);
+      if (action === 'end-return' || (proposalAction && action !== 'decline')) toast.error(error.message);
     },
   });
   const slots = detail.data?.signatureSlots ?? [];
@@ -1178,15 +1233,24 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
   }
   const pending = complete.isPending || sign.isPending;
   const preview = detail.data;
-  const documentStatus = preview && DOCUMENT_CARD_STATUS[preview.status];
+  const documentStatus = preview && (preview.archiveLocation
+    ? { label: 'จัดเก็บแล้ว', color: 'success' } as const
+    : DOCUMENT_CARD_STATUS[preview.status]);
   const previewContent = useMemo(() => {
     const content = preview?.content;
     if (!content) return content;
     const issuedNumber = preview?.number;
-    const bodyHtml =
+    let bodyHtml =
       content.bodyHtml === undefined || !issuedNumber
         ? content.bodyHtml
         : applyIssuedNumberToHtml(content.bodyHtml, issuedNumber);
+    const proposalSignature =
+      pendingSignature && proposalApprovalSignatureSlot?.key === pendingSignature.slot
+        ? pendingSignature
+        : undefined;
+    if (proposalSignature && proposalApprovalSignatureSlot) {
+      bodyHtml = insertProposalApprovalSignature(bodyHtml, proposalApprovalSignatureSlot.index, proposalSignature.image) ?? bodyHtml;
+    }
     if (bodyHtml === content.bodyHtml && !directives.length && !pendingSignature) return content;
     const blocks = directives.flatMap(({ id }) =>
       directiveBlocks[id] ? [documentDirectiveBlockHtml(directiveBlocks[id])] : []
@@ -1196,7 +1260,7 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
       bodyHtml: blocks.length
         ? appendDocumentDirectiveBlocks({ ...content, bodyHtml }, blocks)
         : bodyHtml,
-      ...(pendingSignature && {
+      ...(pendingSignature && !proposalSignature && {
         electronicSignatures: {
           ...content.electronicSignatures,
           [pendingSignature.slot]: {
@@ -1206,8 +1270,25 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
         },
       }),
     };
-  }, [preview?.content, preview?.number, pendingSignature, directives, directiveBlocks]);
-  const canArrangeDirectives = preview?.canManageWork ?? false;
+  }, [preview?.content, preview?.number, pendingSignature, proposalApprovalSignatureSlot, directives, directiveBlocks]);
+  const actionableSignatureSlots = useMemo(
+    () =>
+      (isSignatory || proposalApprovalSignatureSlot) && canComplete && !pending && !pendingSignature && !detail.error
+        ? detail.data?.signatureSlots.map(({ key }) => key)
+        : undefined,
+    [isSignatory, proposalApprovalSignatureSlot, canComplete, pending, pendingSignature, detail.error, detail.data?.signatureSlots]
+  );
+
+  function openSignatureDialog(slot: string) {
+    if (!actionableSignatureSlots?.includes(slot)) return;
+    sign.reset();
+    setSelectedSlot(slot);
+    setDrawSignature(true);
+  }
+
+  const canArrangeDirectives = Boolean(preview?.canManageWork && canEditWorkDirectives);
+  const canShowDocumentCanvas =
+    canArrangeDirectives || Boolean(previewContent && !preview?.isIncomingDocument && !originalFile);
   const activeDirective = directiveToolbar ? directiveBlocks[directiveToolbar.id] : undefined;
   const activeLineFormat =
     activeDirective && directiveToolbar
@@ -1378,6 +1459,27 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
       });
   }
 
+  function openDirectiveEdit(id: string) {
+    if (!canArrangeDirectives || pending || !directiveBlocks[id]) return;
+    setDirectiveToolbar(null);
+    directiveCard.current?.edit(id);
+  }
+
+  function openDirectiveTextEdit(id: string, selectedLines?: string[]) {
+    const block = directiveBlocks[id];
+    if (!canArrangeDirectives || pending || !block) return;
+    const html = new DOMParser().parseFromString(documentDirectiveBlockHtml(block), 'text/html');
+    const lines = Array.from(html.querySelectorAll(`[${DIRECTIVE_LINE_ATTRIBUTE}]`)).flatMap((line) => {
+      const key = readDirectiveLine(line.getAttribute(DIRECTIVE_LINE_ATTRIBUTE));
+      return key && (!selectedLines || selectedLines.includes(key))
+        ? [{ key, value: line.textContent ?? '', originalText: line.textContent ?? '' }]
+        : [];
+    });
+    if (!lines.length) return;
+    setDirectiveToolbar(null);
+    setDirectiveTextEdit({ id, lines });
+  }
+
   function openDirectiveToolbar(event: PointerEvent<HTMLDivElement>) {
     const target = event.target;
     if (!(target instanceof Element) || target.closest('button')) return;
@@ -1538,7 +1640,7 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
           useFlexGap
           sx={{ flexWrap: 'wrap', flexShrink: 0 }}
         >
-          {canArrangeDirectives && previewContent && !showIncomingOriginal && (
+          {canShowDocumentCanvas && previewContent && !showIncomingOriginal && (
             <Button
               variant="outlined"
               onClick={() => {
@@ -1550,52 +1652,44 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                 }
               }}
             >
-              {!originalFile && showDirectivePdf ? 'จัดวางบล็อกเกษียน' : 'พรีวิวเอกสาร'}
+              {!originalFile && showDirectivePdf
+                ? canArrangeDirectives ? 'จัดวางบล็อกเกษียน' : 'กลับไปดูเอกสาร'
+                : 'พรีวิวเอกสาร'}
             </Button>
           )}
-          {pendingSignature ? (
-            <>
-              <Button
-                disabled={sign.isPending}
-                onClick={() => {
-                  sign.reset();
-                  setPendingSignature(null);
-                }}
-              >
-                ยกเลิกลายเซ็น
-              </Button>
-              <Button
-                variant="contained"
-                loading={sign.isPending}
-                disabled={
-                  !canComplete ||
-                  signatureNeedsReview ||
-                  (slots.length === 1 &&
-                    (directiveNeedsInsert || directivePdfPending || editedPdfText === null)) ||
-                  detail.isFetching ||
-                  Boolean(detail.error)
-                }
-                onClick={() => sign.mutate(pendingSignature)}
-              >
-                ยืนยันลงนาม
-              </Button>
-            </>
-          ) : (
-            canComplete &&
-            isSignatory &&
-            activeSlot && (
-              <Button
-                variant="contained"
-                aria-haspopup="dialog"
-                disabled={pending || Boolean(detail.error)}
-                onClick={() => {
-                  sign.reset();
-                  setDrawSignature(true);
-                }}
-              >
-                เซ็นเอกสาร
-              </Button>
-            )
+          {declineLabel && canComplete && (
+            <Button
+              variant="outlined"
+              color="error"
+              aria-haspopup="dialog"
+              disabled={pending || detail.isFetching || Boolean(detail.error)}
+              onClick={() => {
+                complete.reset();
+                setDeclineReason('');
+                setDeclineOpen(true);
+              }}
+            >
+              {isSignatory ? 'ปฏิเสธ' : declineLabel}
+            </Button>
+          )}
+          {isSignatory && canComplete && (
+            <Button
+              variant="contained"
+              loading={sign.isPending}
+              disabled={
+                !pendingSignature ||
+                signatureNeedsReview ||
+                (slots.length === 1 &&
+                  (directiveNeedsInsert || directivePdfPending || editedPdfText === null)) ||
+                detail.isFetching ||
+                Boolean(detail.error)
+              }
+              onClick={() => {
+                if (pendingSignature) sign.mutate(pendingSignature);
+              }}
+            >
+              ยืนยันลงนาม
+            </Button>
           )}
           {requiresGroupAcknowledgment && canComplete && (
             <Button
@@ -1621,21 +1715,6 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
               เกษียนและส่งต่อ
             </Button>
           )}
-          {isIncomingReview && canComplete && (
-            <Button
-              variant="outlined"
-              color="error"
-              aria-haspopup="dialog"
-              disabled={pending || detail.isFetching || Boolean(detail.error)}
-              onClick={() => {
-                complete.reset();
-                setDeclineReason('');
-                setDeclineOpen(true);
-              }}
-            >
-              ไม่รับพิจารณา
-            </Button>
-          )}
           {isIncomingReviewReturn && canComplete && (
             <>
               <Button
@@ -1657,32 +1736,38 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
               )}
             </>
           )}
-          {canComplete && !isSignatory && !requiresGroupAcknowledgment && !isGroupNotice && !isIncomingReviewReturn && (
-            <Button
-              variant="contained"
-              loading={complete.isPending && complete.variables === 'complete'}
-              disabled={
-                pending ||
-                !detail.data ||
-                detail.isFetching ||
-                !!detail.error ||
-                directiveNeedsInsert ||
-                directivePdfPending ||
-                editedPdfText === null
-              }
-              onClick={() => complete.mutate('complete')}
-            >
-              {isIncomingReview
-                ? 'ยืนยันการพิจารณา'
-                : directiveConfirmation
-                  ? 'ยืนยันเอกสาร'
-                  : task?.role_code === 'WORKFLOW_NUMBER'
-                    ? 'ยืนยันออกเลขหนังสือ'
-                    : ['ACKNOWLEDGER', 'WORKFLOW_NOTICE'].includes(task?.role_code ?? '')
-                      ? 'ยืนยันรับทราบ'
-                      : 'บันทึกผลดำเนินการ'}
-            </Button>
-          )}
+          {canComplete &&
+            !isSignatory &&
+            !requiresGroupAcknowledgment &&
+            !isGroupNotice &&
+            !isIncomingReviewReturn && (
+              <Button
+                variant="contained"
+                loading={complete.isPending && complete.variables === 'complete'}
+                disabled={
+                  pending ||
+                  !detail.data ||
+                  detail.isFetching ||
+                  !!detail.error ||
+                  (Boolean(proposalApprovalSignatureSlot) && (!pendingSignature || signatureNeedsReview)) ||
+                  ((proposalComment || (proposalInstruction && !directiveConfirmation)) && !note.trim()) ||
+                  directiveNeedsInsert ||
+                  directivePdfPending ||
+                  editedPdfText === null
+                }
+                onClick={() => complete.mutate('complete')}
+              >
+                {proposalAction?.button ?? (isIncomingReview
+                  ? 'ยืนยันการพิจารณา'
+                  : directiveConfirmation
+                    ? 'ยืนยันเอกสาร'
+                    : task?.role_code === 'WORKFLOW_NUMBER'
+                      ? 'ยืนยันออกเลขหนังสือ'
+                      : ['ACKNOWLEDGER', 'WORKFLOW_NOTICE', 'READY_ACKNOWLEDGE'].includes(task?.role_code ?? '')
+                        ? 'ยืนยันรับทราบ'
+                        : 'บันทึกผลดำเนินการ')}
+              </Button>
+            )}
         </Stack>
       </Stack>
 
@@ -1733,7 +1818,9 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                           ? null
                           : arrangedPdfUrl || originalUrl
                       }
-                      fileName={arrangedPdf.data?.file.name ?? originalFile?.name ?? 'หนังสือรับ.pdf'}
+                      fileName={
+                        arrangedPdf.data?.file.name ?? originalFile?.name ?? 'หนังสือรับ.pdf'
+                      }
                       label={`A4 · ${preview?.documentTypeName ?? 'หนังสือรับภายนอก'}`}
                       hidePageLabels
                       loading={<WorkPreviewLoading />}
@@ -1756,7 +1843,7 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                 )
               ) : preview && previewContent ? (
                 <>
-                  {canArrangeDirectives && !showDirectivePdf ? (
+                  {canShowDocumentCanvas && !showDirectivePdf ? (
                     <ClickAwayListener onClickAway={() => setDirectiveToolbar(null)}>
                       <Box
                         onKeyDown={(event) => {
@@ -1776,6 +1863,15 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                               role="toolbar"
                               aria-label="จัดรูปแบบบล็อกเกษียน"
                             >
+                              <IconButton
+                                size="small"
+                                aria-label="แก้ไขข้อความเกษียน"
+                                title="แก้ไขข้อความเกษียน"
+                                aria-haspopup="dialog"
+                                onClick={() => openDirectiveTextEdit(directiveToolbar.id, directiveToolbar.lines)}
+                              >
+                                <RemixIcon icon="solar:pen-linear" width={18} />
+                              </IconButton>
                               <DocumentFontMenuControl
                                 family={
                                   activeLineFormat.formatting?.fontFamily ??
@@ -1872,20 +1968,33 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                             </BubbleToolbarSurface>
                           </Popper>
                         )}
-                        <Box onPointerUp={openDirectiveToolbar}>
+                        <Box
+                          onPointerUp={canArrangeDirectives ? openDirectiveToolbar : undefined}
+                          onDoubleClick={(event) => {
+                            if (!(event.target instanceof Element) || event.target.closest('button')) return;
+                            const id = event.target
+                              .closest(`p[${DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE}]`)
+                              ?.getAttribute(DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE);
+                            if (id) openDirectiveTextEdit(id);
+                          }}
+                        >
                           <DocumentCanvas
                             documentFormat
                             hideDocumentRulers
                             editable={false}
+                            sx={documentBodyTypographySx}
                             value={
                               previewContent.bodyHtml ??
                               appendDocumentDirectiveBlocks(previewContent, [])
                             }
                             documentSignatures={previewContent.electronicSignatures}
-                            onEditDirective={(id) => directiveCard.current?.edit(id)}
-                            canEditDirective={(id) => !pending && Boolean(directiveBlocks[id])}
+                            actionableSignatureSlots={actionableSignatureSlots}
+                            proposalApprovalSignatureSlot={proposalApprovalSignatureSlot}
+                            onSignDocumentSlot={openSignatureDialog}
+                            onEditDirective={canArrangeDirectives ? openDirectiveEdit : undefined}
+                            canEditDirective={canArrangeDirectives ? (id) => !pending && Boolean(directiveBlocks[id]) : undefined}
                             changeDelay={0}
-                            onChange={updateDirectiveLayout}
+                            onChange={canArrangeDirectives ? updateDirectiveLayout : undefined}
                             documentPage={{
                               landscape: previewContent.pageOrientation
                                 ? previewContent.pageOrientation === 'landscape'
@@ -1981,7 +2090,7 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                         ผลการดำเนินงาน
                       </Typography>
                       <Typography component="dd" variant="subtitle2">
-                        {workResultLabel(task)}
+                        {getDocumentWorkResultLabel(task)}
                       </Typography>
                     </>
                   )}
@@ -2009,7 +2118,7 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                   )}
                 </Box>
               )}
-              {canComplete && !isSignatory && (
+              {canComplete && !isSignatory && proposalAction !== DOCUMENT_PROPOSAL_ACTIONS.acknowledge && (
                 <>
                   {isApprover && (
                     <TextField
@@ -2027,7 +2136,8 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                   <TextField
                     multiline
                     minRows={2}
-                    label="หมายเหตุประกอบผลดำเนินการ"
+                    required={proposalComment || (proposalInstruction && !directiveConfirmation)}
+                    label={proposalComment ? 'ความเห็น' : proposalInstruction ? 'คำสั่งการ' : 'หมายเหตุประกอบผลดำเนินการ'}
                     value={note}
                     onChange={(event) => setNote(event.target.value)}
                     disabled={complete.isPending}
@@ -2041,34 +2151,55 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
               </Typography>
               {preview?.files.length ? (
                 <Stack spacing={0.75}>
-                  {preview.files.map((file) => (
-                    <ListItemButton
-                      key={file.id}
-                      component="a"
-                      href={`${detailUrl}&attachment=${encodeURIComponent(file.id)}`}
-                      sx={{
-                        gap: 1,
-                        py: 0.75,
-                        px: 1,
-                        borderRadius: 1,
-                        bgcolor: 'background.neutral',
-                      }}
-                    >
+                  {preview.files.map((file) => {
+                    const fileUrl = `${detailUrl}&attachment=${encodeURIComponent(file.id)}`;
+                    return (
                       <Box
-                        component="img"
-                        src={getFileIcon(file.name)}
-                        alt=""
-                        sx={{ width: 22, height: 22, flexShrink: 0 }}
-                      />
-                      <Typography
-                        variant="body2"
-                        sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}
+                        key={file.id}
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          pr: 0.75,
+                          borderRadius: 1,
+                          bgcolor: 'background.neutral',
+                        }}
                       >
-                        {file.name}
-                      </Typography>
-                      <RemixIcon icon="solar:download-minimalistic-bold" width={18} aria-hidden />
-                    </ListItemButton>
-                  ))}
+                        <ListItemButton
+                          component="a"
+                          href={`${fileUrl}&preview=1`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`เปิดพรีวิว ${file.name} ในแท็บใหม่`}
+                          sx={{ gap: 1, py: 0.75, px: 1, minWidth: 0, borderRadius: 1 }}
+                        >
+                          <Box
+                            component="img"
+                            src={getFileIcon(file.name)}
+                            alt=""
+                            sx={{ width: 22, height: 22, flexShrink: 0 }}
+                          />
+                          <Typography
+                            variant="body2"
+                            sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}
+                          >
+                            {file.name}
+                          </Typography>
+                        </ListItemButton>
+                        <IconButton
+                          component="a"
+                          href={fileUrl}
+                          size="small"
+                          aria-label={`ดาวน์โหลด ${file.name}`}
+                        >
+                          <RemixIcon
+                            icon="solar:download-minimalistic-bold"
+                            width={18}
+                            aria-hidden
+                          />
+                        </IconButton>
+                      </Box>
+                    );
+                  })}
                 </Stack>
               ) : (
                 <Typography variant="body2" color="text.secondary">
@@ -2079,12 +2210,50 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
           </Card>
           {preview && (
             <>
-              {signers.length > 0 && (
+              {(signers.length > 0 ||
+                (isSignatory && (hasPendingSigningSignature || Boolean(actionableSignatureSlots?.length)))) && (
                 <Card variant="outlined" sx={{ p: 2 }}>
                   <Stack spacing={1.5}>
-                    <Typography component="h2" variant="h6">
-                      การลงนาม
-                    </Typography>
+                    <Stack
+                      direction="row"
+                      useFlexGap
+                      sx={{
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 1,
+                      }}
+                    >
+                      <Typography component="h2" variant="h6">
+                        การลงนาม
+                      </Typography>
+                      {hasPendingSigningSignature ? (
+                        <Button
+                          size="small"
+                          sx={{ ml: 'auto' }}
+                          disabled={pending}
+                          variant="outlined"
+                          color="error"
+                          onClick={() => {
+                            sign.reset();
+                            setPendingSignature(null);
+                          }}
+                        >
+                          ลบลายเซ็น
+                        </Button>
+                      ) : canComplete && isSignatory && activeSlot ? (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          aria-haspopup="dialog"
+                          disabled={pending || detail.isFetching || Boolean(detail.error)}
+                          onClick={() => openSignatureDialog(activeSlot)}
+                          sx={{ ml: 'auto' }}
+                        >
+                          ลงนามเอกสาร
+                        </Button>
+                      ) : null}
+                    </Stack>
                     {signers.map((signer, index) => (
                       <Box
                         key={`${signer.personId ?? signer.name}-${index}`}
@@ -2101,10 +2270,50 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                         />
                       </Box>
                     ))}
+                    {hasPendingSigningSignature && (
+                      <Typography variant="caption" color="text.secondary">
+                        วางลายเซ็นแล้ว กรุณาตรวจสอบก่อนยืนยันลงนาม
+                      </Typography>
+                    )}
                   </Stack>
                 </Card>
               )}
-              {preview.canManageWork && preview.content && user?.school_id && (
+              {preview.content &&
+                Boolean(preview.content.incomingProposalSubject || preview.content.incomingReviewerIds?.length) && (
+                  <IncomingBookProposalCard
+                    disabled
+                    schoolId={user?.school_id}
+                    subject={preview.content.incomingProposalSubject ?? ''}
+                    reviewerIds={preview.content.incomingReviewerIds ?? []}
+                    headerAction={proposalApprovalSignatureSlot && canComplete && (
+                      hasPendingApprovalSignature ? (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="error"
+                          disabled={pending}
+                          onClick={() => setPendingSignature(null)}
+                        >
+                          ลบลายเซ็น
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          aria-haspopup="dialog"
+                          disabled={pending || detail.isFetching || Boolean(detail.error)}
+                          onClick={() => {
+                            setSelectedSlot(proposalApprovalSignatureSlot.key);
+                            setDrawSignature(true);
+                          }}
+                        >
+                          ลงชื่อก่อนอนุมัติ
+                        </Button>
+                      )
+                    )}
+                  />
+                )}
+              {canArrangeDirectives && preview.content && user?.school_id && (
                 <DocumentDirectiveCard
                   ref={directiveCard}
                   schoolId={user.school_id}
@@ -2121,6 +2330,9 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                       setArrangeIncomingDirectives(true);
                       setShowDirectivePdf(false);
                     }
+                    const { fontFamily, fontSize } = isIncomingPdf
+                      ? { fontFamily: INCOMING_DIRECTIVE_FONT_FAMILY, fontSize: INCOMING_DIRECTIVE_FONT_SIZE } as const
+                      : getDocumentBodyTypography(preview.content?.bodyHtml);
                     setDirectiveBlocks((current) => {
                       const previous = current[block.id];
                       const sameText =
@@ -2134,17 +2346,12 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                           position: previous?.position,
                           blockDate: previous?.blockDate,
                           alignment: previous?.alignment,
-                          fontSize:
-                            previous?.fontSize ??
-                            (isIncomingPdf ? INCOMING_DIRECTIVE_FONT_SIZE : undefined),
-                          formatting:
-                            previous?.formatting ??
-                            (isIncomingPdf
-                              ? { fontFamily: INCOMING_DIRECTIVE_FONT_FAMILY }
-                              : undefined),
+                          fontSize: previous?.fontSize ?? fontSize,
+                          formatting: previous?.formatting ?? { fontFamily },
                           lineFormats: previous?.lineFormats,
                           signatureCaptionHtml: previous?.signatureCaptionHtml,
                           ...(sameText && {
+                            lineText: previous.lineText,
                             blockTextHtml: previous.blockTextHtml,
                             blockTextIncludesAssignee: previous.blockTextIncludesAssignee,
                           }),
@@ -2161,6 +2368,28 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                   }}
                 />
               )}
+              {['READY_FORWARD', 'READY_ACKNOWLEDGE'].includes(preview.task.role_code) && (
+                <Card variant="outlined" sx={{ p: 2, minWidth: 0 }}>
+                  <Stack spacing={1.25}>
+                    <Typography component="h2" variant="h6">
+                      การส่งต่อหนังสือ
+                    </Typography>
+                    <Stack spacing={1} sx={documentPersonCardSx}>
+                      <Stack direction="row" useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                        <Typography variant="subtitle2" sx={{ flex: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                          {preview.forwardPurpose || preview.task.role_name}
+                        </Typography>
+                        <WorkStatusChip task={preview.task} tab="pending" />
+                      </Stack>
+                      <DocumentPerson
+                        name={preview.task.assignee_name}
+                        description={preview.task.role_name}
+                        avatarUrl={preview.task.assignee_id === user?.id ? user?.avatar_url ?? user?.photoURL : undefined}
+                      />
+                    </Stack>
+                  </Stack>
+                </Card>
+              )}
               <DocumentWorkflowCard
                 onOpen={() => {
                   if (workflowRequested) void workflow.refetch();
@@ -2173,6 +2402,7 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                 document={{
                   title: preview.title,
                   status: preview.status,
+                  archive_location: preview.archiveLocation,
                   created_at: preview.createdAt,
                   submitted_at: preview.submittedAt,
                   document_number: preview.issuedNumber ?? null,
@@ -2191,17 +2421,23 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
         fullWidth
         maxWidth="sm"
       >
-        <DialogTitle id="decline-review-title">ไม่รับพิจารณา</DialogTitle>
+        <DialogTitle id="decline-review-title">
+          {declineLabel}
+        </DialogTitle>
         <DialogContent dividers>
           <Stack spacing={2} sx={{ pt: 0.5 }}>
-            <Typography variant="body2">หนังสือและเหตุผลจะถูกส่งคืนให้ผู้ส่งหนังสือ</Typography>
+            <Typography variant="body2">
+              {isSignatory || proposalApproval
+                ? 'เหตุผลจะแสดงในเส้นทางเอกสาร'
+                : 'หนังสือและเหตุผลจะถูกส่งคืนให้ผู้ส่งหนังสือ'}
+            </Typography>
             <TextField
               autoFocus
               required
               multiline
               minRows={3}
               fullWidth
-              label="เหตุผลที่ไม่รับพิจารณา"
+              label={declineLabel ? `เหตุผลที่${declineLabel}` : 'เหตุผล'}
               value={declineReason}
               disabled={complete.isPending}
               onChange={(event) => setDeclineReason(event.target.value)}
@@ -2211,15 +2447,79 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button disabled={complete.isPending} onClick={() => setDeclineOpen(false)}>ยกเลิก</Button>
+          <Button disabled={complete.isPending} onClick={() => setDeclineOpen(false)}>
+            ยกเลิก
+          </Button>
           <Button
             variant="contained"
             color="error"
-            disabled={!declineReason.trim() || !canComplete || !isIncomingReview}
+            disabled={!declineReason.trim() || !canComplete || !declineLabel}
             loading={complete.isPending}
             onClick={() => complete.mutate('decline')}
           >
-            ยืนยันส่งคืน
+            {isSignatory ? 'ยืนยันปฏิเสธ' : proposalApproval ? 'ยืนยันไม่อนุมัติ' : 'ยืนยันส่งคืน'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={Boolean(directiveTextEdit)}
+        onClose={() => setDirectiveTextEdit(null)}
+        aria-labelledby="work-directive-text-title"
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle id="work-directive-text-title">แก้ไขข้อความเกษียน</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            {directiveTextEdit?.lines.map(({ key, value }, index) => (
+              <TextField
+                key={key}
+                autoFocus={index === 0}
+                fullWidth
+                label={`บรรทัดที่ ${index + 1}`}
+                value={value}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setDirectiveTextEdit((current) => current && ({
+                    ...current,
+                    lines: current.lines.map((line) => line.key === key ? { ...line, value: next } : line),
+                  }));
+                }}
+                slotProps={{ htmlInput: { maxLength: 2000 } }}
+              />
+            ))}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDirectiveTextEdit(null)}>ยกเลิก</Button>
+          <Button
+            variant="contained"
+            disabled={!directiveTextEdit || directiveTextEdit.lines.some(({ value }) => !value.trim()) || pending}
+            onClick={() => {
+              if (!directiveTextEdit) return;
+              const { id, lines } = directiveTextEdit;
+              const changes = Object.fromEntries(
+                lines.filter(({ value, originalText }) => value.trim() !== originalText.trim())
+                  .map(({ key, value }) => [key, value.trim()])
+              );
+              setDirectiveBlocks((current) => {
+                const block = current[id];
+                if (!block) return current;
+                return {
+                  ...current,
+                  [id]: {
+                    ...block,
+                    lineText: {
+                      ...block.lineText,
+                      ...changes,
+                    },
+                  },
+                };
+              });
+              setDirectiveTextEdit(null);
+            }}
+          >
+            ตกลง
           </Button>
         </DialogActions>
       </Dialog>

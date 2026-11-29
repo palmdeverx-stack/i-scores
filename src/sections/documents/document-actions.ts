@@ -2,6 +2,7 @@
 
 import type { DocumentContent } from './document-content';
 import type { DocumentTypeItem } from 'src/lib/document-types';
+import type { ArchivedDocumentLocation } from './document-archive-schema';
 import type { OutgoingRegistration } from './outgoing-registration-schema';
 import type { IncomingRegistration } from './incoming-registration-schema';
 import type { DocumentReservationValues } from './document-reservation-schema';
@@ -19,6 +20,9 @@ export type UserDocument = {
   id: string;
   school_id: string;
   created_by: string;
+  workflow_rejected?: boolean;
+  forwarding_status?: 'pending' | 'completed' | null;
+  archive_location?: ArchivedDocumentLocation | null;
   returned_reviews?: { id: string }[];
   current_work?: { assignee_name: string; role_name: string }[];
   workflow?:
@@ -36,6 +40,8 @@ export type UserDocument = {
         directive_author_name?: string | null;
         directive_author_avatar_url?: string | null;
         assignee_avatar_url?: string | null;
+        return_recipient_name?: string | null;
+        return_recipient_avatar_url?: string | null;
         completed_at: string | null;
         result: 'done' | 'approved' | 'rejected' | 'returned' | null;
       }[]
@@ -136,6 +142,7 @@ export async function createMyDocument(
     title: string;
     purpose?: string;
     content?: DocumentContent;
+    draftSignature?: { slot: string; image: string } | null;
   },
   files: File[] = []
 ): Promise<UserDocument> {
@@ -164,12 +171,13 @@ export async function createMyDocument(
 
 export async function updateMyDocumentStatus(
   id: string,
-  action: 'submit' | 'cancel'
+  action: 'submit' | 'cancel',
+  selfSignature?: { image: string; revision: string }
 ): Promise<UserDocument> {
   const response = await fetch(`/api/documents/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, selfSignature }),
   });
   const json = await response.json();
 
@@ -187,6 +195,7 @@ export async function updateMyDocument(
     title: string;
     purpose?: string;
     content?: DocumentContent;
+    draftSignature?: { slot: string; image: string } | null;
     issueNumber?: boolean;
     issueDepartmentId?: string;
     removeAttachmentIds?: string[];
@@ -215,6 +224,17 @@ export async function updateMyDocument(
   return json.document;
 }
 
+export async function addMyDocumentAttachment(id: string, file: File): Promise<void> {
+  const body = new FormData();
+  body.set('document', JSON.stringify({ action: 'add-attachment' }));
+  body.set('attachments', file);
+  const response = await fetch(`/api/documents/${id}`, { method: 'PATCH', body });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.message ?? 'เพิ่มไฟล์แนบไม่สำเร็จ');
+  }
+}
+
 export async function deleteMyDocument(id: string): Promise<void> {
   const response = await fetch(`/api/documents/${id}`, { method: 'DELETE' });
   const json = await response.json();
@@ -229,6 +249,20 @@ export async function getMyDocument(id: string, signal?: AbortSignal): Promise<U
   const data = await response.json();
   if (!response.ok) throw new Error(data.message ?? 'โหลดเอกสารไม่สำเร็จ');
   return data.document;
+}
+
+export async function applyReservedDocumentNumber(
+  documentId: string,
+  reservationId: string
+): Promise<UserDocument> {
+  const response = await fetch(`/api/documents/${encodeURIComponent(documentId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'use-reserved-number', reservationId }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.message ?? 'ใช้เลขที่จองไม่สำเร็จ');
+  return result.document;
 }
 
 export async function reserveDocumentNumber(

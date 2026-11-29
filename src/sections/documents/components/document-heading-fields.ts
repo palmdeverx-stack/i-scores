@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/react';
 import type { DocumentField } from 'src/lib/document-fields';
 import type { DocumentPageHeader } from 'src/lib/document-paper';
 
+import { toThaiDigits } from 'src/lib/document-numbering';
 import { CSS_PX_TO_POINTS } from 'src/lib/document-text-format';
 import { formatElectronicSignatureDate } from 'src/lib/document-electronic-signatures';
 import {
@@ -232,12 +233,15 @@ export function getDocumentHeadingValues(
 
 export function applyDocumentHeadingFields(
   editor: Editor,
-  values: Partial<Record<FieldKey, string>>,
+  fieldValues: Partial<Record<FieldKey, string>>,
   header?: DocumentPageHeader,
   footer?: DocumentPageHeader,
   customValues?: Record<string, string>
 ) {
   if (editor.isDestroyed || !editor.isEditable) return { header, footer };
+  const values = fieldValues.number === undefined
+    ? fieldValues
+    : { ...fieldValues, number: toThaiDigits(fieldValues.number) };
   const { doc, schema, tr } = editor.state;
   const latest = readHeadingFields(editor);
   const managed = getManagedHeadingFields(editor);

@@ -11,6 +11,7 @@ import {
 } from 'src/lib/document-number-permission';
 
 import { getSchoolDocumentTemplate } from 'src/sections/documents/document-catalog';
+import { schoolDocumentPersonName } from 'src/sections/documents/school-document-list';
 import {
   DocumentContentSchema,
   getDocumentSigningError,
@@ -29,6 +30,8 @@ import {
 import { resolveDocumentType } from '../resolve-document-type';
 import { readDocumentWorkflow } from '../read-document-workflow';
 import { validateDirectivePlan } from '../validate-directive-plan';
+import { saveDraftDocumentSignature } from '../save-draft-document-signature';
+import { readDrawnDocumentSignature } from '../read-drawn-document-signature';
 import { validateDocumentDepartments } from '../validate-document-department';
 
 // ----------------------------------------------------------------------
@@ -36,42 +39,75 @@ import { validateDocumentDepartments } from '../validate-document-department';
 type RouteParams = { params: Promise<{ id: string }> };
 
 const DOCUMENT_FIELDS =
-  'id, school_id, created_by, template_slug, title, purpose, content, incoming_registration, document_number, document_sequence, planned_date, reserved_at, status, submitted_at, completed_at, created_at, updated_at';
+  'id, school_id, created_by, template_slug, title, purpose, content, incoming_registration, document_number, document_sequence, planned_date, reserved_at, status, submitted_at, completed_at, created_at, updated_at, archive_location';
 
 export async function GET(request: Request, { params }: RouteParams) {
-  const caller = requireRole(request, ['school_admin', 'teacher']);
+  const query = new URL(request.url).searchParams;
+  const schoolScope = query.get('scope') === 'school';
+  const caller = requireRole(request, schoolScope ? ['school_admin'] : ['school_admin', 'teacher']);
   if (!caller?.schoolId || !(await canViewViaPermission(caller, 'documents.access')))
     return NextResponse.json({ message: 'ไม่มีสิทธิ์ดูเอกสาร' }, { status: 403 });
   const { id } = await params;
-  const { data, error } = await supabaseAdmin
+  if (!z.uuid().safeParse(id).success) {
+    return NextResponse.json({ message: 'รหัสเอกสารไม่ถูกต้อง' }, { status: 400 });
+  }
+  const documentQuery = supabaseAdmin
     .from('school_user_documents')
-    .select(DOCUMENT_FIELDS)
+    .select(`${DOCUMENT_FIELDS}, outgoing_registration,
+      creator:app_users!school_user_documents_created_by_fkey(name_prefix,first_name,last_name),
+      latest_work:school_document_work!school_document_work_document_id_fkey(
+        sender:app_users!school_document_work_sender_id_fkey(name_prefix,first_name,last_name)
+      )`)
     .eq('id', id)
     .eq('school_id', caller.schoolId)
-    .eq('created_by', caller.sub)
-    .maybeSingle();
+    .eq('creator.school_id', caller.schoolId)
+    .eq('latest_work.school_id', caller.schoolId)
+    .eq('latest_work.sender.school_id', caller.schoolId)
+    .order('created_at', { referencedTable: 'latest_work', ascending: false })
+    .order('id', { referencedTable: 'latest_work', ascending: false })
+    .limit(1, { referencedTable: 'latest_work' });
+  const { data, error } = await (schoolScope
+    ? documentQuery.neq('status', 'reserved')
+    : documentQuery.eq('created_by', caller.sub)).maybeSingle();
   if (error) return NextResponse.json({ message: 'โหลดเอกสารไม่สำเร็จ' }, { status: 500 });
   if (!data) return NextResponse.json({ message: 'ไม่พบเอกสาร' }, { status: 404 });
-  const attachmentId = new URL(request.url).searchParams.get('attachment');
+  const attachmentId = query.get('attachment');
   if (attachmentId !== null) {
-    const files = DocumentContentSchema.shape.attachmentFiles.safeParse(
-      data.content?.attachmentFiles
-    );
-    const file = files.data?.find((item) => item.id === attachmentId);
-    if (!file) return NextResponse.json({ message: 'ไม่พบไฟล์แนบ' }, { status: 404 });
+    const isOriginal = schoolScope && attachmentId === 'original';
+    const file = isOriginal
+      ? data.incoming_registration?.documentFile
+      : DocumentContentSchema.shape.attachmentFiles.safeParse(data.content?.attachmentFiles)
+          .data?.find((item) => item.id === attachmentId);
+    if (!file?.name) return NextResponse.json({ message: 'ไม่พบไฟล์แนบ' }, { status: 404 });
+
+    const path = isOriginal
+      ? incomingDocumentPath(caller.schoolId, data.created_by, id)
+      : documentAttachmentPath(caller.schoolId, data.created_by, id, attachmentId);
 
     const { data: signed, error: storageError } = await supabaseAdmin.storage
       .from(INCOMING_DOCUMENT_BUCKET)
-      .createSignedUrl(documentAttachmentPath(caller.schoolId, caller.sub, id, file.id), 60, {
-        download: file.name,
-      });
+      .createSignedUrl(path, 60, { download: file.name });
     if (storageError || !signed) {
       return NextResponse.json({ message: 'ดาวน์โหลดไฟล์แนบไม่สำเร็จ' }, { status: 500 });
     }
     return NextResponse.redirect(signed.signedUrl, { headers: { 'Cache-Control': 'no-store' } });
   }
   const workflow = await readDocumentWorkflow(caller.schoolId, data.id);
-  return NextResponse.json({ document: { ...data, workflow } });
+  const { creator, latest_work: latestWork, ...document } = data;
+  const creatorName = schoolDocumentPersonName(creator);
+  return NextResponse.json(
+    { document: {
+      ...document,
+      workflow,
+      ...(schoolScope && {
+        school_creator_name: creatorName,
+        school_sender_name: latestWork?.length
+          ? schoolDocumentPersonName(latestWork[0].sender)
+          : data.submitted_at ? creatorName : null,
+      }),
+    } },
+    { headers: { 'Cache-Control': 'private, no-store' } }
+  );
 }
 
 export async function PATCH(request: Request, { params }: RouteParams) {
@@ -99,8 +135,41 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return NextResponse.json({ message: 'ข้อมูลเอกสารไม่ถูกต้อง' }, { status: 400 });
   }
+  if (body.action === 'use-reserved-number') {
+    const reservationId = z.uuid().safeParse(body.reservationId);
+    if (files.length || !z.uuid().safeParse(id).success || !reservationId.success || reservationId.data === id) {
+      return NextResponse.json({ message: 'กรุณาเลือกเลขจองและเอกสารให้ถูกต้อง' }, { status: 400 });
+    }
+    if (!(await canIssueDocumentNumber({ ...caller, schoolId: caller.schoolId }))) {
+      return NextResponse.json({ message: DOCUMENT_NUMBER_PERMISSION_DENIED }, { status: 403 });
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from('school_user_documents')
+      .update({ applied_number_reservation_id: reservationId.data })
+      .eq('id', id)
+      .eq('school_id', caller.schoolId)
+      .eq('created_by', caller.sub)
+      .eq('status', 'draft')
+      .is('incoming_registration', null)
+      .is('outgoing_registration', null)
+      .not('content', 'is', null)
+      .or(`document_number.is.null,applied_number_reservation_id.eq.${reservationId.data}`)
+      .select(DOCUMENT_FIELDS)
+      .maybeSingle();
+    if (error?.code === 'PGRST204' || error?.code === '42703') {
+      return NextResponse.json({ message: 'ระบบใช้เลขจองกับฉบับร่างยังไม่พร้อม' }, { status: 503 });
+    }
+    if (error?.code === '23514' || error?.code === '23505' || (!error && !data)) {
+      return NextResponse.json({ message: 'เลขจองหรือฉบับร่างถูกใช้หรือเปลี่ยนสถานะแล้ว' }, { status: 409 });
+    }
+    if (error) return NextResponse.json({ message: 'ใช้เลขที่จองไม่สำเร็จ' }, { status: 500 });
+    return NextResponse.json({ document: data });
+  }
+
   const action =
-    body.action === 'update' || body.action === 'submit' || body.action === 'cancel'
+    body.action === 'update' || body.action === 'submit' || body.action === 'cancel' ||
+    body.action === 'add-attachment'
       ? body.action
       : null;
 
@@ -111,7 +180,9 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   if (
     !action ||
     !removed.success ||
-    (action !== 'update' && (files.length || removed.data.length))
+    (action === 'add-attachment'
+      ? files.length !== 1 || removed.data.length > 0
+      : action !== 'update' && (files.length || removed.data.length))
   ) {
     return NextResponse.json({ message: 'คำสั่งไม่ถูกต้อง' }, { status: 400 });
   }
@@ -141,7 +212,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   }
 
   const changingAttachments = files.length > 0 || removed.data.length > 0;
-  if (changingAttachments && current.status !== 'draft') {
+  if (action === 'update' && changingAttachments && current.status !== 'draft') {
     return NextResponse.json(
       { message: 'จัดการไฟล์แนบได้เฉพาะฉบับร่าง' },
       { status: 403 }
@@ -162,7 +233,12 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   ) {
     return NextResponse.json({ message: 'ฝ่ายที่ใช้ออกเลขไม่ถูกต้อง' }, { status: 400 });
   }
-  if (action === 'update') {
+  if (action === 'add-attachment') {
+    if (!current.content || current.incoming_registration) {
+      return NextResponse.json({ message: 'เอกสารนี้ไม่รองรับการเพิ่มไฟล์แนบจากหน้านี้' }, { status: 409 });
+    }
+    changes = { content: current.content };
+  } else if (action === 'update') {
     if (
       body.issueNumber === true &&
       !(await canIssueDocumentNumber({ ...caller, schoolId: caller.schoolId }))
@@ -221,6 +297,15 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     if (content?.success) {
       const message = getDocumentSigningError(content.data);
       if (message) return NextResponse.json({ message }, { status: 400 });
+      const draftSignatureError = saveDraftDocumentSignature(
+        content.data,
+        caller.sub,
+        Object.hasOwn(body, 'draftSignature') ? body.draftSignature : body.draftSignatureImage,
+        current.content
+      );
+      if (draftSignatureError) {
+        return NextResponse.json({ message: draftSignatureError }, { status: 400 });
+      }
       content.data.attachmentFiles = current.content?.attachmentFiles;
       const invalidType = await resolveDocumentType(content.data, caller.schoolId, current.content);
       if (invalidType) return invalidType;
@@ -230,75 +315,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
         current.content?.directivePlan
       );
       if (invalidPlan) return invalidPlan;
-      if (changingAttachments) {
-        const previous = DocumentContentSchema.shape.attachmentFiles.safeParse(
-          current.content?.attachmentFiles
-        );
-        if (!previous.success) {
-          return NextResponse.json({ message: 'ข้อมูลไฟล์แนบเดิมไม่ถูกต้อง' }, { status: 400 });
-        }
-        const existing = previous.data ?? [];
-        const removedIds = new Set(removed.data);
-        const retained = existing.filter((file) => !removedIds.has(file.id));
-        const attachments = files.filter((file): file is File => file instanceof File);
-        const incomingSize = attachments.reduce((sum, file) => sum + file.size, 0);
-        if (
-          attachments.length !== files.length ||
-          retained.length + attachments.length > DOCUMENT_ATTACHMENT_LIMIT ||
-          incomingSize > INCOMING_DOCUMENT_MAX_BYTES ||
-          attachments.some(
-            (file) =>
-              !file.size ||
-              !file.name.length ||
-              file.name.length > 255 ||
-              !Object.hasOwn(DOCUMENT_ATTACHMENT_TYPES, file.type)
-          )
-        ) {
-          return NextResponse.json(
-            { message: 'ไฟล์แนบไม่ถูกต้องหรือมีจำนวนหรือขนาดเกินกำหนด' },
-            { status: 400 }
-          );
-        }
-        if (attachments.length && retained.length) {
-          const retainedInfo = await Promise.all(
-            retained.map((file) => storage.info(attachmentPath(file.id)))
-          );
-          if (retainedInfo.some(({ data, error }) => error || typeof data?.size !== 'number')) {
-            return NextResponse.json(
-              { message: 'ตรวจสอบขนาดไฟล์แนบเดิมไม่สำเร็จ' },
-              { status: 500 }
-            );
-          }
-          const total = retainedInfo.reduce(
-            (sum, { data }) => sum + (data?.size ?? 0),
-            incomingSize
-          );
-          if (total > INCOMING_DOCUMENT_MAX_BYTES) {
-            return NextResponse.json({ message: 'ไฟล์แนบรวมกันต้องไม่เกิน 4 MB' }, { status: 400 });
-          }
-        }
 
-        for (const file of attachments) {
-          const fileId = crypto.randomUUID();
-          const path = attachmentPath(fileId);
-          const { error } = await storage.upload(path, file, {
-            contentType: file.type,
-            upsert: false,
-          });
-          if (error) {
-            if (uploadedPaths.length) await storage.remove(uploadedPaths);
-            return NextResponse.json({ message: 'อัปโหลดไฟล์แนบไม่สำเร็จ' }, { status: 500 });
-          }
-          uploadedPaths.push(path);
-          retained.push({ id: fileId, name: file.name });
-        }
-        content.data.attachmentFiles = retained;
-        removedPaths.push(
-          ...existing
-            .filter((file) => removedIds.has(file.id))
-            .map((file) => attachmentPath(file.id))
-        );
-      }
     }
     changes = {
       ...(current.status === 'reserved' && content?.success && { status: 'draft' }),
@@ -323,7 +340,59 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const signers = (current.content?.signers ?? []).filter(
       (signer: { personId?: string; name?: string }) => signer.personId && signer.name?.trim()
     ) as { personId: string; name: string }[];
-    if (signers.length) {
+    const selfSigning = current.content?.selfSignBeforeSubmit === true || body.selfSignature != null;
+    let signedProposal: { slotKey: string; image: string } | undefined;
+    if (selfSigning) {
+      const slots = documentSignatureBlocks(current.content?.bodyHtml).blocks.filter(
+        ({ key }) => key.split(':')[1] === caller.sub
+      );
+      if (body.selfSignature?.revision !== current.updated_at && body.selfSignature != null) {
+        return NextResponse.json(
+          { message: 'เอกสารเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่ก่อนลงนาม' },
+          { status: 409 }
+        );
+      }
+      const image = readDrawnDocumentSignature(body.selfSignature?.image);
+      const namedSigners = (current.content.signers ?? []).filter(
+        (signer: { name?: string }) => signer.name?.trim()
+      );
+      if (current.incoming_registration || namedSigners.length !== 1 || signers[0]?.personId !== caller.sub || slots.length !== 1) {
+        return NextResponse.json(
+          { message: 'กรุณาระบุตัวเองเป็นผู้ลงนามเพียงคนเดียวและแทรกบล็อกลงนามก่อนส่ง' },
+          { status: 400 }
+        );
+      }
+      if (!image) {
+        return NextResponse.json({ message: 'กรุณาลงลายเซ็นที่ถูกต้องก่อนส่ง' }, { status: 400 });
+      }
+      const reviewers = current.content.incomingReviewerIds ?? [];
+      if (!current.content.incomingProposalSubject?.trim() || !reviewers.length) {
+        return NextResponse.json(
+          { message: 'กรุณาระบุหัวข้อและเลือกผู้พิจารณาในการเสนอหนังสือ' },
+          { status: 400 }
+        );
+      }
+      const { data: people, error: peopleError } = await supabaseAdmin
+        .from('app_users')
+        .select('id, role')
+        .eq('school_id', caller.schoolId)
+        .in('id', reviewers)
+        .in('role', ['school_admin', 'teacher'])
+        .eq('is_active', true);
+      if (peopleError) {
+        return NextResponse.json({ message: 'ตรวจสอบผู้พิจารณาไม่สำเร็จ' }, { status: 500 });
+      }
+      const permissions = await Promise.all(
+        people.map(({ id: sub, role }) =>
+          canViewViaPermission({ ...caller, sub, role }, 'documents.access')
+        )
+      );
+      if (people.length !== reviewers.length || permissions.some((allowed) => !allowed)) {
+        return NextResponse.json({ message: 'ผู้พิจารณาบางคนไม่พร้อมรับงานเอกสาร' }, { status: 400 });
+      }
+      signedProposal = { slotKey: slots[0].key, image };
+    }
+    if (signers.length && !selfSigning) {
       const slots = documentSignatureBlocks(current.content?.bodyHtml).blocks;
       const missing = signers.find(
         ({ personId }) => !slots.some(({ key }) => key.split(':')[1] === personId)
@@ -391,6 +460,16 @@ export async function PATCH(request: Request, { params }: RouteParams) {
         .maybeSingle();
       if (typeError)
         return NextResponse.json({ message: 'ตรวจการตั้งค่าออกเลขไม่สำเร็จ' }, { status: 500 });
+      if (
+        selfSigning &&
+        type?.approval_route?.numberingTiming === 'before_signing' &&
+        ['issue', 'department'].includes(type.approval_route.numbering)
+      ) {
+        return NextResponse.json(
+          { message: 'เอกสารประเภทนี้ต้องออกเลขหนังสือก่อนลงนาม กรุณาออกเลขก่อนส่งเสนอหนังสือ' },
+          { status: 400 }
+        );
+      }
       if (type?.approval_route?.numbering === 'department') {
         const departmentId = z.uuid().safeParse(current.content?.departmentId);
         if (
@@ -404,9 +483,105 @@ export async function PATCH(request: Request, { params }: RouteParams) {
         }
       }
     }
+    if (signedProposal) {
+      const { data, error } = await supabaseAdmin
+        .rpc('submit_self_signed_document_proposal', {
+          target_school: caller.schoolId,
+          target_document: current.id,
+          sender: caller.sub,
+          expected_revision: current.updated_at,
+          slot_key: signedProposal.slotKey,
+          signature_image: signedProposal.image,
+        })
+        .select(DOCUMENT_FIELDS)
+        .maybeSingle();
+      if (error?.code === 'PGRST202') {
+        return NextResponse.json({ message: 'ระบบส่งเสนอหนังสือหลังลงนามยังไม่พร้อม' }, { status: 503 });
+      }
+      if (error?.code === '23514' || error?.code === '23505' || (!error && !data)) {
+        return NextResponse.json(
+          { message: 'เอกสารหรือผู้พิจารณาเปลี่ยนแปลงแล้ว กรุณาโหลดข้อมูลใหม่' },
+          { status: 409 }
+        );
+      }
+      if (error) {
+        return NextResponse.json({ message: 'ส่งเสนอหนังสือไม่สำเร็จ' }, { status: 500 });
+      }
+      return NextResponse.json({ document: data });
+    }
     changes = { status: 'submitted', submitted_at: new Date().toISOString() };
   } else {
     changes = { status: 'cancelled' };
+  }
+
+  if (changingAttachments) {
+    const previous = DocumentContentSchema.shape.attachmentFiles.safeParse(
+      current.content?.attachmentFiles
+    );
+    if (!previous.success) {
+      return NextResponse.json({ message: 'ข้อมูลไฟล์แนบเดิมไม่ถูกต้อง' }, { status: 400 });
+    }
+    const existing = previous.data ?? [];
+    const removedIds = new Set(removed.data);
+    const retained = existing.filter((file) => !removedIds.has(file.id));
+    const attachments = files.filter((file): file is File => file instanceof File);
+    const incomingSize = attachments.reduce((sum, file) => sum + file.size, 0);
+    if (
+      attachments.length !== files.length ||
+      retained.length + attachments.length > DOCUMENT_ATTACHMENT_LIMIT ||
+      incomingSize > INCOMING_DOCUMENT_MAX_BYTES ||
+      attachments.some(
+        (file) =>
+          !file.size ||
+          !file.name.length ||
+          file.name.length > 255 ||
+          !Object.hasOwn(DOCUMENT_ATTACHMENT_TYPES, file.type)
+      )
+    ) {
+      return NextResponse.json(
+        { message: 'ไฟล์แนบไม่ถูกต้องหรือมีจำนวนหรือขนาดเกินกำหนด' },
+        { status: 400 }
+      );
+    }
+    if (attachments.length && retained.length) {
+      const retainedInfo = await Promise.all(
+        retained.map((file) => storage.info(attachmentPath(file.id)))
+      );
+      if (retainedInfo.some(({ data, error }) => error || typeof data?.size !== 'number')) {
+        return NextResponse.json(
+          { message: 'ตรวจสอบขนาดไฟล์แนบเดิมไม่สำเร็จ' },
+          { status: 500 }
+        );
+      }
+      const total = retainedInfo.reduce(
+        (sum, { data }) => sum + (data?.size ?? 0),
+        incomingSize
+      );
+      if (total > INCOMING_DOCUMENT_MAX_BYTES) {
+        return NextResponse.json({ message: 'ไฟล์แนบรวมกันต้องไม่เกิน 4 MB' }, { status: 400 });
+      }
+    }
+
+    for (const file of attachments) {
+      const fileId = crypto.randomUUID();
+      const path = attachmentPath(fileId);
+      const { error } = await storage.upload(path, file, {
+        contentType: file.type,
+        upsert: false,
+      });
+      if (error) {
+        if (uploadedPaths.length) await storage.remove(uploadedPaths);
+        return NextResponse.json({ message: 'อัปโหลดไฟล์แนบไม่สำเร็จ' }, { status: 500 });
+      }
+      uploadedPaths.push(path);
+      retained.push({ id: fileId, name: file.name });
+    }
+    changes.content = { ...(changes.content as object), attachmentFiles: retained };
+    removedPaths.push(
+      ...existing
+        .filter((file) => removedIds.has(file.id))
+        .map((file) => attachmentPath(file.id))
+    );
   }
 
   const { data, error } = await supabaseAdmin

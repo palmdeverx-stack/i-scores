@@ -1,5 +1,7 @@
 import { supabaseAdmin } from 'src/lib/supabase-admin';
 
+import { READY_FORWARD_ROLES } from 'src/sections/documents/document-workflow-decisions';
+
 export async function readDocumentWorkflow(schoolId: string, documentId: string) {
   const { data, error } = await supabaseAdmin
     .from('school_document_work')
@@ -28,10 +30,18 @@ export async function readDocumentWorkflow(schoolId: string, documentId: string)
   return data.map(({ source_work_id, sender, assignee, ...task }) => {
     const person = Array.isArray(sender) ? sender[0] : sender;
     const assignedPerson = Array.isArray(assignee) ? assignee[0] : assignee;
+    const returnedToSender =
+      task.completed_at && task.result === 'done' &&
+      READY_FORWARD_ROLES.some((role) => role === task.role_code);
     return {
       ...task,
       source_work_id,
       assignee_avatar_url: assignedPerson?.avatar_url ?? null,
+      ...(returnedToSender && {
+        return_recipient_name:
+          [person?.name_prefix, person?.first_name, person?.last_name].filter(Boolean).join(' ') || null,
+        return_recipient_avatar_url: person?.avatar_url ?? null,
+      }),
       directive_author_name: task.role_code.startsWith('DIRECTIVE_')
         ? (source_work_id && namesByWork.get(source_work_id)) ||
           [person?.name_prefix, person?.first_name, person?.last_name].filter(Boolean).join(' ') ||

@@ -78,6 +78,7 @@ export function copyDocumentContent(source: UserDocument): DocumentContent | und
     attachmentFiles: undefined,
     directivePlan: undefined,
     electronicSignatures: undefined,
+    selfSignBeforeSubmit: undefined,
     body: content.body
       .split('\n')
       .map((line) => {
