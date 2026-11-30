@@ -28,15 +28,16 @@ import {
   readDocumentElectronicSignatures,
 } from 'src/lib/document-electronic-signatures';
 import {
-  readDocumentImageSource,
-  readDocumentImageDimension,
-  DIRECTIVE_SIGNATURE_IMAGE_ALT,
-} from 'src/lib/document-image';
-import {
   readDocumentBulletStyle,
   DOCUMENT_BULLET_ATTRIBUTE,
   DOCUMENT_BULLET_MARKER_PATHS,
 } from 'src/lib/document-bullets';
+import {
+  readDocumentImageSource,
+  DOCUMENT_GARUDA_IMAGE_ALT,
+  readDocumentImageDimension,
+  DIRECTIVE_SIGNATURE_IMAGE_ALT,
+} from 'src/lib/document-image';
 import {
   isDocumentLink,
   PROPOSAL_BLOCK_ID,
@@ -251,6 +252,8 @@ function renderBlock(
     const height = readDocumentImageDimension(attrs.find(({ name }) => name === 'height')?.value);
     if (!src || !width || !height) return null;
     const scale = Math.min(CSS_PX_TO_POINTS, availableWidth / width, 320 / height);
+    const alt = attrs.find(({ name }) => name === 'alt')?.value;
+    const garuda = alt === DOCUMENT_GARUDA_IMAGE_ALT || alt?.startsWith(`${DOCUMENT_GARUDA_IMAGE_ALT} `);
     return (
       <Image
         key={key}
@@ -258,6 +261,7 @@ function renderBlock(
         style={{
           width: width * scale,
           height: height * scale,
+          alignSelf: garuda ? 'center' : undefined,
           marginBottom: cellBoundary?.last
             ? 0
             : DEFAULT_DOCUMENT_FONT_SIZE * 1.25 * CSS_PX_TO_POINTS,

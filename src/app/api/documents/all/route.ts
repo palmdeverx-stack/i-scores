@@ -31,6 +31,40 @@ export async function GET(request: Request) {
 
   const { page, search } = input.data;
   const schoolId = caller.schoolId;
+  if (params.get('scope') === 'numbered-orders') {
+    const orders = supabaseAdmin
+      .from('school_user_documents')
+      .select('id, document_number, title', { count: 'exact' })
+      .eq('school_id', schoolId)
+      .eq('content->>documentTypeName', 'คำสั่ง')
+      .neq('status', 'reserved')
+      .not('document_number', 'is', null)
+      .neq('document_number', '')
+      .is('incoming_registration', null)
+      .is('outgoing_registration', null)
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
+
+    if (search) {
+      const pattern = JSON.stringify(`%${search.replace(/[\\%_]/g, '\\$&')}%`);
+      orders.or(`document_number.ilike.${pattern},title.ilike.${pattern}`);
+    }
+
+    const { data, count, error } = await orders;
+    if (error) {
+      return NextResponse.json(
+        { message: 'โหลดรายการเลขคำสั่งไม่สำเร็จ' },
+        { status: 500, headers }
+      );
+    }
+
+    return NextResponse.json(
+      { items: data ?? [], total: count ?? 0, pageSize: PAGE_SIZE },
+      { headers }
+    );
+  }
+
   const query = supabaseAdmin
     .from('school_user_documents')
     .select(`

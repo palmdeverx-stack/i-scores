@@ -1,3 +1,4 @@
+export const DOCUMENT_GARUDA_IMAGE_ALT = 'ตราครุฑ';
 export const DIRECTIVE_SIGNATURE_IMAGE_ALT = 'ลายเซ็นกำกับการเกษียน';
 export const DOCUMENT_BODY_HTML_LIMIT = 120_000;
 export const DOCUMENT_IMAGE_DATA_LIMIT = 64_000;

@@ -22,5 +22,32 @@ export async function GET(request: Request) {
     return NextResponse.json({ message: 'ไม่สามารถโหลดประเภทเอกสารได้' }, { status: 500 });
   }
 
+  if (new URL(request.url).searchParams.get('view') === 'workflow-guide') {
+    const internal = data?.find((type) => type.name.trim() === 'หนังสือภายใน');
+    if (internal) {
+      const { data: route, error: routeError } = await supabaseAdmin.rpc(
+        'resolve_school_document_approval_route',
+        { target_school: caller.schoolId, target_type: internal.id }
+      );
+      if (routeError) {
+        return NextResponse.json({ message: 'โหลดเส้นทางหนังสือภายในไม่สำเร็จ' }, { status: 500 });
+      }
+
+      return NextResponse.json(
+        {
+          items: data,
+          internalRoute: route
+            ? {
+                numbering: route.numbering,
+                numberingTiming: route.numberingTiming,
+                destination: route.destination,
+              }
+            : null,
+        },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+  }
+
   return NextResponse.json({ items: data }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

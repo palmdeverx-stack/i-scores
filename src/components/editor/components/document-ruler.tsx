@@ -199,26 +199,41 @@ export function DocumentRuler({
           cursor: 'col-resize',
         }}
       >
-        {Array.from({ length: Math.ceil(length) }, (_, index) => (
-          <Box
-            key={index}
-            aria-hidden
-            sx={{
-              minWidth: 0,
-              flex: `0 0 ${(Math.min(1, length - index) / length) * 100}%`,
-              textAlign: 'center',
-              backgroundImage: (theme) =>
-                `linear-gradient(${theme.vars.palette.divider}, ${theme.vars.palette.divider}), repeating-linear-gradient(to right, ${theme.vars.palette.divider} 0 1px, transparent 1px 20%)`,
-              backgroundSize: '1px 11px, 100% 5px',
-              backgroundPosition: 'left bottom, left bottom',
-              backgroundRepeat: 'no-repeat',
-            }}
-          >
-            <Typography variant="caption" sx={{ fontSize: 9, color: 'text.secondary' }}>
-              {index}
-            </Typography>
-          </Box>
-        ))}
+        {Array.from({ length: Math.floor(length * 5) + 1 }, (_, index) => {
+          const major = index % 5 === 0;
+          const position = (index / (length * 5)) * 100;
+
+          return (
+            <Box
+              key={index}
+              aria-hidden
+              sx={{
+                position: 'absolute',
+                left: `${position}%`,
+                bottom: 0,
+                height: major ? 11 : 5,
+                borderLeft: 1,
+                borderColor: 'divider',
+              }}
+            >
+              {major && (
+                <Typography
+                  variant="caption"
+                  sx={{
+                    position: 'absolute',
+                    bottom: '100%',
+                    left: 0,
+                    transform: 'translateX(-50%)',
+                    fontSize: 9,
+                    color: 'text.secondary',
+                  }}
+                >
+                  {index / 5}
+                </Typography>
+              )}
+            </Box>
+          );
+        })}
         {!editingHeader &&
           tabParagraph &&
           tabStops?.position === tabParagraph.position &&

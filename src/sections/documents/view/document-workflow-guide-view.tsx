@@ -1,16 +1,21 @@
 'use client';
 
-import type { DocumentTypeItem } from 'src/lib/document-types';
+import type { DocumentTypeItem, DocumentApprovalRoute } from 'src/lib/document-types';
 
+import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import Step from '@mui/material/Step';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
+import Button from '@mui/material/Button';
+import Stepper from '@mui/material/Stepper';
 import TableRow from '@mui/material/TableRow';
 import Skeleton from '@mui/material/Skeleton';
+import StepLabel from '@mui/material/StepLabel';
 import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TableBody from '@mui/material/TableBody';
@@ -32,7 +37,7 @@ const NUMBERING_GUIDE = [
   ['หนังสือส่งภายนอก', 'เมื่อพร้อมออกฉบับจริง ก่อนจัดส่ง', 'ธุรการ'],
   [
     'หนังสือภายใน / บันทึกข้อความ',
-    'ก่อนเสนออย่างเป็นทางการ ตามขั้นตอนของโรงเรียน',
+    'ตามจังหวะออกเลขที่ตั้งไว้ในประเภทเอกสาร',
     'ผู้ได้รับสิทธิ์ออกเลข',
   ],
   ['หนังสือเวียนภายใน', 'ก่อนแจ้งเวียน', 'ธุรการ'],
@@ -51,25 +56,123 @@ const CIRCULAR_STEPS = [
   'ธุรการติดตามการรับทราบและจัดเก็บหนังสือ',
 ];
 
-const INTERNAL_STEPS = [
-  'จัดทำหนังสือภายใน',
-  'บันทึกฉบับร่าง',
-  'กำหนดผู้รับและวัตถุประสงค์',
-  'ส่งหนังสือ',
-  'ผู้รับดำเนินการ',
-];
+type InternalRoute = Pick<DocumentApprovalRoute, 'numbering' | 'numberingTiming' | 'destination'>;
 
-const INTERNAL_ACTIONS = [
-  {
-    action: 'ส่งกลับแก้ไข',
-    steps: 'แก้ไขและบันทึกฉบับร่าง → กำหนดผู้รับและวัตถุประสงค์ → ส่งหนังสืออีกครั้ง',
-  },
-  { action: 'รับทราบ', steps: 'บันทึกการรับทราบ → เสร็จสิ้น' },
-  { action: 'พิจารณา', steps: 'ให้ความเห็น → เสร็จสิ้น' },
-  { action: 'อนุมัติ', steps: 'บันทึกผลอนุมัติ → เสร็จสิ้น' },
-  { action: 'มอบหมาย', steps: 'ส่งต่อผู้รับผิดชอบ → ดำเนินการและรายงานผล → เสร็จสิ้น' },
-  { action: 'ลงนาม', steps: 'ลงนามหนังสือ → เสร็จสิ้น' },
-];
+const INTERNAL_DESTINATIONS: Record<InternalRoute['destination'], string> = {
+  manual: 'กำหนดผู้รับหรือดำเนินการต่อจากรายการงาน',
+  close: 'ปิดเรื่องและแจ้งผู้จัดทำ',
+  author: 'ส่งคืนผู้จัดทำ',
+  department: 'ส่งให้ฝ่ายหรือส่วนงานที่ตั้งไว้',
+  person: 'ส่งให้ผู้รับผิดชอบที่ตั้งไว้',
+};
+
+function InternalDocumentFlow({ route }: { route: InternalRoute | null }) {
+  const [activeStep, setActiveStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const timing =
+    route?.numbering === 'issue' || route?.numbering === 'department'
+      ? (route.numberingTiming ?? 'after_approval')
+      : null;
+  const numbering =
+    route?.numbering === 'department' ? 'ออกเลขตามหน่วยงานเจ้าของเรื่อง' : 'ออกเลขกลาง';
+  const destination = route?.destination ?? 'manual';
+  const steps = [
+    'จัดทำหนังสือภายใน เลือกหน่วยงานเจ้าของเรื่องและบันทึกฉบับร่าง',
+    timing === 'after_proposal'
+      ? 'ระบุหัวข้อเสนอพิจารณา เลือกผู้ตรวจสอบ แล้วกด “ส่งดำเนินการ”'
+      : 'กำหนดผู้ลงนามหรือผู้พิจารณา แล้วกด “ส่งดำเนินการ”',
+    ...(timing === 'after_proposal' ? ['ผู้พิจารณาตรวจสอบและอนุมัติให้ดำเนินการต่อ'] : []),
+    ...(timing === 'before_signing' || timing === 'after_proposal' ? [numbering] : []),
+    'ผู้ลงนามที่ได้รับมอบหมายลงนาม',
+    ...(timing === 'after_signing' ? [numbering] : []),
+    ...(timing !== 'after_proposal' && timing !== 'after_signing'
+      ? ['พิจารณาหรืออนุมัติตามงานที่ได้รับ']
+      : []),
+    ...(timing === 'after_approval' ? [numbering] : []),
+    timing === 'after_proposal' && destination === 'manual'
+      ? 'ลงนามครบแล้ว ระบบปรับสถานะเป็นพร้อมใช้งาน'
+      : INTERNAL_DESTINATIONS[destination],
+  ];
+  const lastStep = steps.length - 1;
+
+  useEffect(() => {
+    if (!playing) return undefined;
+
+    const timer = window.setTimeout(() => {
+      const next = activeStep + 1;
+      setActiveStep(next);
+      if (next === lastStep) setPlaying(false);
+    }, 1600);
+    return () => window.clearTimeout(timer);
+  }, [activeStep, lastStep, playing]);
+
+  return (
+    <Stack spacing={2} sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: 'divider' }}>
+      <Typography component="h4" variant="subtitle2">
+        เส้นทางหนังสือภายในตามการตั้งค่าปัจจุบัน
+      </Typography>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+        <Button
+          size="small"
+          variant="contained"
+          onClick={() => {
+            if (activeStep === lastStep) setActiveStep(0);
+            setPlaying(!playing);
+          }}
+        >
+          {playing ? 'พัก' : activeStep === lastStep ? 'เล่นใหม่' : 'เล่นขั้นตอน'}
+        </Button>
+        <Button
+          size="small"
+          disabled={activeStep === 0}
+          onClick={() => {
+            setPlaying(false);
+            setActiveStep(activeStep - 1);
+          }}
+        >
+          ย้อนขั้นตอน
+        </Button>
+        <Button
+          size="small"
+          disabled={activeStep === lastStep}
+          onClick={() => {
+            setPlaying(false);
+            setActiveStep(activeStep + 1);
+          }}
+        >
+          ขั้นตอนถัดไป
+        </Button>
+      </Stack>
+      <Stepper
+        orientation="vertical"
+        activeStep={activeStep}
+        sx={{
+          '& .MuiStepLabel-label.Mui-active': { color: 'primary.main' },
+          '& .MuiStepConnector-root.Mui-active .MuiStepConnector-line, & .MuiStepConnector-root.Mui-completed .MuiStepConnector-line':
+            { borderColor: 'primary.main' },
+        }}
+      >
+        {steps.map((step, index) => (
+          <Step key={step} aria-current={activeStep === index ? 'step' : undefined}>
+            <StepLabel>{step}</StepLabel>
+          </Step>
+        ))}
+      </Stepper>
+      <Typography variant="body2" color="text.secondary">
+        หากถูกส่งกลับ ให้แก้ไขฉบับร่างแล้วส่งใหม่ ผลไม่อนุมัติให้ตรวจเหตุผลในรายการงาน
+      </Typography>
+      {timing !== 'after_proposal' && (
+        <Typography variant="body2" color="text.secondary">
+          หากลงนามด้วยตนเองก่อนส่ง ให้ระบุหัวข้อกับผู้พิจารณา
+          {timing === 'before_signing' && ' และออกเลขก่อนลงนาม'}
+        </Typography>
+      )}
+      <Typography variant="body2" color="text.secondary">
+        ตัวอย่างนี้แสดงกรณีที่ดำเนินการผ่านแต่ละขั้นตอน
+      </Typography>
+    </Stack>
+  );
+}
 
 const DIRECTIVE_ACTIONS = [
   ['รับทราบ', 'บันทึกการรับทราบและปิดงานของผู้รับ', 'จบที่ผู้รับ'],
@@ -97,11 +200,16 @@ const DIRECTIVE_ACTIONS = [
   ['เก็บเรื่อง', 'ปิดเรื่องและจัดเก็บเมื่อไม่มีงานค้าง', 'คลังเอกสาร'],
 ] as const;
 
-async function listGuideDocumentTypes(): Promise<GuideDocumentType[]> {
-  const response = await fetch('/api/documents/types');
+async function listGuideDocumentTypes(signal: AbortSignal): Promise<{
+  items: GuideDocumentType[];
+  internalRoute?: InternalRoute | null;
+}> {
+  const response = await fetch('/api/documents/types?view=workflow-guide', {
+    signal,
+    cache: 'no-store',
+  });
   if (!response.ok) throw new Error('ไม่สามารถโหลดประเภทเอกสารได้');
-  const { items } = await response.json();
-  return items;
+  return response.json();
 }
 
 export function DocumentWorkflowGuideView() {
@@ -113,13 +221,15 @@ export function DocumentWorkflowGuideView() {
     enabled: Boolean(schoolId),
   });
   const {
-    data: types = [],
+    data: guide,
     isPending,
     isError,
   } = useQuery({
-    queryKey: ['document-workflow-guide-types'],
-    queryFn: listGuideDocumentTypes,
+    queryKey: ['document-workflow-guide-types', schoolId],
+    queryFn: ({ signal }) => listGuideDocumentTypes(signal),
+    enabled: Boolean(schoolId),
   });
+  const types = guide?.items ?? [];
 
   return (
     <>
@@ -291,42 +401,10 @@ export function DocumentWorkflowGuideView() {
                   {type.description || 'ยังไม่มีรายละเอียดสำหรับประเภทนี้'}
                 </Typography>
                 {type.name.trim() === 'หนังสือภายใน' && (
-                  <Stack spacing={2} sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: 'divider' }}>
-                    <Typography component="h4" variant="subtitle2">
-                      ตัวอย่างขั้นตอนหนังสือภายใน
-                    </Typography>
-                    <Box component="ol" sx={{ m: 0, pl: 3, '& li + li': { mt: 0.5 } }}>
-                      {INTERNAL_STEPS.map((step) => (
-                        <Typography key={step} component="li" variant="body2">
-                          {step}
-                        </Typography>
-                      ))}
-                    </Box>
-                    <Typography component="h4" variant="subtitle2">
-                      ตัวอย่างการดำเนินการของผู้รับ
-                    </Typography>
-                    <Box
-                      sx={{
-                        display: 'grid',
-                        gap: 1.5,
-                        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
-                      }}
-                    >
-                      {INTERNAL_ACTIONS.map(({ action, steps }) => (
-                        <Box
-                          key={action}
-                          sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1 }}
-                        >
-                          <Typography variant="subtitle2" color="primary.main">
-                            {action}
-                          </Typography>
-                          <Typography variant="body2" sx={{ mt: 0.5 }}>
-                            {steps}
-                          </Typography>
-                        </Box>
-                      ))}
-                    </Box>
-                  </Stack>
+                  <InternalDocumentFlow
+                    key={JSON.stringify(guide?.internalRoute ?? null)}
+                    route={guide?.internalRoute ?? null}
+                  />
                 )}
                 {type.name.trim() === 'หนังสือเวียนภายใน' && (
                   <Box sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: 'divider' }}>

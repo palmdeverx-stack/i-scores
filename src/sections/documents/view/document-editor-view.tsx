@@ -11,8 +11,6 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import TextField from '@mui/material/TextField';
-import ButtonBase from '@mui/material/ButtonBase';
-import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
 import Autocomplete from '@mui/material/Autocomplete';
 import DialogActions from '@mui/material/DialogActions';
@@ -20,8 +18,6 @@ import DialogContent from '@mui/material/DialogContent';
 
 import { paths } from 'src/routes/paths';
 import { useRouter, useSearchParams } from 'src/routes/hooks';
-
-import { BackButton } from 'src/components/back-button/back-button';
 
 import { getSchool } from 'src/sections/school/school-actions';
 
@@ -31,6 +27,7 @@ import { getSchoolDocumentTemplate } from '../document-catalog';
 import { getMyDocument, listMyDocuments } from '../document-actions';
 import { DocumentEditorForm } from '../components/document-editor-form';
 import { DOCUMENT_ATTACHMENT_TYPES } from '../incoming-registration-schema';
+import { DocumentEditorHeading } from '../components/document-editor-heading';
 import { DocumentEditorLoading } from '../components/document-editor-loading';
 import {
   copyTemplateAttachments,
@@ -191,68 +188,16 @@ export function DocumentEditorView({
     onTitleClick?: () => void,
     titleDisabled = false
   ) => (
-    <Box
-      sx={{
-        minWidth: 0,
-        display: 'grid',
-        alignItems: 'center',
-        gridTemplateColumns: 'auto minmax(0, 1fr)',
-        gap: 1,
-      }}
-    >
-      <BackButton href={backPath} label={backLabel} />
-      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-        <Typography
-          component="h1"
-          variant="h3"
-          color={title?.trim() ? 'text.primary' : 'text.disabled'}
-          sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
-        >
-          {onTitleClick ? (
-            <ButtonBase
-              type="button"
-              aria-haspopup="dialog"
-              disabled={titleDisabled}
-              onClick={onTitleClick}
-              sx={{
-                display: 'inline',
-                font: 'inherit',
-                color: 'inherit',
-                textAlign: 'start',
-                overflowWrap: 'inherit',
-                '&.Mui-focusVisible': { bgcolor: 'action.focus' },
-              }}
-            >
-              {title?.trim() || 'ไม่มีชื่อเอกสาร'}
-            </ButtonBase>
-          ) : (
-            title?.trim() || (id && loading ? 'กำลังโหลดเอกสาร…' : 'ไม่มีชื่อเอกสาร')
-          )}
-        </Typography>
-        {action}
-        {/* {!id && !templateMode && editorReady && (
-          <Button
-            type="button"
-            size="small"
-            variant="outlined"
-            onClick={() => {
-              setCopySource(null);
-              setCopyPickerOpen(true);
-            }}
-          >
-            ทำสำเนาจากเอกสาร
-          </Button>
-        )} */}
-      </Box>
-      <Typography
-        color={description?.trim() ? 'text.secondary' : 'text.disabled'}
-        noWrap
-        title={description?.trim() || undefined}
-        sx={{ gridColumn: 2, minWidth: 0 }}
-      >
-        {description?.trim() || 'รายละเอียดเอกสาร'}
-      </Typography>
-    </Box>
+    <DocumentEditorHeading
+      backPath={backPath}
+      backLabel={backLabel}
+      action={action}
+      title={title}
+      description={description}
+      onTitleClick={onTitleClick}
+      titleDisabled={titleDisabled}
+      loading={Boolean(id && loading)}
+    />
   );
   return (
     <>

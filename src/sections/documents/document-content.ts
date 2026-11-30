@@ -227,7 +227,7 @@ function signatureParagraph(
   directive?: string,
   typography: readonly DocumentSignatureTypography[] = []
 ) {
-  const lines = [`ลงชื่อ ${'.'.repeat(slot ? 28 : 48)}`, name && `(${name})`, position];
+  const lines = [`ลงชื่อ ${'.'.repeat(slot ? 52 : 48)}`, name && `(${name})`, position];
   const attribute = slot ? ` ${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}="${slot}"` : '';
   const space = directive ? `${escapeHtml(directive)}<br><br><br>` : slot ? '<br><br>' : '';
   const alignment = slot ? 'center' : 'right';

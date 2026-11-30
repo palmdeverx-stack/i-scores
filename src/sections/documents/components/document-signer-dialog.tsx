@@ -57,6 +57,8 @@ export function DocumentSignerDialog({
   peopleError,
   rolesError,
   disabled,
+  canInsertBlock,
+  insertOnSave = false,
   onClose,
   onSave,
 }: {
@@ -68,8 +70,10 @@ export function DocumentSignerDialog({
   peopleError: boolean;
   rolesError: boolean;
   disabled: boolean;
+  canInsertBlock: boolean;
+  insertOnSave?: boolean;
   onClose: () => void;
-  onSave: (signer: Signer) => void;
+  onSave: (signer: Signer, insertBlock: boolean) => void;
 }) {
   const originalPerson = initialValue?.name
     ? { id: initialValue.personId ?? '', name: initialValue.name, position: initialValue.position }
@@ -83,15 +87,19 @@ export function DocumentSignerDialog({
   });
   const person = useWatch({ control: methods.control, name: 'person' });
 
-  const submit = methods.handleSubmit(({ person: selected, role }) => {
-    if (disabled) return;
-    onSave({
-      personId: selected.id || undefined,
-      name: selected.name,
-      position: selected.position,
-      role,
+  const submit = (insertBlock: boolean) =>
+    methods.handleSubmit(({ person: selected, role }) => {
+      if (disabled || (insertBlock && (!canInsertBlock || !selected.id))) return;
+      onSave(
+        {
+          personId: selected.id || undefined,
+          name: selected.name,
+          position: selected.position,
+          role,
+        },
+        insertBlock
+      );
     });
-  });
 
   return (
     <Dialog
@@ -107,7 +115,7 @@ export function DocumentSignerDialog({
           noValidate
           onSubmit={(event) => {
             event.stopPropagation();
-            void submit(event);
+            void submit(insertOnSave)(event);
           }}
         >
           <DialogTitle id="document-signer-dialog-title">
@@ -163,13 +171,31 @@ export function DocumentSignerDialog({
               </Field.Select>
             </Stack>
           </DialogContent>
-          <DialogActions>
+          <DialogActions sx={{ flexWrap: 'wrap', rowGap: 1 }}>
             <Button type="button" color="inherit" onClick={onClose}>
               ยกเลิก
             </Button>
-            <Button type="submit" variant="contained" disabled={disabled}>
-              {initialValue ? 'บันทึก' : 'เพิ่มผู้ลงนาม'}
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={disabled || (insertOnSave && !person?.id)}
+            >
+              {insertOnSave
+                ? 'บันทึกและแทรกบล็อกลงหนังสือ'
+                : initialValue
+                  ? 'บันทึก'
+                  : 'เพิ่มผู้ลงนาม'}
             </Button>
+            {canInsertBlock && !insertOnSave && (
+              <Button
+                type="button"
+                variant="outlined"
+                disabled={disabled || !person?.id}
+                onClick={() => void submit(true)()}
+              >
+                บันทึกและแทรกบล็อกลงหนังสือ
+              </Button>
+            )}
           </DialogActions>
         </Box>
       </FormProvider>

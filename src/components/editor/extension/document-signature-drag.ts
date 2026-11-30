@@ -30,6 +30,7 @@ type SignatureDisplay = {
 export const documentSignatureDisplayKey = new PluginKey<SignatureDisplay>('documentSignatureDisplay');
 export const DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS = 'document-signature-preview-anchor';
 export const DOCUMENT_SIGNATURE_PREVIEW_CLASS = 'document-signature-preview';
+export const DOCUMENT_MEMO_SIGNATURE_LABEL_CLASS = 'document-memo-signature-label';
 
 const PX_PER_CM = 96 / 2.54;
 const CENTER_SNAP_DISTANCE_PX = 8;
@@ -443,13 +444,20 @@ export const DocumentSignatureDrag = Extension.create({
             state.doc.descendants((node, position) => {
               if (node.type.name !== 'paragraph') return true;
               if (node.textContent.trim() === DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER) {
-                widgets.push(Decoration.widget(position + 1, (view) => {
-                  const preview = view.dom.ownerDocument.createElement('span');
-                  preview.className = DOCUMENT_SIGNATURE_PREVIEW_CLASS;
-                  preview.style.position = 'static';
-                  preview.textContent = 'ตำแหน่งลงนาม';
-                  return preview;
-                }, { key: 'memo-signature-placeholder', side: -1 }));
+                const firstText = node.children.find((child) => child.isText);
+                if (!firstText) return false;
+                const start = position + 1 + node.children
+                  .slice(0, node.children.indexOf(firstText))
+                  .reduce((size, child) => size + child.nodeSize, 0);
+                widgets.push(
+                  Decoration.node(position, position + node.nodeSize, {
+                    style: 'padding-top:28px',
+                  }),
+                  Decoration.inline(start, start + firstText.nodeSize, {
+                    nodeName: 'span',
+                    class: DOCUMENT_MEMO_SIGNATURE_LABEL_CLASS,
+                  })
+                );
               }
               return false;
             });

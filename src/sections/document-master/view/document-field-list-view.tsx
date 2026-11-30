@@ -34,7 +34,6 @@ import TableContainer from '@mui/material/TableContainer';
 import TablePagination from '@mui/material/TablePagination';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
-import { DashboardContent } from 'src/layouts/dashboard';
 import {
   documentFieldSchema,
   DEFAULT_DOCUMENT_FIELDS,
@@ -52,6 +51,8 @@ import {
 import { toast } from 'src/components/snackbar';
 import { Field } from 'src/components/hook-form';
 import { RiAddLine, RemixIcon } from 'src/components/remix-icon';
+
+import { DocumentLayout } from 'src/sections/documents/components/document-layout';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -85,7 +86,7 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
-  const Layout = allowCreate ? DashboardContent : Container;
+  const Layout = allowCreate ? DocumentLayout : Container;
   const query = useQuery({
     queryKey: [DOCUMENT_FIELDS_QUERY_KEY, user?.school_id ?? 'system', 'catalog', canCreate],
     queryFn: ({ signal }) => listDocumentFields(canCreate, signal),

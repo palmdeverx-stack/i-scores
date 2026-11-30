@@ -109,7 +109,9 @@ export function DocumentParagraphMenu({ editor }: { editor: Editor }) {
           sx={{
             minWidth: 0,
             height: 32,
+            minHeight: 0,
             boxSizing: 'border-box',
+            borderRadius: 0.75,
             px: 0.75,
             py: 0,
             gap: 0.25,

@@ -2,12 +2,15 @@ import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { DocumentImageTarget } from './document-image-dialog';
 
-import { useState, useEffect } from 'react';
+import Image from 'next/image';
+import { useId, useState, useEffect } from 'react';
 import { Selection, NodeSelection } from '@tiptap/pm/state';
 import { findTable, CellSelection } from '@tiptap/pm/tables';
 
+import Box from '@mui/material/Box';
 import Menu from '@mui/material/Menu';
 import { Stack } from '@mui/material';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Divider from '@mui/material/Divider';
@@ -21,6 +24,11 @@ import DialogContent from '@mui/material/DialogContent';
 
 import { CM_TO_POINTS } from 'src/lib/document-paper';
 import { CSS_PX_TO_POINTS } from 'src/lib/document-text-format';
+import {
+  readDocumentImageSource,
+  DOCUMENT_BODY_HTML_LIMIT,
+  DOCUMENT_GARUDA_IMAGE_ALT,
+} from 'src/lib/document-image';
 
 import {
   RiMenuLine,
@@ -44,6 +52,152 @@ type Action = { label: string; icon: ReactNode; run: () => void; disabled?: bool
 type ImageSizeTarget = DocumentImageTarget & { width: number; height: number };
 const pixelsPerCm = CM_TO_POINTS / CSS_PX_TO_POINTS;
 
+const GARUDA_IMAGES = [
+  { file: 'gazette', label: 'แบบราชกิจจานุเบกษา', width: 226, height: 240 },
+  { file: 'official', label: 'แบบหัวหนังสือราชการ 1', width: 221, height: 240 },
+  { file: 'official-alt', label: 'แบบหัวหนังสือราชการ 2', width: 240, height: 240 },
+  { file: 'broad-wings', label: 'แบบปีกครุฑกว้าง', width: 240, height: 188 },
+  { file: 'royal-warrant', label: 'ตราตั้งห้างแบบสี', width: 240, height: 214 },
+] as const;
+
+function garudaImagePath(file: (typeof GARUDA_IMAGES)[number]['file']) {
+  return `/assets/documents/garuda/${file}.png`;
+}
+
+function GarudaImageDialog({
+  editor,
+  target,
+  onClose,
+}: {
+  editor: Editor;
+  target: ImageSizeTarget;
+  onClose: () => void;
+}) {
+  const titleId = useId();
+  const [selected, setSelected] = useState<(typeof GARUDA_IMAGES)[number]>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+
+  async function replaceImage() {
+    if (!selected || pending) return;
+    setPending(true);
+    setError('');
+    try {
+      const response = await fetch(garudaImagePath(selected.file));
+      if (!response.ok) throw new Error('โหลดตราครุฑไม่สำเร็จ');
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const src = readDocumentImageSource(
+        `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`
+      );
+      if (!src) throw new Error('ไม่สามารถอ่านภาพตราครุฑได้');
+
+      const node = editor.isDestroyed ? null : editor.state.doc.nodeAt(target.position);
+      if (!editor.isEditable || node?.type.name !== 'image' || node.attrs.src !== target.src) {
+        throw new Error('ไม่พบรูปภาพเดิมในตำแหน่งนี้');
+      }
+      if (
+        editor.getHTML().length - target.src.length + src.length + 128 >
+        DOCUMENT_BODY_HTML_LIMIT
+      ) {
+        throw new Error('พื้นที่เอกสารไม่พอสำหรับรูปนี้');
+      }
+      const ratio = selected.width / selected.height;
+      const height = Math.min(
+        999,
+        Math.floor(999 / ratio),
+        Number(node.attrs.height) || target.height || 113
+      );
+      editor.view.dispatch(
+        editor.state.tr.setNodeMarkup(target.position, undefined, {
+          ...node.attrs,
+          src,
+          alt: `${DOCUMENT_GARUDA_IMAGE_ALT} ${selected.label}`,
+          width: Math.max(1, Math.round(height * ratio)),
+          height,
+        })
+      );
+      onClose();
+      editor.commands.focus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'แทนที่รูปภาพไม่สำเร็จ');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby={titleId}
+      onClose={pending ? undefined : onClose}
+    >
+      <DialogTitle id={titleId}>เลือกตราครุฑ</DialogTitle>
+      <DialogContent dividers>
+        {error && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            {error}
+          </Alert>
+        )}
+        <Box
+          sx={{
+            display: 'grid',
+            gap: 1.5,
+            gridTemplateColumns: {
+              xs: 'repeat(2, minmax(0, 1fr))',
+              sm: 'repeat(3, minmax(0, 1fr))',
+            },
+          }}
+        >
+          {GARUDA_IMAGES.map((item) => (
+            <Button
+              key={item.file}
+              type="button"
+              variant="outlined"
+              color={selected === item ? 'primary' : 'inherit'}
+              aria-pressed={selected === item}
+              disabled={pending}
+              onClick={() => setSelected(item)}
+              sx={{
+                flexDirection: 'column',
+                gap: 1,
+                p: 1.5,
+                minWidth: 0,
+                bgcolor: selected === item ? 'action.selected' : undefined,
+              }}
+            >
+              <Image
+                src={garudaImagePath(item.file)}
+                alt=""
+                unoptimized
+                width={100}
+                height={100}
+                style={{ objectFit: 'contain', maxWidth: '100%' }}
+              />
+              {item.label}
+            </Button>
+          ))}
+        </Box>
+      </DialogContent>
+      <DialogActions>
+        <Button type="button" color="inherit" disabled={pending} onClick={onClose}>
+          ยกเลิก
+        </Button>
+        <Button
+          type="button"
+          variant="contained"
+          loading={pending}
+          disabled={!selected}
+          onClick={replaceImage}
+        >
+          ใช้ตราครุฑนี้
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
   const [position, setPosition] = useState<{
     left: number;
@@ -51,6 +205,7 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
     image?: ImageSizeTarget;
   } | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<DocumentImageTarget | null>(null);
+  const [garudaTarget, setGarudaTarget] = useState<ImageSizeTarget | null>(null);
   const [sizeTarget, setSizeTarget] = useState<ImageSizeTarget | null>(null);
   const [heightCm, setHeightCm] = useState('');
   const view = editor.view;
@@ -74,8 +229,8 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
         view.dispatch(
           view.state.tr.setSelection(NodeSelection.create(view.state.doc, imagePosition))
         );
-        const bounds = image.getBoundingClientRect();
         const img = image.querySelector('img');
+        const bounds = (img ?? image).getBoundingClientRect();
         setPosition({
           left: leftClick ? bounds.left : event.clientX || bounds.left,
           top: leftClick ? bounds.bottom : event.clientY || bounds.bottom,
@@ -158,9 +313,15 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
             run: () => setReplaceTarget(image),
           },
           {
-            label: image.height
-              ? `ความสูงรูปภาพ · ${(image.height / pixelsPerCm).toFixed(2)} ซม.`
-              : 'ความสูงรูปภาพ',
+            label: 'เลือกตราครุฑ',
+            icon: <RiImageLine size={18} />,
+            run: () => setGarudaTarget(image),
+          },
+          {
+            label:
+              image.width && image.height
+                ? `ขนาดรูปภาพ · ${(image.width / pixelsPerCm).toFixed(2)} × ${(image.height / pixelsPerCm).toFixed(2)} ซม.`
+                : 'ขนาดรูปภาพ',
             icon: <RiMenuLine size={18} />,
             disabled: !image.width || !image.height,
             run: () => {
@@ -280,11 +441,18 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
           onClose={() => setReplaceTarget(null)}
         />
       )}
+      {garudaTarget && (
+        <GarudaImageDialog
+          editor={editor}
+          target={garudaTarget}
+          onClose={() => setGarudaTarget(null)}
+        />
+      )}
       {sizeTarget && (
         <Dialog open fullWidth maxWidth="xs" onClose={() => setSizeTarget(null)}>
-          <DialogTitle>ความสูงรูปภาพ</DialogTitle>
+          <DialogTitle>ขนาดรูปภาพ</DialogTitle>
           <DialogContent dividers>
-            <Stack py={2}>
+            <Stack spacing={2} py={2}>
               <TextField
                 autoFocus
                 fullWidth
@@ -293,12 +461,15 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
                 value={heightCm}
                 onChange={(event) => setHeightCm(event.target.value)}
                 error={Boolean(heightCm) && !validSize}
-                helperText={
-                  heightCm && !validSize
-                    ? 'ขนาดนี้เกินช่วงที่เอกสารรองรับ'
-                    : 'ความกว้างจะปรับตามสัดส่วนของรูป'
-                }
+                helperText={heightCm && !validSize ? 'ขนาดนี้เกินช่วงที่เอกสารรองรับ' : undefined}
                 slotProps={{ htmlInput: { min: 0.03, step: 0.01 } }}
+              />
+              <TextField
+                fullWidth
+                label="ความกว้าง (ซม.)"
+                value={validSize ? (widthPx / pixelsPerCm).toFixed(2) : ''}
+                helperText="คำนวณตามสัดส่วนของรูป"
+                slotProps={{ input: { readOnly: true } }}
               />
             </Stack>
           </DialogContent>

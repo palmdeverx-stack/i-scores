@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
+import type { EditorEvents } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { FieldErrors, FieldPathValues } from 'react-hook-form';
 import type { UserDocument } from '../document-actions';
@@ -332,8 +333,10 @@ function readSignatureTypography(paragraph: ProseMirrorNode) {
   return typography;
 }
 
-// The central memo keeps its example signature in a dedicated, borderless table.
-function findMemoSignaturePlaceholder(doc: Pick<ProseMirrorNode, 'forEach'>) {
+function findMemoSignaturePlaceholder(
+  doc: Pick<ProseMirrorNode, 'forEach' | 'maybeChild'>,
+  position?: number
+) {
   let range:
     | {
         from: number;
@@ -342,41 +345,58 @@ function findMemoSignaturePlaceholder(doc: Pick<ProseMirrorNode, 'forEach'>) {
         typography: DocumentSignatureTypography[];
       }
     | undefined;
-  doc.forEach((node, offset) => {
-    if (range || node.type.name !== 'table' || node.childCount !== 1) return;
-    const row = node.firstChild;
-    const left = row?.firstChild;
-    const right = row?.lastChild;
-    if (
-      row?.childCount !== 2 ||
-      left?.childCount !== 1 ||
-      left.firstChild?.type.name !== 'paragraph' ||
-      left.firstChild.content.size !== 0 ||
-      right?.childCount !== 3
-    ) {
-      return;
-    }
 
-    const [signature, name, position] = right.children;
-    if (
-      [signature, name, position].every((paragraph) => paragraph.type.name === 'paragraph') &&
-      signature.textContent.trim() === DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER &&
-      /^\(?\[ชื่อ[–-]นามสกุลผู้ลงนาม\]\)?$/.test(name.textContent.trim()) &&
-      position.textContent.trim() === '[ตำแหน่ง]'
-    ) {
-      const from = offset + left.nodeSize + 3;
+  function scan(parent: Pick<ProseMirrorNode, 'forEach' | 'maybeChild'>, start: number) {
+    parent.forEach((signature, offset, index) => {
+      if (range) return;
+      const from = start + offset;
+      if (signature.type.name !== 'paragraph') {
+        if (signature.childCount) scan(signature, from + 1);
+        return;
+      }
+      if (signature.textContent.trim() !== DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER) return;
+
+      const name = parent.maybeChild(index + 1);
+      const role = parent.maybeChild(index + 2);
+      if (
+        name?.type.name !== 'paragraph' ||
+        role?.type.name !== 'paragraph' ||
+        !/^\(?\[ชื่อ[–-]นามสกุลผู้ลงนาม\]\)?$/.test(name.textContent.trim()) ||
+        role.textContent.trim() !== '[ตำแหน่ง]'
+      ) return;
+
+      const to = from + signature.nodeSize + name.nodeSize + role.nodeSize;
+      if (position !== undefined && (position <= from || position >= to)) return;
       range = {
         from,
-        to: from + right.content.size,
+        to,
         textPosition: from + 1,
-        typography: right.children.map((paragraph) => readSignatureTypography(paragraph)[0] ?? {}),
+        typography: [signature, name, role].map(
+          (paragraph) => readSignatureTypography(paragraph)[0] ?? {}
+        ),
       };
-    }
-  });
+    });
+  }
+
+  scan(doc, 0);
   return range;
 }
 
-function findTableSignerBlock(editor: Editor, personId?: string) {
+function readSignerSlots(doc: ProseMirrorNode) {
+  const slots = new Map<string, string>();
+  doc.descendants((node) => {
+    if (node.type.name !== 'paragraph') return true;
+    const key = readDocumentSignatureSlot(node.attrs.signatureSlot);
+    if (key && node.textContent.trim()) {
+      const [slotId, personId] = key.split(':');
+      slots.set(slotId, personId);
+    }
+    return false;
+  });
+  return slots;
+}
+
+function findSignerBlock(editor: Editor, personId?: string, { tableOnly = false } = {}) {
   if (!personId) return undefined;
   let range:
     | {
@@ -389,7 +409,7 @@ function findTableSignerBlock(editor: Editor, personId?: string) {
   editor.state.doc.descendants((node, position, parent) => {
     if (range) return false;
     if (node.type.name !== 'paragraph') return true;
-    if (parent?.type.name !== 'tableCell') return false;
+    if (tableOnly && parent?.type.name !== 'tableCell') return false;
     const slot = readDocumentSignatureSlot(node.attrs.signatureSlot);
     const [slotId, owner] = slot?.split(':') ?? [];
     if (owner === personId) {
@@ -674,6 +694,7 @@ export function DocumentEditorForm({
     fields: signerRows,
     append: appendSigner,
     remove: removeSigner,
+    insert: insertSigner,
     move: moveSigner,
   } = useFieldArray({
     control: methods.control,
@@ -722,6 +743,57 @@ export function DocumentEditorForm({
   const [exampleOpen, setExampleOpen] = useState(initialExampleOpen);
   const [bodyEditorVersion, setBodyEditorVersion] = useState(0);
   const [bodyEditor, setBodyEditor] = useState<Editor | null>(null);
+  useEffect(() => {
+    if (!bodyEditor || readOnly || templateMode) return undefined;
+
+    type Signer = NonNullable<Values['content']['signers']>[number];
+    const deletedSigners = new Map<string, { signer: Signer; index: number; selfSign: boolean }>();
+
+    function syncSigners({ editor, transaction }: EditorEvents['update']) {
+      const currentSigners = getValues('content.signers') ?? [];
+      if (!currentSigners.length && !deletedSigners.size) return;
+
+      const previousSlots = readSignerSlots(transaction.before);
+      const currentSlots = readSignerSlots(editor.state.doc);
+      const remainingPeople = new Set(currentSlots.values());
+      const removedSlots = [...previousSlots].filter(
+        ([slotId, personId]) => !currentSlots.has(slotId) && !remainingPeople.has(personId)
+      );
+      const selfSign = getValues('content.selfSignBeforeSubmit') === true;
+      const removedIndexes = currentSigners.flatMap((signer, index) => {
+        const slots = removedSlots.filter(([, personId]) => personId === signer.personId);
+        if (!slots.length) return [];
+        slots.forEach(([slotId]) => deletedSigners.set(slotId, { signer, index, selfSign }));
+        return [index];
+      });
+      if (removedIndexes.length) {
+        removeSigner(removedIndexes);
+        if (selfSign) setValue('content.selfSignBeforeSubmit', false, { shouldDirty: true });
+      }
+
+      const restoredSigners = [...currentSlots]
+        .flatMap(([slotId, personId]) => {
+          const entry = deletedSigners.get(slotId);
+          if (previousSlots.has(slotId) || entry?.signer.personId !== personId) return [];
+          deletedSigners.delete(slotId);
+          return [entry];
+        })
+        .sort((a, b) => a.index - b.index);
+      restoredSigners.forEach(({ signer, index, selfSign: restoreSelfSign }) => {
+        const current = getValues('content.signers') ?? [];
+        if (current.some(({ personId }) => personId === signer.personId)) return;
+        insertSigner(Math.min(index, current.length), signer, { shouldFocus: false });
+        if (restoreSelfSign && !current.length) {
+          setValue('content.selfSignBeforeSubmit', true, { shouldDirty: true });
+        }
+      });
+    }
+
+    bodyEditor.on('update', syncSigners);
+    return () => {
+      bodyEditor.off('update', syncSigners);
+    };
+  }, [bodyEditor, getValues, insertSigner, readOnly, removeSigner, setValue, templateMode]);
   const ownSignatureSlot = useEditorState({
     editor: bodyEditor,
     selector: ({ editor }) => {
@@ -843,6 +915,7 @@ export function DocumentEditorForm({
   const [signerDialog, setSignerDialog] = useState<{
     index: number | null;
     value?: SignerValue;
+    placeholderPosition?: number;
   } | null>(null);
   function editSigner(index: number) {
     const value = methods.getValues('content.signers')?.[index];
@@ -2182,12 +2255,12 @@ export function DocumentEditorForm({
                           !current.personId ||
                           !current.name.trim() ||
                           !signatureRole ||
-                          Boolean(bodyEditor && findTableSignerBlock(bodyEditor, current.personId))
+                          Boolean(bodyEditor && findSignerBlock(bodyEditor, current.personId))
                         }
                         onClick={() => {
                           setSignerMenu(null);
                           if (!bodyEditor || bodyEditor.isDestroyed) return;
-                          if (findTableSignerBlock(bodyEditor, current.personId)) return;
+                          if (findSignerBlock(bodyEditor, current.personId)) return;
                           const placeholder = findMemoSignaturePlaceholder(bodyEditor.state.doc);
                           const block = documentSignatureSlotHtml(
                             current,
@@ -2242,8 +2315,9 @@ export function DocumentEditorForm({
                         sx={{ color: 'error.main' }}
                         onClick={() => {
                           setSignerMenu(null);
+                          removeSigner(index);
                           if (bodyEditor && !bodyEditor.isDestroyed) {
-                            const block = findTableSignerBlock(bodyEditor, current.personId);
+                            const block = findSignerBlock(bodyEditor, current.personId, { tableOnly: true });
                             if (block) {
                               bodyEditor.commands.insertContentAt(
                                 { from: block.from, to: block.to },
@@ -2260,7 +2334,6 @@ export function DocumentEditorForm({
                               );
                             }
                           }
-                          removeSigner(index);
                         }}
                       >
                         <ListItemIcon sx={{ color: 'inherit' }}>
@@ -2562,6 +2635,16 @@ export function DocumentEditorForm({
                 ) return;
                 const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
                 if (!hit) return;
+                if (!readOnly && !templateMode) {
+                  const placeholder = findMemoSignaturePlaceholder(bodyEditor.state.doc, hit.pos);
+                  if (placeholder) {
+                    setSignerDialog({
+                      index: null,
+                      placeholderPosition: placeholder.textPosition,
+                    });
+                    return;
+                  }
+                }
                 const managed = getManagedHeadingFieldAt(bodyEditor, hit.pos);
                 if (managed && (readOnly || getDocumentFieldPresentation(managed) === 'details')) {
                   setFocusedDetailField(
@@ -2715,6 +2798,7 @@ export function DocumentEditorForm({
         {signerDialog && (
           <DocumentSignerDialog
             initialValue={signerDialog.value}
+            insertOnSave={signerDialog.placeholderPosition !== undefined}
             people={availableSigners}
             roles={signatureRoles.data ?? []}
             loadingPeople={signers.isFetching}
@@ -2725,7 +2809,10 @@ export function DocumentEditorForm({
             onClose={() => {
               if (!assignOrderSigner.isPending) setSignerDialog(null);
             }}
-            onSave={(value) => {
+            canInsertBlock={Boolean(
+              !readOnly && !canAddIssuedOrderSigner && bodyEditor && !bodyEditor.isDestroyed
+            )}
+            onSave={(value, insertBlock) => {
               if (canAddIssuedOrderSigner && document) {
                 if (!value.personId) {
                   toast.error('กรุณาเลือกผู้ลงนามจากรายชื่อบุคลากร');
@@ -2734,17 +2821,35 @@ export function DocumentEditorForm({
                 assignOrderSigner.mutate({ id: document.id, personId: value.personId, role: value.role });
                 return;
               }
+              if (insertBlock && (!bodyEditor || bodyEditor.isDestroyed || !value.personId)) {
+                toast.error('ไม่สามารถแทรกบล็อกลงนามในหนังสือได้');
+                return;
+              }
+
               if (bodyEditor && !bodyEditor.isDestroyed && value.personId) {
-                const existing = findTableSignerBlock(bodyEditor, signerDialog.value?.personId);
-                const target = existing ?? findMemoSignaturePlaceholder(bodyEditor.state.doc);
-                if (target) {
+                const existing = findSignerBlock(bodyEditor, signerDialog.value?.personId);
+                if (
+                  insertBlock &&
+                  value.personId !== signerDialog.value?.personId &&
+                  findSignerBlock(bodyEditor, value.personId)
+                ) {
+                  toast.error('ผู้ลงนามคนนี้มีบล็อกลงนามในหนังสือแล้ว');
+                  return;
+                }
+
+                const clickedPosition = signerDialog.placeholderPosition;
+                const placeholder = findMemoSignaturePlaceholder(bodyEditor.state.doc, clickedPosition);
+                if (clickedPosition !== undefined && !placeholder) {
+                  toast.error('ไม่พบตำแหน่งลงนามที่เลือก กรุณาเลือกตำแหน่งอีกครั้ง');
+                  return;
+                }
+                const target = existing ?? placeholder;
+                if (target || insertBlock) {
                   const slotId = existing?.slotId ?? crypto.randomUUID();
                   const originalHtml = savedTemplate?.content.bodyHtml;
                   const originalTypography =
                     existing &&
-                    !existing.typography.some(
-                      ({ fontFamily, fontSize }) => fontFamily || fontSize
-                    ) &&
+                    !existing.typography.some(({ fontFamily, fontSize }) => fontFamily || fontSize) &&
                     originalHtml
                       ? findMemoSignaturePlaceholder(
                           createNodeFromContent(originalHtml, bodyEditor.schema)
@@ -2754,23 +2859,35 @@ export function DocumentEditorForm({
                     value,
                     slotId,
                     undefined,
-                    originalTypography ?? target.typography
+                    originalTypography ?? target?.typography
                   );
-                  if (block) {
-                    bodyEditor.commands.insertContentAt(
-                      { from: target.from, to: target.to },
-                      block,
-                      {
-                        updateSelection: false,
-                      }
-                    );
+                  const { $to } = bodyEditor.state.selection;
+                  const position = target
+                    ? { from: target.from, to: target.to }
+                    : $to.depth
+                      ? $to.after(1)
+                      : $to.pos;
+                  const inserted =
+                    block &&
+                    bodyEditor.commands.insertContentAt(position, block, {
+                      updateSelection: insertBlock,
+                    });
+                  if (insertBlock && !inserted) {
+                    toast.error('ไม่สามารถแทรกบล็อกลงนามในหนังสือได้');
+                    return;
                   }
                 }
               }
-              if (signerDialog.index === null) {
+              const signerIndex =
+                signerDialog.placeholderPosition === undefined
+                  ? signerDialog.index
+                  : (methods.getValues('content.signers') ?? []).findIndex(
+                      ({ personId }) => personId === value.personId
+                    );
+              if (signerIndex === null || signerIndex < 0) {
                 appendSigner(value, { shouldFocus: false });
               } else {
-                methods.setValue(`content.signers.${signerDialog.index}`, value, {
+                methods.setValue(`content.signers.${signerIndex}`, value, {
                   shouldDirty: true,
                   shouldValidate: true,
                 });

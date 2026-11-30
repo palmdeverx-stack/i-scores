@@ -91,6 +91,7 @@ function DocumentPreviewContent({ systemTemplateSlug }: { systemTemplateSlug?: s
       return (
         <Preview
           content={{ ...templateDocumentContent(template), ...savedTemplate.content }}
+          hidePageLabels
           title={savedTemplate.title}
           template={template}
         />
@@ -110,7 +111,7 @@ function DocumentPreviewContent({ systemTemplateSlug }: { systemTemplateSlug?: s
   return (
     <Preview
       content={preview.content}
-      hidePageLabels={systemTemplateSlug === undefined}
+      hidePageLabels
       title={preview.title}
       template={getSchoolDocumentTemplate(preview.templateSlug) ?? undefined}
     />

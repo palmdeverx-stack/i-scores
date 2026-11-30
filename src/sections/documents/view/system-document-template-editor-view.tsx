@@ -2,18 +2,21 @@
 
 import { useQuery } from '@tanstack/react-query';
 
-import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import Typography from '@mui/material/Typography';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
 
-import { BackButton } from 'src/components/back-button/back-button';
-
+import { loadCertificateContent } from '../certificate-template';
 import { DocumentEditorForm } from '../components/document-editor-form';
+import { DocumentEditorHeading } from '../components/document-editor-heading';
 import { DocumentEditorLoading } from '../components/document-editor-loading';
+import { MEETING_MINUTES_TEMPLATE_CONTENT } from '../meeting-minutes-template';
+import {
+  loadDirectiveRegulationContent,
+  alignDirectiveRegulationSignature,
+} from '../directive-regulation-template';
 import {
   copyTemplateAttachments,
   getSavedDocumentTemplate,
@@ -45,14 +48,34 @@ export function SystemDocumentTemplateEditorView({
     enabled: Boolean(!slug && copySlug && files?.length),
   });
 
-  if (stored.isLoading || attachments.isLoading) return <DocumentEditorLoading />;
-  const error = stored.error ?? attachments.error;
+  const needsDefaultContent = Boolean(template) && !template?.content.bodyHtml?.trim();
+  const loadDefaultContent =
+    slug === 'directive-documents'
+      ? loadDirectiveRegulationContent
+      : slug === 'certificate'
+        ? loadCertificateContent
+        : undefined;
+  const generated = useQuery({
+    queryKey: ['system-template-default-content', slug],
+    queryFn: ({ signal }) => loadDefaultContent!(signal),
+    enabled: Boolean(needsDefaultContent && loadDefaultContent),
+  });
+
+  if (stored.isLoading || attachments.isLoading || generated.isLoading)
+    return <DocumentEditorLoading />;
+  const error = stored.error ?? attachments.error ?? (needsDefaultContent ? generated.error : null);
   if (error) {
     return (
       <Alert
         severity="error"
         action={
-          <Button onClick={() => void (stored.error ? stored.refetch() : attachments.refetch())}>
+          <Button
+            onClick={() => {
+              if (stored.error) void stored.refetch();
+              else if (attachments.error) void attachments.refetch();
+              else void generated.refetch();
+            }}
+          >
             ลองใหม่
           </Button>
         }
@@ -63,6 +86,17 @@ export function SystemDocumentTemplateEditorView({
   }
   if (sourceSlug && !template) return <Alert severity="info">ไม่พบแม่แบบติดระบบ</Alert>;
 
+  const defaultContent =
+    slug === 'meeting-minutes' && needsDefaultContent
+      ? MEETING_MINUTES_TEMPLATE_CONTENT
+      : needsDefaultContent
+        ? generated.data
+        : undefined;
+  const templateContent = defaultContent
+    ? { ...template?.content, ...defaultContent }
+    : template?.content;
+  const bodyHtml = templateContent?.bodyHtml;
+
   return (
     <DocumentEditorForm
       key={slug ?? (copySlug ? `copy:${copySlug}` : 'new')}
@@ -70,28 +104,34 @@ export function SystemDocumentTemplateEditorView({
       adminEditorLayout
       systemTemplateEditor
       templateEditorSlug={slug}
-      savedTemplate={template ?? undefined}
+      savedTemplate={
+        template && templateContent
+          ? {
+              ...template,
+              content: {
+                ...templateContent,
+                bodyHtml:
+                  slug === 'directive-documents' && bodyHtml
+                    ? alignDirectiveRegulationSignature(bodyHtml)
+                    : bodyHtml,
+              },
+            }
+          : undefined
+      }
       copiedAttachments={attachments.data}
       defaultTemplateSlug="memo"
       school={{ id: '', name: '', document_prefix: null }}
       authorName=""
-      heading={(action, title, description) => (
-        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0 }}>
-          <BackButton href={basePath} label="กลับไปแม่แบบติดระบบ" />
-          <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-              <Typography component="h1" variant="h3">
-                {title || 'สร้างแม่แบบติดระบบ'}
-              </Typography>
-              {action}
-            </Box>
-            {description && (
-              <Typography color="text.secondary" noWrap title={description}>
-                {description}
-              </Typography>
-            )}
-          </Box>
-        </Box>
+      heading={(action, title, description, onTitleClick, titleDisabled) => (
+        <DocumentEditorHeading
+          backPath={basePath}
+          backLabel="กลับไปแม่แบบติดระบบ"
+          action={action}
+          title={title}
+          description={description}
+          onTitleClick={onTitleClick}
+          titleDisabled={titleDisabled}
+        />
       )}
       onTemplateCreated={(key) => router.replace(`${basePath}/${encodeURIComponent(key)}`)}
       onSaved={() => router.push(basePath)}

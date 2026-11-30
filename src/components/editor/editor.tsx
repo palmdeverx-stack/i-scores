@@ -24,10 +24,10 @@ import Portal from '@mui/material/Portal';
 import Backdrop from '@mui/material/Backdrop';
 import FormHelperText from '@mui/material/FormHelperText';
 
-import { DIRECTIVE_SIGNATURE_IMAGE_ALT } from 'src/lib/document-image';
 import { DOCUMENT_HEADING_FONT_SIZES } from 'src/lib/document-text-format';
 import { readDocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 import { documentEditorText, sanitizeDocumentRichText } from 'src/lib/document-rich-text';
+import { DOCUMENT_GARUDA_IMAGE_ALT, DIRECTIVE_SIGNATURE_IMAGE_ALT } from 'src/lib/document-image';
 import {
   PROPOSAL_BLOCK_ID,
   DIRECTIVE_LINE_ATTRIBUTE,
@@ -79,6 +79,7 @@ import {
   DOCUMENT_SIGNATURE_HANDLE_CLASS,
   DOCUMENT_SIGNATURE_PREVIEW_CLASS,
   DOCUMENT_SIGNATURE_CONTROLS_CLASS,
+  DOCUMENT_MEMO_SIGNATURE_LABEL_CLASS,
   DOCUMENT_SIGNATURE_PREVIEW_ANCHOR_CLASS,
 } from './extension/document-signature-drag';
 
@@ -614,6 +615,8 @@ export function Editor({
                   ...documentHeadingStyles,
                   '& [data-resize-container][data-node="image"]': {
                     mb: '1.25em',
+                    [`&:has(img:is([alt="${DOCUMENT_GARUDA_IMAGE_ALT}"], [alt^="${DOCUMENT_GARUDA_IMAGE_ALT} "]))`]:
+                      { justifyContent: 'center' },
                     '& [data-resize-wrapper]': { maxWidth: '100%' },
                     '& img': { display: 'block', m: 0, maxWidth: '100%', objectFit: 'contain' },
                     '& [data-resize-handle]': {
@@ -847,6 +850,21 @@ export function Editor({
                   display: 'block',
                   height: 0,
                   pointerEvents: 'none',
+                },
+                [`& .${DOCUMENT_MEMO_SIGNATURE_LABEL_CLASS}`]: {
+                  position: 'relative',
+                  '&::before': {
+                    content: '"ตำแหน่งลงนาม"',
+                    position: 'absolute',
+                    bottom: '100%',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    whiteSpace: 'nowrap',
+                    lineHeight: '28px',
+                    color: 'text.secondary',
+                    fontSize: 12,
+                    pointerEvents: 'none',
+                  },
                 },
                 [`& .${DOCUMENT_SIGNATURE_PREVIEW_CLASS}`]: {
                   position: 'absolute',
