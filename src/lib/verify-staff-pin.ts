@@ -10,6 +10,8 @@ import {
   verifyPinChallenge,
   ACCESS_TOKEN_COOKIE,
   accessTokenCookieOptions,
+  MARKETPLACE_DOCUMENT_COOKIE,
+  signMarketplaceDocumentToken,
 } from 'src/lib/auth-token';
 
 // ----------------------------------------------------------------------
@@ -20,7 +22,7 @@ function pinsMatch(pin: string, expectedPin: string): boolean {
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
-export async function verifyStaffPinRequest(request: Request) {
+export async function verifyStaffPinRequest(request: Request, freeDocuments = false) {
   const { pinChallengeToken, pin } = await request.json();
 
   if (typeof pinChallengeToken !== 'string' || !/^\d{8}$/.test(String(pin ?? ''))) {
@@ -34,6 +36,7 @@ export async function verifyStaffPinRequest(request: Request) {
       { status: 401 }
     );
   }
+  const documentSession = freeDocuments && challenge.authProvider === 'marketplace';
 
   if (!(await isSignInAllowed(request, `pin:${challenge.sub}`))) {
     return NextResponse.json(
@@ -76,7 +79,7 @@ export async function verifyStaffPinRequest(request: Request) {
         .select('code, is_active')
         .eq('id', user.school_id)
         .maybeSingle(),
-      isSchoolAccessUsable(user.school_id, { userId: user.id, role: user.role }),
+      documentSession || isSchoolAccessUsable(user.school_id, { userId: user.id, role: user.role }),
     ]);
 
     if (!school?.is_active) {
@@ -115,7 +118,7 @@ export async function verifyStaffPinRequest(request: Request) {
       );
   }
 
-  const accessToken = signAppToken({
+  const accessToken = (documentSession ? signMarketplaceDocumentToken : signAppToken)({
     sub: user.id,
     username: user.username,
     role: user.role,
@@ -125,6 +128,10 @@ export async function verifyStaffPinRequest(request: Request) {
   });
 
   const response = NextResponse.json({ user: toPublicUser(user, challenge.authProvider) });
-  response.cookies.set(ACCESS_TOKEN_COOKIE, accessToken, accessTokenCookieOptions);
+  response.cookies.set(
+    documentSession ? MARKETPLACE_DOCUMENT_COOKIE : ACCESS_TOKEN_COOKIE,
+    accessToken,
+    accessTokenCookieOptions
+  );
   return response;
 }

@@ -159,11 +159,23 @@ const rawNavData: NavSectionProps['data'] = [
     subheader: 'ตารางสอน',
     items: [
       {
-        title: 'ตรวจแผนการสอน',
-        path: paths.admin.lessonPlanReviews,
-        icon: ICONS.gradeReviews,
+        title: 'แผนการสอน',
+        path: paths.admin.lessonPlans.root,
+        icon: ICONS.documents,
         featureKey: 'teacher.lesson_plans',
-        requiresDepartmentPermission: 'lesson_plans.review',
+        activePaths: [paths.admin.lessonPlanReviews],
+        children: [
+          {
+            title: 'แผนการสอนของโรงเรียน',
+            path: paths.admin.lessonPlans.root,
+            allowedRoles: ['school_admin'],
+          },
+          {
+            title: 'ตรวจแผนการสอน',
+            path: paths.admin.lessonPlanReviews,
+            requiresDepartmentPermission: 'lesson_plans.review',
+          },
+        ],
       },
       {
         title: 'ครูประจำวิชา',

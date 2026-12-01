@@ -1,5 +1,4 @@
 import type { Editor } from '@tiptap/react';
-import type { DocumentTableCellFormat } from 'src/lib/document-table';
 
 import { useId, useState } from 'react';
 import { useEditorState } from '@tiptap/react';
@@ -25,17 +24,12 @@ import {
   RiAlignVertically,
 } from 'src/components/remix-icon';
 
-const COLORS = [
-  { value: '', label: 'ตามธีม' },
-  { value: '#ffffff', label: 'ขาว' },
-  { value: '#111111', label: 'ดำ' },
-  { value: '#dbeafe', label: 'ฟ้าอ่อน' },
-  { value: '#dcfce7', label: 'เขียวอ่อน' },
-  { value: '#fef3c7', label: 'เหลืองอ่อน' },
-  { value: '#fee2e2', label: 'แดงอ่อน' },
-  { value: '#e5e7eb', label: 'เทาอ่อน' },
-  { value: '#2563eb', label: 'น้ำเงิน' },
-];
+import { DocumentColorPalette } from './document-text-colors';
+
+const COLOR_CONTROLS = [
+  { name: 'cellFill', label: 'สีพื้นเซลล์', Icon: RiPaintFill },
+  { name: 'cellBorderColor', label: 'สีเส้นขอบ', Icon: RiPencilLine },
+] as const;
 
 const STROKE_LABELS = { solid: 'เส้นทึบ', dashed: 'เส้นประ', dotted: 'เส้นจุด' };
 const VERTICAL_ALIGNMENTS = [
@@ -44,17 +38,16 @@ const VERTICAL_ALIGNMENTS = [
   { value: 'bottom', label: 'จัดชิดล่าง', Icon: RiAlignBottom },
 ] as const;
 const CONTROLS = [
-  { name: 'cellFill', label: 'สีพื้นเซลล์', Icon: RiPaintFill },
-  { name: 'cellBorderColor', label: 'สีเส้นขอบ', Icon: RiPencilLine },
   { name: 'cellBorderWidth', label: 'ความหนาเส้นขอบ', Icon: RiMenuLine },
   { name: 'cellBorderStyle', label: 'รูปแบบเส้นขอบ', Icon: RiSeparator },
 ] as const;
 
 export function DocumentTableFormat({ editor }: { editor: Editor }) {
   const id = useId();
-  const [menu, setMenu] = useState<{ name: DocumentTableCellFormat; anchor: HTMLElement } | null>(
-    null
-  );
+  const [menu, setMenu] = useState<{
+    name: (typeof CONTROLS)[number]['name'];
+    anchor: HTMLElement;
+  } | null>(null);
   const current = useEditorState({
     editor,
     selector: ({ editor: active }) => {
@@ -78,7 +71,7 @@ export function DocumentTableFormat({ editor }: { editor: Editor }) {
         }))
       : menu?.name === 'cellBorderStyle'
         ? DOCUMENT_TABLE_BORDER_STYLES.map((value) => ({ value, label: STROKE_LABELS[value] }))
-        : COLORS;
+        : [];
   const label = CONTROLS.find((control) => control.name === menu?.name)?.label;
 
   return (
@@ -105,6 +98,16 @@ export function DocumentTableFormat({ editor }: { editor: Editor }) {
           </Tooltip>
         ))}
       </Box>
+      {COLOR_CONTROLS.map(({ name, label: colorLabel, Icon }) => (
+        <DocumentColorPalette
+          key={name}
+          label={colorLabel}
+          icon={<Icon size={17} />}
+          defaultColor={null}
+          value={current[name]}
+          onChange={(color) => editor.chain().focus().setCellAttribute(name, color).run()}
+        />
+      ))}
       {CONTROLS.map(({ name, label: controlLabel, Icon }) => (
         <Tooltip key={name} title={menu ? '' : controlLabel} placement="top" disableInteractive>
           <Button
@@ -139,35 +142,19 @@ export function DocumentTableFormat({ editor }: { editor: Editor }) {
               key={value}
               selected={current[menu.name] === value}
               onClick={() => {
-                editor
-                  .chain()
-                  .focus()
-                  .setCellAttribute(menu.name, value === '' ? null : value)
-                  .run();
+                editor.chain().focus().setCellAttribute(menu.name, value).run();
                 setMenu(null);
               }}
             >
               <ListItemIcon>
-                {menu.name === 'cellFill' || menu.name === 'cellBorderColor' ? (
-                  <Box
-                    sx={{
-                      width: 16,
-                      height: 16,
-                      border: 1,
-                      borderColor: 'divider',
-                      bgcolor: value || 'transparent',
-                    }}
-                  />
-                ) : (
-                  <Box
-                    sx={{
-                      width: 18,
-                      borderTopWidth: menu.name === 'cellBorderWidth' ? `${value}px` : '2px',
-                      borderTopStyle: menu.name === 'cellBorderStyle' ? value : 'solid',
-                      borderColor: 'text.primary',
-                    }}
-                  />
-                )}
+                <Box
+                  sx={{
+                    width: 18,
+                    borderTopWidth: menu.name === 'cellBorderWidth' ? `${value}px` : '2px',
+                    borderTopStyle: menu.name === 'cellBorderStyle' ? value : 'solid',
+                    borderColor: 'text.primary',
+                  }}
+                />
               </ListItemIcon>
               {optionLabel}
             </MenuItem>

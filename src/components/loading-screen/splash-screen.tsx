@@ -3,8 +3,6 @@
 import type { Theme, SxProps } from '@mui/material/styles';
 import type { AnimateLogoProps } from '../animate';
 
-import { Fragment } from 'react';
-
 import Portal from '@mui/material/Portal';
 import { styled } from '@mui/material/styles';
 
@@ -25,17 +23,15 @@ export type SplashScreenProps = React.ComponentProps<'div'> & {
 };
 
 export function SplashScreen({ portal = true, slots, slotProps, sx, ...other }: SplashScreenProps) {
-  const PortalWrapper = portal ? Portal : Fragment;
-
-  return (
-    <PortalWrapper>
-      <LoadingWrapper {...slotProps?.wrapper}>
-        <LoadingContent sx={sx} {...other}>
-          {slots?.logo ?? <AnimateLogoZoom {...slotProps?.logo} />}
-        </LoadingContent>
-      </LoadingWrapper>
-    </PortalWrapper>
+  const content = (
+    <LoadingWrapper {...slotProps?.wrapper}>
+      <LoadingContent sx={sx} {...other}>
+        {slots?.logo ?? <AnimateLogoZoom {...slotProps?.logo} />}
+      </LoadingContent>
+    </LoadingWrapper>
   );
+
+  return portal ? <Portal>{content}</Portal> : content;
 }
 
 // ----------------------------------------------------------------------

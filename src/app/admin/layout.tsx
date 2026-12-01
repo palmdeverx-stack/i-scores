@@ -54,6 +54,7 @@ export default function Layout({ children }: Props) {
     /^[^/]+\/preview\/?$/.test(pathname.slice(schoolDocumentPrefix.length));
   const hideHeader =
     pathname === paths.admin.documents.detail('new') ||
+    pathname === `${paths.admin.documents.registrarForms}/pp5` ||
     ['new', 'outgoing/new'].includes(correspondenceId) ||
     pathname.startsWith(`${paths.admin.documents.templates}/`) ||
     Boolean(documentId && !documentId.includes('/')) ||

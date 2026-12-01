@@ -51,11 +51,22 @@ export type GradeReviewListItem = {
   total_full_score: number;
 };
 
-export async function listGradeReviews(): Promise<GradeReviewListItem[]> {
-  const response = await fetch('/api/grade-reviews');
+async function fetchGradeReviews(
+  path: string,
+  signal?: AbortSignal
+): Promise<GradeReviewListItem[]> {
+  const response = await fetch(path, { signal });
   const json = await response.json();
   if (!response.ok) throw new Error(json.message ?? 'ไม่สามารถโหลดรายการผลการเรียนได้');
   return json.reviews;
+}
+
+export function listGradeReviews() {
+  return fetchGradeReviews('/api/grade-reviews');
+}
+
+export function listRegistrarGradeReviews(signal?: AbortSignal) {
+  return fetchGradeReviews('/api/grade-reviews?scope=registrar', signal);
 }
 
 export async function getGradeReviewSubmission(
@@ -94,14 +105,11 @@ export async function updateStudentAssessment(
   teacherAssignmentId: string,
   input: StudentAssessmentInput
 ): Promise<void> {
-  const response = await fetch(
-    `/api/grade-reviews/${teacherAssignmentId}/student-assessments`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    }
-  );
+  const response = await fetch(`/api/grade-reviews/${teacherAssignmentId}/student-assessments`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
   const json = await response.json();
   if (!response.ok) throw new Error(json.message ?? 'ไม่สามารถบันทึกผลประเมินได้');
 }

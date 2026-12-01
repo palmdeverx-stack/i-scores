@@ -11,6 +11,45 @@ import {
 
 export const SSO_ISSUER = 'https://e-kru-marketplace.com';
 export const SSO_CALLBACK = 'https://e-kru.com/auth/marketplace/callback';
+export const FREE_DOCUMENTS_PATH = '/account/free-documents';
+
+export function marketplaceSsoOrigin() {
+  const local = process.env.MARKETPLACE_SSO_DEV_ISSUER_URL;
+  if (process.env.NODE_ENV !== 'development' || !local) return SSO_ISSUER;
+  const url = new URL(local);
+  if (
+    url.protocol !== 'http:' ||
+    !['localhost', '127.0.0.1'].includes(url.hostname) ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash ||
+    url.username ||
+    url.password
+  )
+    throw new MarketplaceSsoError('not_configured', 503);
+  return url.origin;
+}
+
+export function isFreeDocumentDestination(path: unknown) {
+  if (typeof path !== 'string') return false;
+  return path.split(/[?#]/, 1)[0].replace(/\/$/, '') === FREE_DOCUMENTS_PATH;
+}
+
+export function matchesSsoRequestUrl(request: Request, origin: string) {
+  if (new URL(request.url).origin === origin) return true;
+  if (process.env.NODE_ENV !== 'development') return false;
+  try {
+    const url = new URL(origin);
+    return (
+      url.origin === origin &&
+      url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1'].includes(url.hostname) &&
+      request.headers.get('host') === url.host
+    );
+  } catch {
+    return false;
+  }
+}
 export const SSO_COOKIE =
   process.env.NODE_ENV === 'production' ? '__Host-ekru_marketplace_sso' : 'ekru_marketplace_sso';
 export const SSO_PENDING_COOKIE =
@@ -20,7 +59,7 @@ export const SSO_PENDING_COOKIE =
 export const SSO_HEADERS = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 export const ssoCookieOptions = {
   httpOnly: true,
-  secure: true,
+  secure: process.env.NODE_ENV !== 'development' || !process.env.MARKETPLACE_SSO_DEV_CALLBACK_URL,
   sameSite: 'lax' as const,
   path: '/',
   maxAge: 300,
@@ -55,7 +94,7 @@ export function getSsoConfig() {
       ))
   )
     throw new MarketplaceSsoError('not_configured', 503);
-  return { secret, callback: url.href, origin: url.origin };
+  return { secret, callback: url.href, origin: url.origin, issuer: marketplaceSsoOrigin() };
 }
 export function ssoSecret() {
   return randomBytes(32).toString('base64url');

@@ -9,6 +9,7 @@ import { writeSecurityAudit } from 'src/lib/security-audit';
 import { isCrossSiteMutation } from 'src/lib/request-security';
 import { verifyAppToken, ACCESS_TOKEN_COOKIE } from 'src/lib/auth-token';
 import { loadEffectiveSchoolEntitlements } from 'src/lib/school-subscription';
+import { sameSsoOrigin, matchesSsoRequestUrl } from 'src/lib/marketplace-sso-crypto';
 
 import { getHomePathForRole } from 'src/auth/utils/role-home-path';
 
@@ -97,7 +98,12 @@ export async function proxy(request: NextRequest) {
 
   const token = request.cookies.get(ACCESS_TOKEN_COOKIE)?.value;
   const caller = token ? verifyAppToken(token) : null;
-  if (isCrossSiteMutation(request)) {
+  const requestOrigin = request.headers.get('origin') ?? '';
+  const sameOriginMarketplaceMutation =
+    ['/api/account/free-documents', '/api/auth/marketplace/complete'].includes(pathname) &&
+    matchesSsoRequestUrl(request, requestOrigin) &&
+    sameSsoOrigin(request, requestOrigin);
+  if (isCrossSiteMutation(request) && !sameOriginMarketplaceMutation) {
     await writeSecurityAudit({
       action: 'request.cross_site_blocked',
       actorUserId: caller?.sub,
@@ -115,6 +121,7 @@ export async function proxy(request: NextRequest) {
       '/api/auth/line/config',
       '/api/auth/marketplace/pending',
       '/api/auth/marketplace/complete',
+      '/api/account/free-documents',
     ].includes(pathname)
   )
     return NextResponse.next();

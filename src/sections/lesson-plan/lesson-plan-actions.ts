@@ -23,6 +23,12 @@ export type Person = {
 export type LessonPlanAssignment = {
   id: string;
   teacher_id?: string;
+  teacher?: {
+    first_name: string | null;
+    last_name: string | null;
+    username: string;
+    position_title: string | null;
+  } | null;
   subject: {
     id: string;
     code: string | null;
@@ -137,7 +143,7 @@ async function parseResponse<T>(response: Response, fallback: string): Promise<T
   return json;
 }
 
-export async function listLessonPlans(scope: 'mine' | 'review' = 'mine') {
+export async function listLessonPlans(scope: 'mine' | 'review' | 'school' = 'mine') {
   const response = await fetch(`/api/lesson-plans?scope=${scope}`);
   const data = await parseResponse<{ lessonPlans: LessonPlan[] }>(
     response,

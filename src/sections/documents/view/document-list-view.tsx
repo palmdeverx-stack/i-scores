@@ -64,6 +64,12 @@ type TemplateListItem = SchoolDocumentTemplate & {
   published?: boolean;
   system?: boolean;
   detailBasePath?: string;
+  action?: {
+    href: string;
+    label: string;
+    preview: { href: string; label: string };
+    create?: { href: string; label: string };
+  };
 };
 
 type PaperFilter = 'all' | 'portrait' | 'landscape';
@@ -74,20 +80,26 @@ export function DocumentListView({
   createPath = `${detailBasePath}/new`,
   createTemplatePath,
   pageTitle = 'เอกสารเทมเพลต',
+  pageDescription = 'เลือกดูโครงสร้างและพรีวิวเอกสาร ก่อนนำแม่แบบไปสร้างเป็นเอกสารของคุณ',
+  itemLabel = 'แม่แบบ',
   showMyDocuments = true,
   myDocumentsPath = paths.admin.documents.my,
   templates = SCHOOL_DOCUMENT_TEMPLATES,
   allowGrid = false,
+  showPaper = true,
   filterBySource = false,
 }: {
   detailBasePath?: string;
   createPath?: string;
   createTemplatePath?: string;
   pageTitle?: string;
+  pageDescription?: string;
+  itemLabel?: string;
   showMyDocuments?: boolean;
   myDocumentsPath?: string;
   templates?: TemplateListItem[];
   allowGrid?: boolean;
+  showPaper?: boolean;
   filterBySource?: boolean;
 }) {
   const table = useTable({ defaultRowsPerPage: 10 });
@@ -145,7 +157,7 @@ export function DocumentListView({
             {pageTitle}
           </Typography>
           <Typography sx={{ mt: 1, color: 'text.secondary' }}>
-            เลือกดูโครงสร้างและพรีวิวเอกสาร ก่อนนำแม่แบบไปสร้างเป็นเอกสารของคุณ
+            {pageDescription}
           </Typography>
         </Box>
         <Stack direction="row" spacing={1}>
@@ -182,7 +194,7 @@ export function DocumentListView({
           }}
         >
           <SummaryCard
-            label="แม่แบบทั้งหมด"
+            label={`${itemLabel}ทั้งหมด`}
             value={templates.length}
             icon="solar:documents-bold-duotone"
             color="primary"
@@ -221,7 +233,7 @@ export function DocumentListView({
         >
           <Box>
             <Typography component="h2" variant="h6">
-              แม่แบบเอกสาร
+              {itemLabel}เอกสาร
             </Typography>
             <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
               พบ {documents.length} รายการ
@@ -243,7 +255,7 @@ export function DocumentListView({
                 setSearch(event.target.value);
                 table.onResetPage();
               }}
-              placeholder={allowGrid ? 'ค้นหาแม่แบบ' : 'ค้นหาชื่อ รหัส หรือข้อมูลที่ใช้'}
+              placeholder={allowGrid ? `ค้นหา${itemLabel}` : 'ค้นหาชื่อ รหัส หรือข้อมูลที่ใช้'}
               sx={{ width: { xs: 1, sm: 340 } }}
               slotProps={{
                 input: {
@@ -277,7 +289,7 @@ export function DocumentListView({
                 exclusive
                 size="small"
                 value={viewMode}
-                aria-label="รูปแบบการแสดงแม่แบบ"
+                aria-label={`รูปแบบการแสดง${itemLabel}`}
                 onChange={(_, mode: 'table' | 'grid' | null) => {
                   if (mode) setViewMode(mode);
                 }}
@@ -328,9 +340,12 @@ export function DocumentListView({
               <DocumentListCard
                 key={`${document.system ? 'system:' : ''}${document.slug}`}
                 title={document.name}
-                href={`${document.detailBasePath ?? detailBasePath}/${document.slug}`}
+                href={
+                  document.action?.href ??
+                  `${document.detailBasePath ?? detailBasePath}/${document.slug}`
+                }
                 logoUrl={school?.logo_url}
-                badge={
+                badge={showPaper || document.published !== undefined || document.system ? (
                   <Chip
                     size="small"
                     variant="soft"
@@ -345,7 +360,7 @@ export function DocumentListView({
                             : 'ฉบับร่าง'
                     }
                   />
-                }
+                ) : null}
                 actions={
                   <TemplateActionMenu
                     system={document.system}
@@ -364,12 +379,12 @@ export function DocumentListView({
             ))}
           </Box>
         ) : (
-          <TableContainer tabIndex={0} role="region" aria-label="รายการแม่แบบเอกสาร">
-            <Table aria-label="แม่แบบเอกสาร" sx={{ minWidth: 920 }}>
+          <TableContainer tabIndex={0} role="region" aria-label={`รายการ${itemLabel}เอกสาร`}>
+            <Table aria-label={`${itemLabel}เอกสาร`} sx={{ minWidth: 920 }}>
               <TableHead>
                 <TableRow>
-                  <TableCell>แม่แบบเอกสาร</TableCell>
-                  <TableCell>รูปแบบกระดาษ</TableCell>
+                  <TableCell>{itemLabel}เอกสาร</TableCell>
+                  {showPaper && <TableCell>รูปแบบกระดาษ</TableCell>}
                   <TableCell>ข้อมูลที่ใช้</TableCell>
                   <TableCell align="right">การใช้งาน</TableCell>
                 </TableRow>
@@ -393,18 +408,20 @@ export function DocumentListView({
                         {document.description}
                       </Typography>
                     </TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        label={document.system && createPath ? 'แม่แบบกลาง' : document.paper}
-                      />
-                    </TableCell>
+                    {showPaper && (
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={document.system && createPath ? 'แม่แบบกลาง' : document.paper}
+                        />
+                      </TableCell>
+                    )}
                     <TableCell sx={{ minWidth: 180, color: 'text.secondary' }}>
                       {document.source}
                     </TableCell>
                     <TableCell align="right">
-                      {allowGrid ? (
+                      {allowGrid || document.action ? (
                         <TemplateActionMenu
                           system={document.system}
                           createPath={createPath}
@@ -431,7 +448,9 @@ export function DocumentListView({
           <Box sx={{ py: 9, px: 2, textAlign: 'center', color: 'text.secondary' }}>
             <RemixIcon icon="solar:file-search-bold-duotone" width={48} />
             <Typography sx={{ mt: 1 }}>
-              {search || sourceFilter !== 'all' ? 'ไม่พบแม่แบบตามตัวกรอง' : 'ยังไม่มีแม่แบบเอกสาร'}
+              {search || sourceFilter !== 'all'
+                ? `ไม่พบ${itemLabel}ตามตัวกรอง`
+                : `ยังไม่มี${itemLabel}เอกสาร`}
             </Typography>
             <Button
               color="inherit"
@@ -516,29 +535,37 @@ function TemplateActionMenu({
       : createPath && template.published !== false
         ? `${createPath}?${system ? 'systemTemplate' : 'template'}=${encodeURIComponent(template.slug)}&copy=1`
         : undefined;
-  const actions = [
-    {
-      label: canEdit ? 'แก้ไขแม่แบบ' : 'ดูเอกสาร',
-      icon: canEdit ? RiPencilLine : RiFileTextLine,
-      href: detailPath,
-    },
-    {
-      label: 'พรีวิวเอกสาร',
-      href: masterPreview ? `${detailPath}/preview` : `${detailPath}?preview=1`,
-      icon: RiFileSearchLine,
-      newTab: masterPreview,
-    },
-    ...(copyHref ? [{ label: 'ทำสำเนาแม่แบบ', icon: RiFileCopyLine, href: copyHref }] : []),
-    ...(!createPath || template.published === false
-      ? []
+  const { action } = template;
+  const actions: { label: string; href: string; icon: typeof RiFileAddLine; newTab?: boolean }[] =
+    action
+      ? [
+          { label: action.label, href: action.href, icon: action.create ? RiPencilLine : RiFileAddLine },
+          { ...action.preview, icon: RiFileSearchLine },
+          ...(action.create ? [{ ...action.create, icon: RiFileAddLine }] : []),
+        ]
       : [
           {
-            label: 'ใช้แม่แบบนี้',
-            icon: RiFileAddLine,
-            href: `${createPath}?${system ? 'systemTemplate' : 'template'}=${encodeURIComponent(template.slug)}`,
+            label: canEdit ? 'แก้ไขแม่แบบ' : 'ดูเอกสาร',
+            icon: canEdit ? RiPencilLine : RiFileTextLine,
+            href: detailPath,
           },
-        ]),
-  ];
+          {
+            label: 'พรีวิวเอกสาร',
+            href: masterPreview ? `${detailPath}/preview` : `${detailPath}?preview=1`,
+            icon: RiFileSearchLine,
+            newTab: masterPreview,
+          },
+          ...(copyHref ? [{ label: 'ทำสำเนาแม่แบบ', icon: RiFileCopyLine, href: copyHref }] : []),
+          ...(!createPath || template.published === false
+            ? []
+            : [
+                {
+                  label: 'ใช้แม่แบบนี้',
+                  icon: RiFileAddLine,
+                  href: `${createPath}?${system ? 'systemTemplate' : 'template'}=${encodeURIComponent(template.slug)}`,
+                },
+              ]),
+        ];
 
   return (
     <>

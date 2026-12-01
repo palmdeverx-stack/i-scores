@@ -11,6 +11,10 @@ import {
   DOCUMENT_PAGE_NUMBER_FIELD_HTML,
 } from 'src/lib/document-paper';
 import {
+  readDocumentSectionOrientation,
+  DOCUMENT_SECTION_ORIENTATION_ATTRIBUTE,
+} from 'src/lib/document-page-sections';
+import {
   readDirectiveLine,
   DIRECTIVE_LINE_ATTRIBUTE,
   readDirectiveLineAlignment,
@@ -19,7 +23,9 @@ import {
 import {
   readTableEdge,
   readTableSpan,
+  readPp5TableKey,
   readTableRowHeight,
+  PP5_TABLE_ATTRIBUTE,
   readTableCellFormat,
   readTableColumnWidths,
   DOCUMENT_TABLE_EDGE_ATTRIBUTES,
@@ -287,6 +293,8 @@ export function sanitizeDocumentRichText(html: string, preserveSpacing = false):
       const height = readTableRowHeight(attribute(DOCUMENT_TABLE_ROW_HEIGHT_ATTRIBUTE));
       if (height) tableAttributes += ` ${DOCUMENT_TABLE_ROW_HEIGHT_ATTRIBUTE}="${height}"`;
     } else if (tag === 'table') {
+      const pp5TableKey = readPp5TableKey(attribute(PP5_TABLE_ATTRIBUTE));
+      if (pp5TableKey) tableAttributes += ` ${PP5_TABLE_ATTRIBUTE}="${pp5TableKey}"`;
       for (const name of Object.values(DOCUMENT_TABLE_EDGE_ATTRIBUTES)) {
         const edge = readTableEdge(attribute(name));
         if (edge) tableAttributes += ` ${name}="${edge}"`;
@@ -333,8 +341,14 @@ export function sanitizeDocumentRichText(html: string, preserveSpacing = false):
     const directiveLineAttrs = directiveLine
       ? ` ${DIRECTIVE_LINE_ATTRIBUTE}="${directiveLine}"${directiveLineAlignment ? ` ${DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE}="${directiveLineAlignment}"` : ''}`
       : '';
+    const sectionOrientation = depth === 0 && /^(p|h[1-6])$/.test(tag)
+      ? readDocumentSectionOrientation(attribute(DOCUMENT_SECTION_ORIENTATION_ATTRIBUTE))
+      : undefined;
+    const sectionAttribute = sectionOrientation
+      ? ` ${DOCUMENT_SECTION_ORIENTATION_ATTRIBUTE}="${sectionOrientation}"`
+      : '';
     const signatureAttribute = slot ? ` ${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}="${slot}"` : '';
-    return `<${tag}${attrs}${fieldAttrs}${signatureAttribute}${directiveAttribute}${directiveLineAttrs}${dateAttribute}${positionAttribute}${bulletAttribute}${orderedListStart}${orderedListFormat}${orderedListIndent}${orderedListGap}${paragraphFlags}${tableAttributes}>${content}</${tag}>`;
+    return `<${tag}${attrs}${fieldAttrs}${signatureAttribute}${directiveAttribute}${directiveLineAttrs}${dateAttribute}${positionAttribute}${bulletAttribute}${orderedListStart}${orderedListFormat}${orderedListIndent}${orderedListGap}${paragraphFlags}${sectionAttribute}${tableAttributes}>${content}</${tag}>`;
   }
 
   const result = tree

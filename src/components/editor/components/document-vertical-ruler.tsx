@@ -14,7 +14,6 @@ import {
 } from 'src/lib/document-paper';
 
 import { useDocumentPageLayout } from './use-document-page-layout';
-import { DOCUMENT_PAGE_GAP_PX } from '../extension/document-pagination';
 
 export function DocumentVerticalRuler({
   editor,
@@ -26,7 +25,6 @@ export function DocumentVerticalRuler({
   onFooterMarginChange,
   headerTopMarginCm = DOCUMENT_HEADER_DEFAULT_TOP_CM,
   onHeaderMarginChange,
-  pageHeightCm,
   margins,
   onMarginsChange,
 }: {
@@ -39,7 +37,6 @@ export function DocumentVerticalRuler({
   onFooterMarginChange?: (cm: number) => void;
   headerTopMarginCm?: number;
   onHeaderMarginChange?: (cm: number) => void;
-  pageHeightCm: number;
   margins: DocumentVerticalMargins;
   onMarginsChange?: (margins: DocumentVerticalMargins) => void;
 }) {
@@ -63,13 +60,12 @@ export function DocumentVerticalRuler({
   if (!layout) return null;
 
   const { scale } = layout;
-  const height = layout.pageHeight * scale;
   const step = (unit === 'cm' ? 96 / 2.54 : 96) * scale;
   const division = step / 5;
   const labelInset = 9;
   const labelInterval = Math.max(1, Math.ceil(17 / step));
 
-  function showGuide(event: PointerEvent<HTMLDivElement>, page: number) {
+  function showGuide(event: PointerEvent<HTMLDivElement>, page: number, height: number) {
     const { top } = event.currentTarget.getBoundingClientRect();
     setGuide({ page, offset: Math.max(0, Math.min(height, event.clientY - top)) });
   }
@@ -80,7 +76,9 @@ export function DocumentVerticalRuler({
         ref={ruler}
         sx={{ position: 'absolute', top: 0, left: 0, zIndex: 4, pointerEvents: 'none' }}
       >
-        {Array.from({ length: layout.pages }, (_, index) => {
+        {layout.pages.map((rect, index) => {
+          const height = rect.height * scale;
+          const pageHeightCm = (rect.height * 2.54) / 96;
           const padding = index === 0 ? layout.topPadding : layout.repeatedTopPadding;
           const editingHeader = activeHeaderPage === index + 1;
           const editingFooter = activeFooterPage === index + 1;
@@ -107,10 +105,10 @@ export function DocumentVerticalRuler({
                   return;
                 event.preventDefault();
                 event.currentTarget.setPointerCapture(event.pointerId);
-                showGuide(event, index);
+                showGuide(event, index, height);
               }}
               onPointerMove={(event) => {
-                if (event.currentTarget.hasPointerCapture(event.pointerId)) showGuide(event, index);
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) showGuide(event, index, height);
               }}
               onLostPointerCapture={() => setGuide(null)}
               sx={{
@@ -118,7 +116,7 @@ export function DocumentVerticalRuler({
                 touchAction: 'none',
                 pointerEvents: 'auto',
                 position: 'absolute',
-                top: layout.top + index * (layout.pageHeight + DOCUMENT_PAGE_GAP_PX) * scale,
+                top: layout.top + rect.top * scale,
                 left: 0,
                 width: 34,
                 boxSizing: 'border-box',
@@ -269,17 +267,17 @@ export function DocumentVerticalRuler({
           );
         })}
       </Box>
-      {guide && (
+      {guide && layout.pages[guide.page] && (
         <Box
           aria-hidden
           data-document-horizontal-guide
           sx={{
             position: 'absolute',
-            left: layout.left,
-            width: layout.width,
+            left: layout.left + (layout.width - layout.pages[guide.page].width * scale) / 2,
+            width: layout.pages[guide.page].width * scale,
             top:
               layout.top +
-              guide.page * (layout.pageHeight + DOCUMENT_PAGE_GAP_PX) * scale +
+              layout.pages[guide.page].top * scale +
               guide.offset,
             height: '1px',
             bgcolor: 'info.main',

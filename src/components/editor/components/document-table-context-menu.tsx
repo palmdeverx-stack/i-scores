@@ -5,7 +5,7 @@ import type { DocumentImageTarget } from './document-image-dialog';
 import Image from 'next/image';
 import { useId, useState, useEffect } from 'react';
 import { Selection, NodeSelection } from '@tiptap/pm/state';
-import { findTable, CellSelection } from '@tiptap/pm/tables';
+import { addRow, TableMap, findTable, selectedRect, CellSelection } from '@tiptap/pm/tables';
 
 import Box from '@mui/material/Box';
 import Menu from '@mui/material/Menu';
@@ -25,8 +25,10 @@ import DialogContent from '@mui/material/DialogContent';
 import { CM_TO_POINTS } from 'src/lib/document-paper';
 import { CSS_PX_TO_POINTS } from 'src/lib/document-text-format';
 import {
+  DOCUMENT_OBEC_LOGO_ALT,
   readDocumentImageSource,
   DOCUMENT_BODY_HTML_LIMIT,
+  DOCUMENT_SCHOOL_LOGO_ALT,
   DOCUMENT_GARUDA_IMAGE_ALT,
 } from 'src/lib/document-image';
 
@@ -46,6 +48,8 @@ import {
   RiSplitCellsHorizontal,
 } from 'src/components/remix-icon';
 
+import { useAuthContext } from 'src/auth/hooks';
+
 import { DocumentImageDialog } from './document-image-dialog';
 
 type Action = { label: string; icon: ReactNode; run: () => void; disabled?: boolean };
@@ -60,21 +64,52 @@ const GARUDA_IMAGES = [
   { file: 'royal-warrant', label: 'ตราตั้งห้างแบบสี', width: 240, height: 214 },
 ] as const;
 
-function garudaImagePath(file: (typeof GARUDA_IMAGES)[number]['file']) {
-  return `/assets/documents/garuda/${file}.png`;
-}
+type PresetImage = {
+  src: string;
+  alt: string;
+  label: string;
+  ratio?: number;
+};
 
-function GarudaImageDialog({
+const garudaPresets: PresetImage[] = GARUDA_IMAGES.map(({ file, label, width, height }) => ({
+  src: `/assets/documents/garuda/${file}.png`,
+  alt: `${DOCUMENT_GARUDA_IMAGE_ALT} ${label}`,
+  label,
+  ratio: width / height,
+}));
+
+const obecPreset: PresetImage = {
+  src: '/assets/documents/obec-logo.png',
+  alt: DOCUMENT_OBEC_LOGO_ALT,
+  label: 'โลโก้ สพฐ.',
+  ratio: 208 / 300,
+};
+
+function PresetImageDialog({
   editor,
   target,
+  mode,
+  schoolId,
   onClose,
 }: {
   editor: Editor;
   target: ImageSizeTarget;
+  mode: 'garuda' | 'logo';
+  schoolId?: string | null;
   onClose: () => void;
 }) {
   const titleId = useId();
-  const [selected, setSelected] = useState<(typeof GARUDA_IMAGES)[number]>();
+  const [selected, setSelected] = useState<PresetImage>();
+  const title = mode === 'garuda' ? 'เลือกตราครุฑ' : 'เลือกโลโก้';
+  const schoolPreset = schoolId
+    ? {
+        src: `/api/schools/${encodeURIComponent(schoolId)}/logo`,
+        alt: DOCUMENT_SCHOOL_LOGO_ALT,
+        label: 'โลโก้โรงเรียน',
+      }
+    : null;
+  const logoPresets = schoolPreset ? [schoolPreset, obecPreset] : [obecPreset];
+  const presets = mode === 'garuda' ? garudaPresets : logoPresets;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
 
@@ -83,14 +118,21 @@ function GarudaImageDialog({
     setPending(true);
     setError('');
     try {
-      const response = await fetch(garudaImagePath(selected.file));
-      if (!response.ok) throw new Error('โหลดตราครุฑไม่สำเร็จ');
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const response = await fetch(selected.src);
+      if (!response.ok) throw new Error(`โหลด${selected.label}ไม่สำเร็จ`);
+      const blob = await response.blob();
+      const bytes = new Uint8Array(await blob.arrayBuffer());
       const src = readDocumentImageSource(
         `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`
       );
-      if (!src) throw new Error('ไม่สามารถอ่านภาพตราครุฑได้');
+      if (!src) throw new Error('ไม่สามารถอ่านรูปภาพได้');
 
+      let ratio = selected.ratio;
+      if (!ratio) {
+        const bitmap = await createImageBitmap(blob);
+        ratio = bitmap.width / bitmap.height;
+        bitmap.close();
+      }
       const node = editor.isDestroyed ? null : editor.state.doc.nodeAt(target.position);
       if (!editor.isEditable || node?.type.name !== 'image' || node.attrs.src !== target.src) {
         throw new Error('ไม่พบรูปภาพเดิมในตำแหน่งนี้');
@@ -101,7 +143,6 @@ function GarudaImageDialog({
       ) {
         throw new Error('พื้นที่เอกสารไม่พอสำหรับรูปนี้');
       }
-      const ratio = selected.width / selected.height;
       const height = Math.min(
         999,
         Math.floor(999 / ratio),
@@ -111,7 +152,7 @@ function GarudaImageDialog({
         editor.state.tr.setNodeMarkup(target.position, undefined, {
           ...node.attrs,
           src,
-          alt: `${DOCUMENT_GARUDA_IMAGE_ALT} ${selected.label}`,
+          alt: selected.alt,
           width: Math.max(1, Math.round(height * ratio)),
           height,
         })
@@ -133,7 +174,7 @@ function GarudaImageDialog({
       aria-labelledby={titleId}
       onClose={pending ? undefined : onClose}
     >
-      <DialogTitle id={titleId}>เลือกตราครุฑ</DialogTitle>
+      <DialogTitle id={titleId}>{title}</DialogTitle>
       <DialogContent dividers>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }}>
@@ -150,13 +191,13 @@ function GarudaImageDialog({
             },
           }}
         >
-          {GARUDA_IMAGES.map((item) => (
+          {presets.map((item) => (
             <Button
-              key={item.file}
+              key={item.src}
               type="button"
               variant="outlined"
-              color={selected === item ? 'primary' : 'inherit'}
-              aria-pressed={selected === item}
+              color={selected?.src === item.src ? 'primary' : 'inherit'}
+              aria-pressed={selected?.src === item.src}
               disabled={pending}
               onClick={() => setSelected(item)}
               sx={{
@@ -164,11 +205,11 @@ function GarudaImageDialog({
                 gap: 1,
                 p: 1.5,
                 minWidth: 0,
-                bgcolor: selected === item ? 'action.selected' : undefined,
+                bgcolor: selected?.src === item.src ? 'action.selected' : undefined,
               }}
             >
               <Image
-                src={garudaImagePath(item.file)}
+                src={item.src}
                 alt=""
                 unoptimized
                 width={100}
@@ -191,7 +232,7 @@ function GarudaImageDialog({
           disabled={!selected}
           onClick={replaceImage}
         >
-          ใช้ตราครุฑนี้
+          {mode === 'garuda' ? 'ใช้ตราครุฑนี้' : 'ใช้โลโก้นี้'}
         </Button>
       </DialogActions>
     </Dialog>
@@ -199,13 +240,17 @@ function GarudaImageDialog({
 }
 
 export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
+  const { user } = useAuthContext();
   const [position, setPosition] = useState<{
     left: number;
     top: number;
     image?: ImageSizeTarget;
   } | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<DocumentImageTarget | null>(null);
-  const [garudaTarget, setGarudaTarget] = useState<ImageSizeTarget | null>(null);
+  const [presetTarget, setPresetTarget] = useState<{
+    image: ImageSizeTarget;
+    mode: 'garuda' | 'logo';
+  } | null>(null);
   const [sizeTarget, setSizeTarget] = useState<ImageSizeTarget | null>(null);
   const [heightCm, setHeightCm] = useState('');
   const view = editor.view;
@@ -282,6 +327,31 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
       table.node.firstChild!.child(index)
     ).every((cell) => cell.type.name === 'tableHeader');
   const chain = () => editor.chain().focus();
+  const selectionRect = table ? selectedRect(editor.state) : null;
+  const selectedRowCount = selectionRect ? selectionRect.bottom - selectionRect.top : 1;
+  const rowCountLabel = selectedRowCount > 1 ? ` (${selectedRowCount} แถว)` : '';
+
+  function insertRows(direction: 'above' | 'below') {
+    if (editor.isDestroyed || !editor.isEditable) return;
+    const { state } = editor;
+    if (!findTable(state.selection.$from)) return;
+
+    const rect = selectedRect(state);
+    const count = rect.bottom - rect.top;
+    const boundary = direction === 'above' ? rect.top : rect.bottom;
+    const transaction = state.tr;
+    for (let index = 0; index < count; index += 1) {
+      const currentTable = transaction.doc.nodeAt(rect.tableStart - 1);
+      if (!currentTable) return;
+      addRow(
+        transaction,
+        { ...rect, table: currentTable, map: TableMap.get(currentTable) },
+        boundary + index
+      );
+    }
+    if (transaction.docChanged) editor.view.dispatch(transaction);
+    editor.commands.focus();
+  }
 
   function equalizeColumns() {
     const current = findTable(editor.state.selection.$from);
@@ -315,7 +385,12 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
           {
             label: 'เลือกตราครุฑ',
             icon: <RiImageLine size={18} />,
-            run: () => setGarudaTarget(image),
+            run: () => setPresetTarget({ image, mode: 'garuda' }),
+          },
+          {
+            label: 'เลือกโลโก้',
+            icon: <RiImageLine size={18} />,
+            run: () => setPresetTarget({ image, mode: 'logo' }),
           },
           {
             label:
@@ -335,14 +410,14 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
       ? [
           [
             {
-              label: 'แทรกแถวด้านบน',
+              label: `แทรกแถวด้านบน${rowCountLabel}`,
               icon: <RiInsertRowTop size={18} />,
-              run: () => chain().addRowBefore().run(),
+              run: () => insertRows('above'),
             },
             {
-              label: 'แทรกแถวด้านล่าง',
+              label: `แทรกแถวด้านล่าง${rowCountLabel}`,
               icon: <RiInsertRowBottom size={18} />,
-              run: () => chain().addRowAfter().run(),
+              run: () => insertRows('below'),
             },
             {
               label: 'แทรกคอลัมน์ทางซ้าย',
@@ -441,11 +516,13 @@ export function DocumentTableContextMenu({ editor }: { editor: Editor }) {
           onClose={() => setReplaceTarget(null)}
         />
       )}
-      {garudaTarget && (
-        <GarudaImageDialog
+      {presetTarget && (
+        <PresetImageDialog
           editor={editor}
-          target={garudaTarget}
-          onClose={() => setGarudaTarget(null)}
+          target={presetTarget.image}
+          mode={presetTarget.mode}
+          schoolId={user?.school_id}
+          onClose={() => setPresetTarget(null)}
         />
       )}
       {sizeTarget && (

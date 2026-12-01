@@ -45,10 +45,12 @@ export function DocumentDetailView({
   template,
   initialPreview = false,
   backPath = paths.admin.documents.root,
+  primaryAction,
 }: {
   template: SchoolDocumentTemplate;
   initialPreview?: boolean;
   backPath?: string;
+  primaryAction?: { href: string; label: string };
 }) {
   const { user } = useAuthContext();
   const documentRoot =
@@ -61,8 +63,6 @@ export function DocumentDetailView({
 
   return (
     <>
-      <BackButton href={backPath} label="กลับหน้ารายการเอกสาร" sx={{ mb: 2 }} />
-
       <Box
         sx={{
           mb: 3,
@@ -73,22 +73,29 @@ export function DocumentDetailView({
           justifyContent: 'space-between',
         }}
       >
-        <Box>
-          <Box sx={{ gap: 1, display: 'flex', alignItems: 'center', flexWrap: 'wrap' }}>
-            <Typography component="h1" variant="h3">
-              {template.name}
-            </Typography>
-            <Chip color="primary" variant="soft" label={template.code} />
+        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start', minWidth: 0 }}>
+          <BackButton
+            href={backPath}
+            label="กลับหน้ารายการเอกสาร"
+            sx={{ width: 40, height: 40 }}
+          />
+          <Box sx={{ minWidth: 0 }}>
+            <Box sx={{ gap: 1, display: 'flex', alignItems: 'center', flexWrap: 'wrap' }}>
+              <Typography component="h1" variant="h3">
+                {template.name}
+              </Typography>
+              <Chip color="primary" variant="soft" label={template.code} />
+            </Box>
+            <Typography sx={{ mt: 1, color: 'text.secondary' }}>{template.description}</Typography>
           </Box>
-          <Typography sx={{ mt: 1, color: 'text.secondary' }}>{template.description}</Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
           <Button
             component={RouterLink}
-            href={`${documentRoot}/new?template=${template.slug}`}
+            href={primaryAction?.href ?? `${documentRoot}/new?template=${template.slug}`}
             variant="contained"
           >
-            ใช้แม่แบบนี้สร้างเอกสาร
+            {primaryAction?.label ?? 'ใช้แม่แบบนี้สร้างเอกสาร'}
           </Button>
           <Button
             variant="outlined"

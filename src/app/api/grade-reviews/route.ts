@@ -8,15 +8,24 @@ import { canViewViaPermission } from 'src/lib/department-permission-access';
 
 export async function GET(request: Request) {
   const caller = requireRole(request, ['teacher', 'school_admin']);
-  if (
-    !caller?.schoolId ||
-    (!(await canViewViaPermission(caller, 'grades.review')) &&
-      !(await canViewViaPermission(caller, 'grades.approve')))
-  ) {
+  if (!caller?.schoolId) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์ตรวจสอบผลการเรียน' }, { status: 403 });
   }
 
-  const { data, error } = await supabaseAdmin
+  const canReview =
+    (await canViewViaPermission(caller, 'grades.review')) ||
+    (await canViewViaPermission(caller, 'grades.approve'));
+  const ownRegistrarAssignments =
+    !canReview &&
+    caller.role === 'teacher' &&
+    new URL(request.url).searchParams.get('scope') === 'registrar' &&
+    (await canViewViaPermission(caller, 'documents.access')) &&
+    (await canViewViaPermission(caller, 'teaching.assignments'));
+  if (!canReview && !ownRegistrarAssignments) {
+    return NextResponse.json({ message: 'ไม่มีสิทธิ์ตรวจสอบผลการเรียน' }, { status: 403 });
+  }
+
+  const query = supabaseAdmin
     .from('teacher_assignments')
     .select(
       `id, teacher_id,
@@ -35,6 +44,8 @@ export async function GET(request: Request) {
     .eq('classroom.school_id', caller.schoolId)
     .order('created_at', { ascending: false });
 
+  if (ownRegistrarAssignments) query.eq('teacher_id', caller.sub);
+  const { data, error } = await query;
   if (error) return NextResponse.json({ message: error.message }, { status: 500 });
 
   const classroomIds = Array.from(

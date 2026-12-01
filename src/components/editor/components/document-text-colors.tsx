@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
 import type { DocumentFontFamily } from 'src/lib/document-text-format';
 
@@ -89,20 +90,25 @@ export function DocumentTextColors({
 
 export function DocumentColorPalette({
   highlight = false,
+  label = highlight ? 'ไฮไลต์ข้อความ' : 'สีข้อความ',
+  icon,
+  defaultColor = highlight ? '#ffff00' : '#000000',
   value,
   onChange,
   container,
 }: {
   highlight?: boolean;
+  label?: string;
+  icon?: ReactNode;
+  defaultColor?: string | null;
   value: string;
   onChange: (color: string | null) => void;
   container?: () => HTMLElement | null;
 }) {
   const [colorAnchor, setColorAnchor] = useState<HTMLButtonElement | null>(null);
   const [customColor, setCustomColor] = useState<string | null>(null);
-  const defaultColor = highlight ? '#ffff00' : '#000000';
-  const currentColor = value || defaultColor;
-  const label = highlight ? 'ไฮไลต์ข้อความ' : 'สีข้อความ';
+  const currentColor = value || defaultColor || '#000000';
+  const selectedColor = value || (!highlight && defaultColor);
   const validCustomColor = customColor !== null && /^#[0-9a-f]{6}$/i.test(customColor);
 
   function closeColorPalette() {
@@ -152,11 +158,11 @@ export function DocumentColorPalette({
               height: 3,
               bottom: 4,
               borderRadius: '1px',
-              bgcolor: highlight && !value ? 'transparent' : currentColor,
+              bgcolor: selectedColor || 'transparent',
             },
           }}
         >
-          {highlight ? <RiMarkPenLine size={17} /> : <RiFontColor size={17} />}
+          {icon ?? (highlight ? <RiMarkPenLine size={17} /> : <RiFontColor size={17} />)}
         </IconButton>
       </Tooltip>
       <Popover
@@ -169,7 +175,7 @@ export function DocumentColorPalette({
         slotProps={{
           paper: {
             role: 'dialog',
-            'aria-label': highlight ? 'พาเลตไฮไลต์ข้อความ' : 'พาเลตสีข้อความ',
+            'aria-label': `พาเลต${label}`,
             sx: { p: 1.5, width: 340, maxWidth: 'calc(100vw - 32px)' },
           },
         }}
@@ -191,7 +197,7 @@ export function DocumentColorPalette({
               key={color}
               type="button"
               aria-label={`สี ${color}`}
-              aria-pressed={(value || (!highlight && defaultColor)) === color}
+              aria-pressed={selectedColor === color}
               onClick={() => applyColor(color)}
               sx={{
                 width: '100%',
@@ -202,8 +208,7 @@ export function DocumentColorPalette({
                 borderColor: 'divider',
                 bgcolor: color,
                 cursor: 'pointer',
-                outline:
-                  (value || (!highlight && defaultColor)) === color ? '2px solid' : undefined,
+                outline: selectedColor === color ? '2px solid' : undefined,
                 outlineColor: 'primary.main',
                 outlineOffset: 1,
                 '&:hover, &:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },

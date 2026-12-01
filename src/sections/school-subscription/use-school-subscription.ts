@@ -105,6 +105,7 @@ const ROUTE_FEATURES: Record<
     ['/admin/master-data/document-proposal-types', 'academic.documents'],
     ['/admin/teacher-assignment', 'admin.teacher_assignments'],
     ['/admin/lesson-plan-reviews', 'teacher.lesson_plans'],
+    ['/admin/lesson-plans', 'teacher.lesson_plans'],
     ['/admin/academic-year', 'admin.academic_years'],
     ['/admin/enrollment', 'admin.enrollments'],
     ['/admin/classroom', 'admin.classrooms'],

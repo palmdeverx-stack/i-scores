@@ -1,5 +1,11 @@
 import { z } from 'zod';
 
+export const INTERNAL_FORM_DOCUMENT_TYPE_NAME = 'แบบฟอร์มภายใน';
+export const SYSTEM_TEMPLATE_DEFAULT_TYPE_NAMES = [
+  'หนังสือภายใน',
+  INTERNAL_FORM_DOCUMENT_TYPE_NAME,
+] as const;
+
 export const DOCUMENT_SOURCE_RULES = ['none', 'any', 'internal', 'external'] as const;
 export type DocumentSourceRule = (typeof DOCUMENT_SOURCE_RULES)[number];
 

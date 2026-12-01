@@ -12,8 +12,10 @@ if (!rawSecret) {
 
 const secret: string = rawSecret;
 const pinChallengeSecret = `${secret}:pin-challenge`;
+const marketplaceDocumentSecret = `${secret}:marketplace-free-documents:v1`;
 
 export const ACCESS_TOKEN_COOKIE = 'access_token';
+export const MARKETPLACE_DOCUMENT_COOKIE = 'ekru_marketplace_documents';
 export const MASTER_SESSION_COOKIE = 'master_access_token';
 const ACCESS_TOKEN_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -107,6 +109,19 @@ export function verifyAppToken(token: string): AppTokenPayload | null {
   }
 }
 
+export function signMarketplaceDocumentToken(payload: AppTokenPayload): string {
+  return jwt.sign(payload, marketplaceDocumentSecret, { expiresIn: '7d' });
+}
+
+export function verifyMarketplaceDocumentToken(token: string): AppTokenPayload | null {
+  try {
+    const payload = jwt.verify(token, marketplaceDocumentSecret, { algorithms: ['HS256'] });
+    return isAppTokenPayload(payload) && payload.authProvider === 'marketplace' ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
 export function signPinChallenge(
   userId: string,
   authProvider: Exclude<AuthProvider, 'line'> = 'password',
@@ -158,6 +173,10 @@ function getCookieValue(request: Request, name: string): string | null {
 /** The access token lives in an httpOnly cookie — never in a client-readable header or storage. */
 export function getRequestToken(request: Request): string | null {
   return getCookieValue(request, ACCESS_TOKEN_COOKIE);
+}
+
+export function getMarketplaceDocumentToken(request: Request) {
+  return getCookieValue(request, MARKETPLACE_DOCUMENT_COOKIE);
 }
 
 export function getMasterSessionToken(request: Request): string | null {

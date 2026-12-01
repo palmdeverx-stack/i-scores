@@ -5,15 +5,16 @@ import { canAccessTeacherWork } from 'src/lib/teacher-work-access';
 import { loadTeacherAssignment } from 'src/lib/teacher-assignment-access';
 import { requireLessonPlanFeature } from 'src/lib/lesson-plan-feature-access';
 import {
-  ownsLessonPlan,
-  loadLessonPlan,
-  canViewLessonPlan,
-  lessonPlanSnapshot,
-} from 'src/lib/lesson-plan-access';
-import {
   CurriculumReferenceError,
   resolveCurriculumReference,
 } from 'src/features/curriculum/server/resolve-curriculum-reference';
+import {
+  ownsLessonPlan,
+  loadLessonPlan,
+  canViewLessonPlan,
+  canEditLessonPlan,
+  lessonPlanSnapshot,
+} from 'src/lib/lesson-plan-access';
 
 import { parseLessonPlanPayload, LESSON_PLAN_DRAFT_TAB_COLUMNS } from '../lesson-plan-payload';
 
@@ -54,12 +55,12 @@ export async function GET(request: Request, { params }: RouteParams) {
 }
 
 export async function PATCH(request: Request, { params }: RouteParams) {
-  const caller = await requireLessonPlanFeature(request, ['teacher']);
+  const caller = await requireLessonPlanFeature(request, ['teacher', 'school_admin']);
   if (!(await canAccessTeacherWork(request, caller)))
     return NextResponse.json({ message: 'ไม่มีสิทธิ์ดำเนินการงานนี้' }, { status: 403 });
   const { id } = await params;
   const plan = caller ? await loadLessonPlan(id) : null;
-  if (!caller || !caller.schoolId || !ownsLessonPlan(caller, plan)) {
+  if (!caller || !plan || !canEditLessonPlan(caller, plan)) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์แก้ไขแผนนี้' }, { status: 403 });
   }
   if (!['draft', 'revision'].includes(plan!.status)) {
@@ -86,7 +87,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     ?.school_id;
   if (
     !assignment ||
-    assignment.teacher_id !== caller.sub ||
+    assignment.teacher_id !== plan.teacher_id ||
     assignmentSchoolId !== caller.schoolId
   ) {
     return NextResponse.json({ message: 'ไม่พบรายวิชาที่คุณได้รับมอบหมาย' }, { status: 404 });
@@ -98,7 +99,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   let curriculum;
   try {
     curriculum = await resolveCurriculumReference(
-      caller,
+      { ...caller, sub: plan.teacher_id },
       {
         curriculumId: payload.curriculum_id,
         subjectId: payload.subject_id,
@@ -152,7 +153,9 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       review_note: null,
     })
     .eq('id', id)
-    .eq('teacher_id', caller.sub)
+    .eq('school_id', plan.school_id)
+    .eq('teacher_id', plan.teacher_id)
+    .in('status', ['draft', 'revision'])
     .eq('version_number', expectedVersion)
     .select('*')
     .maybeSingle();

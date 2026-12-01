@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 
 import { supabaseAdmin } from 'src/lib/supabase-admin';
 import { canAccessTeacherWork } from 'src/lib/teacher-work-access';
-import { ownsLessonPlan, loadLessonPlan } from 'src/lib/lesson-plan-access';
 import { requireLessonPlanFeature } from 'src/lib/lesson-plan-feature-access';
+import { loadLessonPlan, canEditLessonPlan } from 'src/lib/lesson-plan-access';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -12,13 +12,13 @@ const MAX_SIZE = 2 * 1024 * 1024;
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 async function editableLessonPlan(request: Request, id: string) {
-  const caller = await requireLessonPlanFeature(request, ['teacher']);
+  const caller = await requireLessonPlanFeature(request, ['teacher', 'school_admin']);
   if (!(await canAccessTeacherWork(request, caller))) return null;
   if (!caller) return null;
   const plan = await loadLessonPlan(id);
-  if (!plan || !ownsLessonPlan(caller, plan)) return null;
+  if (!plan || !canEditLessonPlan(caller, plan)) return null;
   if (!['draft', 'revision'].includes(plan.status)) return null;
-  return { caller, plan };
+  return plan;
 }
 
 async function removeFolder(folder: string) {
@@ -55,7 +55,7 @@ export async function POST(request: Request, { params }: Context) {
   if (file.size > MAX_SIZE)
     return NextResponse.json({ message: 'โลโก้ต้องมีขนาดไม่เกิน 2MB' }, { status: 400 });
 
-  const folder = `${editable.caller.sub}/${id}`;
+  const folder = `${editable.teacher_id}/${id}`;
   const removeError = await removeFolder(folder);
   if (removeError) return NextResponse.json({ message: removeError.message }, { status: 500 });
 
@@ -72,7 +72,7 @@ export async function POST(request: Request, { params }: Context) {
   const logoUrl = `${publicUrl}?v=${Date.now()}`;
   const { error: updateError } = await saveLogoUrl(
     id,
-    (editable.plan.template_section_contents ?? {}) as Record<string, unknown>,
+    (editable.template_section_contents ?? {}) as Record<string, unknown>,
     logoUrl
   );
   if (updateError) {
@@ -89,12 +89,12 @@ export async function DELETE(request: Request, { params }: Context) {
   if (!editable)
     return NextResponse.json({ message: 'ไม่พบแผนการสอนหรือไม่มีสิทธิ์แก้ไข' }, { status: 404 });
 
-  const removeError = await removeFolder(`${editable.caller.sub}/${id}`);
+  const removeError = await removeFolder(`${editable.teacher_id}/${id}`);
   if (removeError) return NextResponse.json({ message: removeError.message }, { status: 500 });
 
   const { error } = await saveLogoUrl(
     id,
-    (editable.plan.template_section_contents ?? {}) as Record<string, unknown>,
+    (editable.template_section_contents ?? {}) as Record<string, unknown>,
     ''
   );
   if (error) return NextResponse.json({ message: error.message }, { status: 500 });

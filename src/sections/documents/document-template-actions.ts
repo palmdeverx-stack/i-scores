@@ -5,6 +5,7 @@ import { DOCUMENT_ATTACHMENT_TYPES } from './incoming-registration-schema';
 const ENDPOINT = '/api/documents/templates';
 const SYSTEM_ENDPOINT = '/api/documents/system-templates';
 
+export const PP5_REGISTRAR_TEMPLATE_SLUG = 'registrar-pp5';
 export const DOCUMENT_TEMPLATES_QUERY_KEY = 'school-document-templates';
 export const SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY = 'system-document-templates';
 
@@ -46,25 +47,31 @@ export function saveDocumentTemplate(
   mode: 'draft' | 'publish',
   template: DocumentTemplate,
   system = false,
-  files: File[] = []
+  files: File[] = [],
+  thumbnail?: File | null
 ) {
   return request<{ template: DocumentTemplate }>(
     '',
     {
       method: 'PUT',
-      ...templateSaveBody({ slug, create, mode, template }, files),
+      ...templateSaveBody(
+        { slug, create, mode, template, removeMarketplaceThumbnail: thumbnail === null },
+        files,
+        thumbnail
+      ),
     },
     system
   );
 }
 
-function templateSaveBody(payload: object, files: File[]): RequestInit {
-  if (!files.length) {
+function templateSaveBody(payload: object, files: File[], thumbnail?: File | null): RequestInit {
+  if (!files.length && !thumbnail) {
     return { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) };
   }
   const body = new FormData();
   body.set('template', JSON.stringify(payload));
   files.forEach((file) => body.append('attachments', file));
+  if (thumbnail) body.set('marketplaceThumbnail', thumbnail);
   return { body };
 }
 

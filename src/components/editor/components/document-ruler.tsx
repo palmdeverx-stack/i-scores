@@ -174,7 +174,7 @@ export function DocumentRuler({
   }
 
   return (
-    <Box ref={ref} sx={{ px: '36px', borderBottom: 1, borderColor: 'divider', overflow: 'hidden' }}>
+    <Box ref={ref} sx={{ px: 'var(--document-viewport-inline-padding, 36px)', borderBottom: 1, borderColor: 'divider', overflow: 'hidden' }}>
       <Box
         ref={scaleRef}
         onPointerDown={(event) => {

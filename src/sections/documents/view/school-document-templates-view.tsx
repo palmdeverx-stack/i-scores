@@ -14,6 +14,7 @@ import { DocumentListView } from './document-list-view';
 import { SCHOOL_DOCUMENT_TEMPLATES, getSchoolDocumentTemplate } from '../document-catalog';
 import {
   listSavedDocumentTemplates,
+  PP5_REGISTRAR_TEMPLATE_SLUG,
   DOCUMENT_TEMPLATES_QUERY_KEY,
   SYSTEM_DOCUMENT_TEMPLATES_QUERY_KEY,
 } from '../document-template-actions';
@@ -44,7 +45,7 @@ export function SchoolDocumentTemplatesView({ system = false }: { system?: boole
           detailBasePath: documents.root,
         }))
       : []),
-    ...(schoolTemplates.data ?? []).map(({ slug, title, purpose, published }) => ({
+    ...(schoolTemplates.data ?? []).filter(({ slug }) => slug !== PP5_REGISTRAR_TEMPLATE_SLUG).map(({ slug, title, purpose, published }) => ({
       ...base,
       slug,
       code: slug,

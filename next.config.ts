@@ -35,6 +35,7 @@ const securityHeaders = [
 // ----------------------------------------------------------------------
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: ['127.0.0.1'],
   logging: {
     incomingRequests: {
       ignore: [/^\/auth\/marketplace\/callback(?:[/?]|$)/, /^\/auth\/marketplace-sso(?:[/?]|$)/],
@@ -61,11 +62,19 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'no-referrer' },
         ],
       })),
+      {
+        source: '/auth/marketplace/continue',
+        // A native same-origin POST needs its Origin header for the CSRF check.
+        headers: [{ key: 'Referrer-Policy', value: 'same-origin' }],
+      },
     ];
   },
   // Without --turbopack (next dev)
   webpack(config, { isServer }) {
     if (!isServer) {
+      // The unminified PDF.js build uses Webpack runtime names that collide when rebundled.
+      config.resolve.alias['pdfjs-dist$'] = 'pdfjs-dist/build/pdf.min.mjs';
+
       config.module.rules.push({
         test: /\.(tsx|ts|jsx|js)$/,
         exclude: /node_modules/,

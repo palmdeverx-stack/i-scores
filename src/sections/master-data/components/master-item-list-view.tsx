@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import type { DocumentContactPerson } from 'src/lib/document-contact-groups';
 import type { DocumentProposalAction } from 'src/lib/document-proposal-types';
 import type { ExternalOrganizationDetails } from 'src/lib/external-organizations';
@@ -139,9 +140,11 @@ type Props<TItem extends MasterItem> = {
   showExternalOrganizationDetails?: boolean;
   showSortOrder?: boolean;
   readOnly?: boolean;
+  headerActions?: ReactNode;
+  allowDeleteSystem?: boolean;
   queryKey: string[];
   listItems: () => Promise<TItem[]>;
-  createItem: (input: {
+  createItem?: (input: {
     nameTh: string;
     code?: string;
     nameEn: string;
@@ -168,7 +171,7 @@ type Props<TItem extends MasterItem> = {
       people?: DocumentContactPerson[];
     }
   ) => Promise<TItem>;
-  deleteItem: (id: string) => Promise<void>;
+  deleteItem?: (id: string) => Promise<void>;
 };
 
 export function MasterItemListView<TItem extends MasterItem>({
@@ -186,6 +189,8 @@ export function MasterItemListView<TItem extends MasterItem>({
   showExternalOrganizationDetails = false,
   showSortOrder = true,
   readOnly = false,
+  headerActions,
+  allowDeleteSystem = false,
   queryKey,
   listItems,
   createItem,
@@ -312,7 +317,9 @@ export function MasterItemListView<TItem extends MasterItem>({
         }),
         ...(showExternalOrganizationDetails && { details }),
       };
-      return editingItem ? updateItem(editingItem.id, input) : createItem(input);
+      if (editingItem) return updateItem(editingItem.id, input);
+      if (!createItem) throw new Error('ไม่มีสิทธิ์เพิ่มรายการ');
+      return createItem(input);
     },
     onSuccess: async (savedItem) => {
       await queryClient.cancelQueries({ queryKey, exact: true });
@@ -330,7 +337,10 @@ export function MasterItemListView<TItem extends MasterItem>({
     },
   });
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteItem(id),
+    mutationFn: (id: string) => {
+      if (!deleteItem) throw new Error('ไม่มีสิทธิ์ลบรายการ');
+      return deleteItem(id);
+    },
     onSuccess: async () => {
       if (visibleItems.length === 1) {
         setPage((currentPage) => Math.max(0, currentPage - 1));
@@ -458,14 +468,19 @@ export function MasterItemListView<TItem extends MasterItem>({
           </Typography>
           <Typography sx={{ mt: 1, color: 'text.secondary' }}>{description}</Typography>
         </Box>
-        <Button
-          variant="contained"
-          startIcon={<RemixIcon icon="mingcute:add-line" />}
-          disabled={readOnly}
-          onClick={openCreate}
-        >
-          เพิ่ม{itemLabel}
-        </Button>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems="center">
+          {headerActions}
+          {createItem && (
+            <Button
+              variant="contained"
+              startIcon={<RemixIcon icon="mingcute:add-line" />}
+              disabled={readOnly}
+              onClick={openCreate}
+            >
+              เพิ่ม{itemLabel}
+            </Button>
+          )}
+        </Stack>
       </Box>
 
       <Card>
@@ -616,20 +631,25 @@ export function MasterItemListView<TItem extends MasterItem>({
                         <RemixIcon icon="solar:pen-bold" />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title={item.is_system ? 'รายการระบบลบไม่ได้' : 'ลบ'}>
-                      <span>
-                        <IconButton
-                          color="error"
-                          disabled={readOnly || item.is_system}
-                          onClick={() => {
-                            deleteMutation.reset();
-                            setDeletingItem(item);
-                          }}
-                        >
-                          <RemixIcon icon="solar:trash-bin-trash-bold" />
-                        </IconButton>
-                      </span>
-                    </Tooltip>
+                    {deleteItem && (
+                      <Tooltip
+                        title={item.is_system && !allowDeleteSystem ? 'รายการระบบลบไม่ได้' : 'ลบ'}
+                      >
+                        <span>
+                          <IconButton
+                            color="error"
+                            disabled={readOnly || (item.is_system && !allowDeleteSystem)}
+                            aria-label={`ลบ${itemLabel} ${item.name}`}
+                            onClick={() => {
+                              deleteMutation.reset();
+                              setDeletingItem(item);
+                            }}
+                          >
+                            <RemixIcon icon="solar:trash-bin-trash-bold" />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -850,30 +870,32 @@ export function MasterItemListView<TItem extends MasterItem>({
         </Form>
       </Dialog>
 
-      <Dialog open={!!deletingItem} onClose={() => setDeletingItem(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>ยืนยันการลบ</DialogTitle>
-        <DialogContent>
-          <Typography>ต้องการลบ “{deletingItem?.name}” หรือไม่?</Typography>
-          {showPeople && (
-            <Typography color="text.secondary" sx={{ mt: 1 }}>
-              รายชื่อในกลุ่มนี้จะหายจากตัวเลือกในเอกสาร
-            </Typography>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button color="inherit" onClick={() => setDeletingItem(null)}>
-            ยกเลิก
-          </Button>
-          <Button
-            color="error"
-            variant="contained"
-            loading={deleteMutation.isPending}
-            onClick={() => deletingItem && deleteMutation.mutate(deletingItem.id)}
-          >
-            ลบ
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {deleteItem && deletingItem && (
+        <Dialog open onClose={() => setDeletingItem(null)} maxWidth="xs" fullWidth>
+          <DialogTitle>ยืนยันการลบ</DialogTitle>
+          <DialogContent>
+            <Typography>ต้องการลบ “{deletingItem.name}” หรือไม่?</Typography>
+            {showPeople && (
+              <Typography color="text.secondary" sx={{ mt: 1 }}>
+                รายชื่อในกลุ่มนี้จะหายจากตัวเลือกในเอกสาร
+              </Typography>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button color="inherit" onClick={() => setDeletingItem(null)}>
+              ยกเลิก
+            </Button>
+            <Button
+              color="error"
+              variant="contained"
+              loading={deleteMutation.isPending}
+              onClick={() => deleteMutation.mutate(deletingItem.id)}
+            >
+              ลบ
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
     </Container>
   );
 }

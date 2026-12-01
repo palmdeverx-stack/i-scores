@@ -10,22 +10,19 @@ import Tab from '@mui/material/Tab';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
 import Tabs from '@mui/material/Tabs';
-import Table from '@mui/material/Table';
 import Alert from '@mui/material/Alert';
+import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Switch from '@mui/material/Switch';
-import Tooltip from '@mui/material/Tooltip';
-import TableRow from '@mui/material/TableRow';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
+import Accordion from '@mui/material/Accordion';
 import TextField from '@mui/material/TextField';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
+import Autocomplete from '@mui/material/Autocomplete';
 import ToggleButton from '@mui/material/ToggleButton';
 import InputAdornment from '@mui/material/InputAdornment';
-import TableContainer from '@mui/material/TableContainer';
-import TablePagination from '@mui/material/TablePagination';
+import AccordionDetails from '@mui/material/AccordionDetails';
+import AccordionSummary from '@mui/material/AccordionSummary';
 import CircularProgress from '@mui/material/CircularProgress';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 
@@ -35,6 +32,13 @@ import { DEPARTMENT_DELEGABLE_PERMISSIONS } from 'src/lib/department-permissions
 
 import { RemixIcon, RiSearch2Line } from 'src/components/remix-icon';
 
+import {
+  filterDashboardNav,
+  useSchoolSubscription,
+} from 'src/sections/school-subscription/use-school-subscription';
+
+import { useAuthContext } from 'src/auth/hooks';
+
 import { listDepartments, updateDepartment } from '../department-management-actions';
 import { StaffAccessPermissionsPanel } from '../components/staff-access-permissions-panel';
 import { DocumentNumberPermissionsPanel } from '../components/document-number-permissions-panel';
@@ -43,9 +47,18 @@ import { DocumentNumberPermissionsPanel } from '../components/document-number-pe
 
 function flattenNav(data: typeof teacherNavData) {
   const flattenItems = (
-    items: (typeof teacherNavData)[number]['items']
+    items: (typeof teacherNavData)[number]['items'],
+    parent?: (typeof teacherNavData)[number]['items'][number]
   ): (typeof teacherNavData)[number]['items'] =>
-    items.flatMap((item) => (item.children?.length ? flattenItems(item.children) : [item]));
+    items.flatMap((item) => {
+      const entry = {
+        ...item,
+        requiresDepartment: item.requiresDepartment || parent?.requiresDepartment,
+        requiresDepartmentPermission:
+          item.requiresDepartmentPermission ?? parent?.requiresDepartmentPermission,
+      };
+      return item.children?.length ? flattenItems(item.children, entry) : [entry];
+    });
   return data.flatMap((group) => flattenItems(group.items));
 }
 
@@ -62,21 +75,16 @@ const departmentMenuItems = teacherMenuItems.filter(
   (item) => item.requiresDepartment && !item.requiresDepartmentPermission
 );
 
-// Every delegable permission unlocks pages inside the admin section (a
-// delegated teacher reaches them via /admin, same as a school admin) — map
-// each permission key to the admin nav items that declare it.
-const PERMISSION_MENU_ITEMS: Record<string, string[]> = Object.fromEntries(
+const PERMISSION_MENU_ITEMS = Object.fromEntries(
   DEPARTMENT_DELEGABLE_PERMISSIONS.map((permission) => [
     permission.key,
-    [
-      ...new Set(
-        [...adminMenuItems, ...teacherMenuItems]
-          .filter((item) => item.requiresDepartmentPermission === permission.key)
-          .map((item) => item.title)
-      ),
-    ],
+    [...teacherMenuItems, ...adminMenuItems].filter(
+      (item) => item.requiresDepartmentPermission === permission.key
+    ),
   ])
 );
+
+const LESSON_PLAN_CREATE_ACTION = 'สร้างแผนใหม่';
 
 function samePermissions(a: string[], b: string[]) {
   if (a.length !== b.length) return false;
@@ -93,11 +101,25 @@ const permissionTabDescriptions = [
 
 export function DepartmentPermissionsView() {
   const queryClient = useQueryClient();
+  const { user } = useAuthContext();
+  const subscription = useSchoolSubscription(user?.school_id);
+  const enabledFeatures = subscription.data?.subscription.enabled_features;
+  const availableMenuPaths = useMemo(
+    () =>
+      enabledFeatures &&
+      new Set(
+        flattenNav(filterDashboardNav([...teacherNavData, ...adminNavData], enabledFeatures)).map(
+          ({ path }) => path
+        )
+      ),
+    [enabledFeatures]
+  );
+  const menuLabel = ({ title, path }: (typeof teacherMenuItems)[number]) =>
+    availableMenuPaths && !availableMenuPaths.has(path) ? `${title} · แพ็กเกจยังไม่เปิดใช้` : title;
   const [tab, setTab] = useState(0);
   const [permissionScope, setPermissionScope] = useState<'all' | 'documents'>('all');
   const [query, setQuery] = useState('');
-  const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [departmentId, setDepartmentId] = useState<string | null>(null);
 
   const {
     data: departments = [],
@@ -106,16 +128,18 @@ export function DepartmentPermissionsView() {
     refetch,
   } = useQuery({ queryKey: ['departments'], queryFn: listDepartments });
 
-  // Permission edits made in the table but not yet saved, keyed by department
-  // id — only departments the admin actually touched get an entry here.
   const [draft, setDraft] = useState<Record<string, string[]>>({});
 
   const getPermissions = (department: Department) => draft[department.id] ?? department.permissions;
 
   const togglePermission = (department: Department, key: string, checked: boolean) => {
-    const current = getPermissions(department);
-    const next = checked ? [...current, key] : current.filter((permission) => permission !== key);
-    setDraft((prev) => ({ ...prev, [department.id]: next }));
+    setDraft((previous) => {
+      const current = previous[department.id] ?? department.permissions;
+      const next = checked
+        ? [...new Set([...current, key])]
+        : current.filter((permission) => permission !== key);
+      return { ...previous, [department.id]: next };
+    });
   };
 
   const dirtyDepartments = departments.filter(
@@ -123,41 +147,19 @@ export function DepartmentPermissionsView() {
       draft[department.id] && !samePermissions(draft[department.id], department.permissions)
   );
   const hasChanges = dirtyDepartments.length > 0;
-  const filteredDepartments = useMemo(() => {
-    const keyword = query.trim().toLocaleLowerCase('th');
-    if (!keyword) return departments;
-    return departments.filter((department) =>
-      [
-        department.name,
-        department.description,
-        departments.find(({ id }) => id === department.parent_id)?.name,
-        ...department.permissions.map(
-          (permission) =>
-            DEPARTMENT_DELEGABLE_PERMISSIONS.find((item) => item.key === permission)?.label
-        ),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLocaleLowerCase('th')
-        .includes(keyword)
-    );
-  }, [departments, query]);
-  const permissionColumns =
-    permissionScope === 'documents'
-      ? DEPARTMENT_DELEGABLE_PERMISSIONS.filter(({ key }) => key === 'documents.access')
-      : DEPARTMENT_DELEGABLE_PERMISSIONS;
-  const visibleDepartments = filteredDepartments.slice(
-    page * rowsPerPage,
-    page * rowsPerPage + rowsPerPage
-  );
-  const grantedPermissionCount = departments.reduce(
-    (total, department) =>
-      total +
-      department.permissions.filter((permission) =>
-        DEPARTMENT_DELEGABLE_PERMISSIONS.some((item) => item.key === permission)
-      ).length,
-    0
-  );
+  const selectedDepartment = departments.find(({ id }) => id === departmentId);
+  const selectedPermissions = selectedDepartment ? getPermissions(selectedDepartment) : [];
+  const keyword = query.trim().toLocaleLowerCase('th');
+  const visiblePermissions = DEPARTMENT_DELEGABLE_PERMISSIONS.filter((permission) => {
+    if (permissionScope === 'documents' && permission.key !== 'documents.access') return false;
+    if (!keyword) return true;
+    return [
+      permission.label,
+      permission.description,
+      ...(permission.key === 'teaching.assignments' ? [LESSON_PLAN_CREATE_ACTION] : []),
+      ...(PERMISSION_MENU_ITEMS[permission.key] ?? []).map(({ title }) => title),
+    ].some((text) => text.toLocaleLowerCase('th').includes(keyword));
+  });
 
   const saveMutation = useMutation({
     mutationFn: () =>
@@ -189,11 +191,7 @@ export function DepartmentPermissionsView() {
       <Card variant="outlined" sx={{ mb: 3 }}>
         <Tabs
           value={tab}
-          onChange={(_, value: number) => {
-            setTab(value);
-            setPage(0);
-            setQuery('');
-          }}
+          onChange={(_, value: number) => setTab(value)}
           variant="scrollable"
           scrollButtons="auto"
           sx={{ px: 2 }}
@@ -248,6 +246,10 @@ export function DepartmentPermissionsView() {
           <Alert
             severity="warning"
             variant="outlined"
+            sx={{
+              flexWrap: { xs: 'wrap', sm: 'nowrap' },
+              '& .MuiAlert-action': { ml: { xs: 0, sm: 'auto' } },
+            }}
             action={
               <Box sx={{ gap: 1, display: 'flex' }}>
                 <Button
@@ -273,291 +275,173 @@ export function DepartmentPermissionsView() {
           </Alert>
         )}
 
-        <Box
-          sx={{
-            gap: 2,
-            display: 'grid',
-            gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
-          }}
-        >
-          {[
-            { label: 'ฝ่ายทั้งหมด', value: `${departments.length} ฝ่าย` },
-            { label: 'สิทธิ์ที่เปิดใช้งาน', value: `${grantedPermissionCount} รายการ` },
-            { label: 'รอบันทึก', value: `${dirtyDepartments.length} ฝ่าย` },
-          ].map((item) => (
-            <Card key={item.label} variant="outlined" sx={{ p: 2.5 }}>
-              <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                {item.label}
-              </Typography>
-              <Typography variant="h4" sx={{ mt: 0.5 }}>
-                {item.value}
-              </Typography>
-            </Card>
-          ))}
-        </Box>
-
-        <Card variant="outlined" sx={{ p: 2.5, order: 2 }}>
-          <Typography variant="subtitle1" sx={{ mb: 2 }}>
-            เมนูที่ครูเห็นในระบบตอนนี้
-          </Typography>
-
-          <Box sx={{ gap: 2.5, display: 'flex', flexDirection: 'column' }}>
-            <Box>
-              <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }}>
-                เมนูพื้นฐาน — ครูทุกคนเห็นเหมือนกัน ไม่ต้องมีฝ่าย
-              </Typography>
-              <Box sx={{ gap: 0.75, display: 'flex', flexWrap: 'wrap' }}>
-                {baseMenuItems.map((item) => (
-                  <Chip key={item.title} size="small" variant="soft" label={item.title} />
-                ))}
-              </Box>
-            </Box>
-
-            <Box>
-              <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }}>
-                เมนูของสมาชิกฝ่าย — เหมือนกันทุกฝ่าย แค่มีสังกัดฝ่ายก็เห็น
-              </Typography>
-              <Box sx={{ gap: 0.75, display: 'flex', flexWrap: 'wrap', mb: 1 }}>
-                {departmentMenuItems.map((item) => (
-                  <Chip
-                    key={item.title}
-                    size="small"
-                    variant="soft"
-                    color="primary"
-                    label={item.title}
-                  />
-                ))}
-              </Box>
-              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                ดูประกาศฝ่ายและรายชื่อสมาชิก — ถ้าเป็น “หัวหน้าฝ่าย”
-                จะโพสต์ประกาศฝ่ายและจัดการสมาชิก/มอบสิทธิ์ได้เพิ่ม
-              </Typography>
-            </Box>
-
-            <Box>
-              <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }}>
-                เมนูที่ปลดล็อกตามสิทธิ์ (คอลัมน์ในตารางด้านล่าง)
-              </Typography>
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                {DEPARTMENT_DELEGABLE_PERMISSIONS.map((permission) => (
-                  <Box
-                    key={permission.key}
-                    sx={{ gap: 0.75, display: 'flex', alignItems: 'baseline', flexWrap: 'wrap' }}
-                  >
-                    {(PERMISSION_MENU_ITEMS[permission.key] ?? []).map((title) => (
-                      <Chip key={title} size="small" variant="soft" color="info" label={title} />
-                    ))}
-                    <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                      — {permission.description}
-                    </Typography>
-                  </Box>
-                ))}
-              </Box>
-            </Box>
-          </Box>
-        </Card>
-
-        <Card variant="outlined" sx={{ order: 1 }}>
-          <Box
-            sx={{
-              p: 2.5,
-              gap: 2,
-              display: 'flex',
-              alignItems: { xs: 'stretch', sm: 'center' },
-              flexDirection: { xs: 'column', sm: 'row' },
-              justifyContent: 'space-between',
-            }}
+        <Card variant="outlined">
+          <Stack
+            direction={{ xs: 'column', md: 'row' }}
+            spacing={1.5}
+            sx={{ p: { xs: 2, sm: 2.5 }, borderBottom: 1, borderColor: 'divider' }}
           >
-            <Box>
-              <Typography variant="h6">
-                {permissionScope === 'documents' ? 'สิทธิ์งานเอกสาร' : 'สิทธิ์ของฝ่ายและส่วนงาน'}
-              </Typography>
-              <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
-                {query
-                  ? `พบ ${filteredDepartments.length} จาก ${departments.length} ฝ่าย`
-                  : `${departments.length} ฝ่าย`}
-              </Typography>
-            </Box>
-            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-              <ToggleButtonGroup
-                exclusive
-                size="small"
-                value={permissionScope}
-                aria-label="กรองคอลัมน์สิทธิ์"
-                onChange={(_, value: 'all' | 'documents' | null) => {
-                  if (value) setPermissionScope(value);
-                }}
-              >
-                <ToggleButton value="all">ทุกสิทธิ์</ToggleButton>
-                <ToggleButton value="documents">งานเอกสาร</ToggleButton>
-              </ToggleButtonGroup>
-              <TextField
-                size="medium"
-                value={query}
-                placeholder="ค้นหาฝ่ายหรือส่วนงาน"
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setPage(0);
-                }}
-                sx={{ width: { xs: 1, sm: 340 } }}
-                slotProps={{
-                  input: {
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <RiSearch2Line />
-                      </InputAdornment>
-                    ),
-                  },
-                }}
-              />
-            </Box>
-          </Box>
-          {permissionScope === 'documents' && (
-            <Alert severity="info" sx={{ mx: 2.5, mb: 2 }}>
-              เปิดสิทธิ์งานเอกสารให้ส่วนงานที่ต้องรับงาน แล้วกดบันทึก
-            </Alert>
-          )}
+            <Autocomplete
+              size="small"
+              options={departments}
+              value={selectedDepartment ?? null}
+              loading={isLoading}
+              loadingText="กำลังโหลดฝ่าย…"
+              noOptionsText="ไม่พบฝ่าย"
+              getOptionKey={({ id }) => id}
+              getOptionLabel={({ name }) => name}
+              isOptionEqualToValue={(option, value) => option.id === value.id}
+              onChange={(_, department) => setDepartmentId(department?.id ?? null)}
+              renderInput={(params) => <TextField {...params} label="เลือกฝ่ายหรือส่วนงาน" />}
+              sx={{ width: { xs: 1, md: 320 } }}
+            />
+            <TextField
+              size="small"
+              label="ค้นหาสิทธิ์หรือเมนู"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <RiSearch2Line />
+                    </InputAdornment>
+                  ),
+                },
+              }}
+              sx={{ width: { xs: 1, md: 320 } }}
+            />
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              value={permissionScope}
+              aria-label="กรองสิทธิ์"
+              onChange={(_, value: 'all' | 'documents' | null) => {
+                if (value) setPermissionScope(value);
+              }}
+              sx={{ alignSelf: 'flex-start' }}
+            >
+              <ToggleButton value="all">ทุกสิทธิ์</ToggleButton>
+              <ToggleButton value="documents">งานเอกสาร</ToggleButton>
+            </ToggleButtonGroup>
+          </Stack>
 
-          <TableContainer>
-            <Table sx={{ minWidth: permissionScope === 'documents' ? 360 : 1500 }}>
-              <TableHead>
-                <TableRow>
-                  <TableCell
-                    sx={{
-                      left: 0,
-                      zIndex: 3,
-                      minWidth: 220,
-                      position: 'sticky',
-                      bgcolor: 'background.paper',
-                    }}
-                  >
-                    ฝ่าย
-                  </TableCell>
-                  {permissionColumns.map((item) => (
-                    <TableCell key={item.key} align="center" sx={{ minWidth: 150 }}>
-                      <Tooltip title={item.description}>
-                        <Box
-                          sx={{
-                            gap: 0.5,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          {item.key === 'documents.access' ? 'เข้าถึงงานเอกสาร' : item.label}
-                          <RemixIcon
-                            icon="solar:info-circle-bold"
-                            width={14}
-                            sx={{ color: 'text.disabled' }}
-                          />
-                        </Box>
-                      </Tooltip>
-                    </TableCell>
-                  ))}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {isLoading && (
-                  <TableRow>
-                    <TableCell colSpan={1 + permissionColumns.length}>
-                      <Box sx={{ py: 6, display: 'flex', justifyContent: 'center' }}>
-                        <CircularProgress size={28} />
-                      </Box>
-                    </TableCell>
-                  </TableRow>
-                )}
-                {!isLoading && !filteredDepartments.length && (
-                  <TableRow>
-                    <TableCell
-                      colSpan={1 + permissionColumns.length}
-                      sx={{ py: 7, textAlign: 'center', color: 'text.secondary' }}
-                    >
-                      {query
-                        ? 'ไม่พบฝ่ายที่ตรงกับคำค้นหา'
-                        : 'ยังไม่มีฝ่าย ไปที่หน้ารายการฝ่ายเพื่อเพิ่มฝ่ายก่อน'}
-                    </TableCell>
-                  </TableRow>
-                )}
-                {visibleDepartments.map((department) => {
-                  const isDirty = dirtyDepartments.some((item) => item.id === department.id);
-                  const permissions = getPermissions(department);
-                  return (
-                    <TableRow key={department.id} hover selected={isDirty}>
-                      <TableCell
+          {isLoading ? (
+            <Box sx={{ p: 4, display: 'flex', justifyContent: 'center' }}>
+              <CircularProgress size={28} aria-label="กำลังโหลดฝ่าย" />
+            </Box>
+          ) : (
+            !isError && (
+              <>
+                <Box sx={{ px: { xs: 2, sm: 2.5 }, pt: 2, pb: 1 }}>
+                  <Typography component="h2" variant="h6">
+                    {selectedDepartment?.name ?? 'เมนูและสิทธิ์ของครู'}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {selectedDepartment
+                      ? `เปิด ${DEPARTMENT_DELEGABLE_PERMISSIONS.filter(({ key }) => selectedPermissions.includes(key)).length} สิทธิ์`
+                      : 'เลือกฝ่ายหรือส่วนงานเพื่อเปิดหรือปิดสิทธิ์'}
+                  </Typography>
+                </Box>
+                {visiblePermissions.length ? (
+                  <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none' }}>
+                    {visiblePermissions.map(({ key, label, description }) => (
+                      <Stack
+                        component="li"
+                        direction="row"
+                        key={key}
+                        spacing={2}
                         sx={{
-                          left: 0,
-                          zIndex: 1,
-                          position: 'sticky',
-                          bgcolor: 'background.paper',
+                          alignItems: 'flex-start',
+                          px: { xs: 2, sm: 2.5 },
+                          py: 1.75,
+                          '& + &': { borderTop: 1, borderColor: 'divider' },
                         }}
                       >
-                        <Typography variant="subtitle2">{department.name}</Typography>
-                        {department.parent_id && (
-                          <Typography variant="caption" color="text.secondary">
-                            สังกัด {departments.find(({ id }) => id === department.parent_id)?.name}
+                        <Box sx={{ flex: 1, minWidth: 0 }}>
+                          <Typography variant="subtitle2">{label}</Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            {description}
                           </Typography>
-                        )}
-                        <Box sx={{ mt: 0.5, gap: 0.5, display: 'flex', alignItems: 'center' }}>
-                          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                            เปิด{' '}
-                            {
-                              permissions.filter((permission) =>
-                                DEPARTMENT_DELEGABLE_PERMISSIONS.some(
-                                  (item) => item.key === permission
-                                )
-                              ).length
-                            }{' '}
-                            สิทธิ์
-                          </Typography>
-                          {isDirty && (
-                            <Chip
-                              size="small"
-                              color="warning"
-                              variant="soft"
-                              label="ยังไม่บันทึก"
-                            />
+                          {key === 'teaching.assignments' && (
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                              <strong>{LESSON_PLAN_CREATE_ACTION}</strong> อยู่ในเมนูแผนการสอนของฉัน
+                              ครูต้องมีสิทธิ์จัดการวิชาที่สอนและโรงเรียนต้องเปิดฟีเจอร์แผนการสอน
+                            </Typography>
                           )}
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              gap: 0.75,
+                              flexWrap: 'wrap',
+                              '&:not(:empty)': { mt: 1 },
+                            }}
+                          >
+                            {(PERMISSION_MENU_ITEMS[key] ?? []).map((item) => (
+                              <Chip
+                                key={item.path}
+                                size="small"
+                                variant="soft"
+                                label={menuLabel(item)}
+                              />
+                            ))}
+                          </Box>
                         </Box>
-                      </TableCell>
-                      {permissionColumns.map((item) => {
-                        const granted = permissions.includes(item.key);
-                        return (
-                          <TableCell key={item.key} align="center">
-                            <Switch
-                              checked={granted}
-                              disabled={saveMutation.isPending}
-                              onChange={(event) =>
-                                togglePermission(department, item.key, event.target.checked)
-                              }
-                              inputProps={{
-                                'aria-label': `สิทธิ์ ${item.label} ของ ${department.name}`,
-                              }}
-                            />
-                          </TableCell>
-                        );
-                      })}
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </TableContainer>
-
-          <TablePagination
-            component="div"
-            page={page}
-            count={filteredDepartments.length}
-            rowsPerPage={rowsPerPage}
-            rowsPerPageOptions={[10, 25, 50]}
-            onPageChange={(_, nextPage) => setPage(nextPage)}
-            onRowsPerPageChange={(event) => {
-              setRowsPerPage(Number(event.target.value));
-              setPage(0);
-            }}
-            labelRowsPerPage="แสดงต่อหน้า"
-            labelDisplayedRows={({ from, to, count }) => `${from}–${to} จาก ${count}`}
-          />
+                        {selectedDepartment && (
+                          <Switch
+                            checked={selectedPermissions.includes(key)}
+                            disabled={saveMutation.isPending}
+                            onChange={(event) =>
+                              togglePermission(selectedDepartment, key, event.target.checked)
+                            }
+                            slotProps={{
+                              input: {
+                                'aria-label': `สิทธิ์ ${label} ของ ${selectedDepartment.name}`,
+                              },
+                            }}
+                          />
+                        )}
+                      </Stack>
+                    ))}
+                  </Box>
+                ) : (
+                  <Typography color="text.secondary" sx={{ textAlign: 'center', p: 4 }}>
+                    ไม่พบสิทธิ์หรือเมนูที่ตรงกับคำค้นหา
+                  </Typography>
+                )}
+              </>
+            )
+          )}
         </Card>
+
+        <Accordion disableGutters>
+          <AccordionSummary
+            id="teacher-standard-menus"
+            aria-controls="teacher-standard-menus-panel"
+            expandIcon={<RemixIcon icon="eva:chevron-down-fill" width={20} />}
+          >
+            <Typography variant="subtitle2">เมนูพื้นฐานและเมนูตามสังกัดของครู</Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            <Stack spacing={2}>
+              {[
+                { label: 'เมนูพื้นฐาน', items: baseMenuItems },
+                { label: 'เมนูของสมาชิกฝ่าย', items: departmentMenuItems },
+              ].map(({ label, items }) => (
+                <Box key={label}>
+                  <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                    {label}
+                  </Typography>
+                  <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                    {items.map((item) => (
+                      <Chip key={item.path} size="small" variant="soft" label={menuLabel(item)} />
+                    ))}
+                  </Box>
+                </Box>
+              ))}
+            </Stack>
+          </AccordionDetails>
+        </Accordion>
       </Box>
 
       {tab === 1 && <StaffAccessPermissionsPanel mode="staff_type" />}

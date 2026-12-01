@@ -3,12 +3,16 @@ import type { EditorView } from '@tiptap/pm/view';
 import type { DocumentTableEdge, DocumentTableCellFormat } from 'src/lib/document-table';
 
 import { Extension } from '@tiptap/react';
-import { TableMap } from '@tiptap/pm/tables';
+import { Plugin } from '@tiptap/pm/state';
+import { Mapping } from '@tiptap/pm/transform';
 import { TableView } from '@tiptap/extension-table';
+import { TableMap, inSameTable, CellSelection } from '@tiptap/pm/tables';
 
 import {
   readTableEdge,
+  readPp5TableKey,
   readTableRowHeight,
+  PP5_TABLE_ATTRIBUTE,
   readTableCellFormat,
   MIN_DOCUMENT_TABLE_ROW_HEIGHT,
   MAX_DOCUMENT_TABLE_ROW_HEIGHT,
@@ -17,31 +21,195 @@ import {
   DOCUMENT_TABLE_ROW_HEIGHT_ATTRIBUTE,
 } from 'src/lib/document-table';
 
+import { readEditorPageRects } from './document-pagination';
+
 let nextRowResizeId = 0;
+
+function trackTableCellDrag(view: EditorView) {
+  const { dom } = view;
+  const document = dom.ownerDocument;
+  let anchor: HTMLElement | null = null;
+  let pointerId: number | null = null;
+  let selectingCells = false;
+
+  function cellAt(target: EventTarget | null) {
+    if (!(target instanceof Element)) return null;
+    const cell = target.closest<HTMLElement>('td, th');
+    return cell && dom.contains(cell) && !cell.closest('.document-page-spacer') ? cell : null;
+  }
+
+  function resolveCell(cell: HTMLElement) {
+    const position = view.posAtDOM(cell, 0) - 1;
+    const node = view.state.doc.nodeAt(position);
+    return node && ['cell', 'header_cell'].includes(node.type.spec.tableRole)
+      ? view.state.doc.resolve(position)
+      : null;
+  }
+
+  function suppressNativeSelection(event: Event) {
+    if (selectingCells) event.preventDefault();
+  }
+
+  function stop() {
+    anchor = null;
+    pointerId = null;
+    selectingCells = false;
+    document.removeEventListener('pointermove', move, true);
+    document.removeEventListener('pointerup', finish, true);
+    document.removeEventListener('pointercancel', finish, true);
+    document.removeEventListener('mousemove', suppressNativeSelection, true);
+    document.removeEventListener('selectstart', suppressNativeSelection, true);
+  }
+
+  function finish(event: PointerEvent) {
+    if (event.pointerId === pointerId) stop();
+  }
+
+  function move(event: PointerEvent) {
+    if (event.pointerId !== pointerId || !anchor) return;
+    // eslint-disable-next-line no-bitwise -- PointerEvent.buttons uses a bitmask.
+    const primaryButtonDown = (event.buttons & 1) !== 0;
+    if (view.isDestroyed || !view.editable || !primaryButtonDown || !dom.contains(anchor)) {
+      stop();
+      return;
+    }
+
+    const head = cellAt(document.elementFromPoint(event.clientX, event.clientY));
+    if (!head || (!selectingCells && head === anchor)) return;
+    const from = resolveCell(anchor);
+    const to = resolveCell(head);
+    if (!from || !to || !inSameTable(from, to)) return;
+
+    selectingCells = true;
+    event.preventDefault();
+    const selection = new CellSelection(from, to);
+    if (!view.state.selection.eq(selection)) {
+      view.dispatch(view.state.tr.setSelection(selection));
+    }
+  }
+
+  function start(event: PointerEvent) {
+    if (
+      !view.editable || event.defaultPrevented || !event.isPrimary || event.button !== 0 ||
+      event.pointerType === 'touch' || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey
+    ) return;
+    if (event.target instanceof Element && event.target.closest('button, [contenteditable="false"]')) {
+      return;
+    }
+
+    const cell = cellAt(event.target);
+    if (!cell) return;
+    stop();
+    anchor = cell;
+    pointerId = event.pointerId;
+    document.addEventListener('pointermove', move, true);
+    document.addEventListener('pointerup', finish, true);
+    document.addEventListener('pointercancel', finish, true);
+    document.addEventListener('mousemove', suppressNativeSelection, true);
+    document.addEventListener('selectstart', suppressNativeSelection, true);
+  }
+
+  dom.addEventListener('pointerdown', start);
+  return {
+    destroy() {
+      stop();
+      dom.removeEventListener('pointerdown', start);
+    },
+  };
+}
 
 export const DocumentTableEdges = Extension.create({
   name: 'documentTableEdges',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        view: trackTableCellDrag,
+        appendTransaction(transactions, _previous, state) {
+          if (!transactions.some((transaction) => transaction.docChanged)) return null;
+
+          const mapping = new Mapping();
+          transactions.forEach((transaction) => mapping.appendMapping(transaction.mapping));
+          const previousPositions = mapping.invert();
+          const update = state.tr;
+          state.doc.descendants((table, tablePosition) => {
+            if (table.type.spec.tableRole !== 'table') return true;
+            if (previousPositions.mapResult(tablePosition, 1).deleted) return false;
+
+            const tableStart = tablePosition + 1;
+            const insertedRows: boolean[] = [];
+            table.forEach((_, offset) => {
+              insertedRows.push(previousPositions.mapResult(tableStart + offset, 1).deleted);
+            });
+            if (!insertedRows.some(Boolean)) return false;
+
+            const map = TableMap.get(table);
+            table.forEach((row, rowOffset, rowIndex) => {
+              if (!insertedRows[rowIndex]) return;
+              const before = insertedRows.lastIndexOf(false, rowIndex - 1);
+              const after = insertedRows.indexOf(false, rowIndex + 1);
+              const referenceRow = rowIndex > 0 && before >= 0 ? before : after;
+              if (referenceRow < 0) return;
+
+              row.forEach((cell, cellOffset) => {
+                const offset = rowOffset + 1 + cellOffset;
+                const positionInTable = map.map.indexOf(offset);
+                if (positionInTable < 0) return;
+                const column = positionInTable % map.width;
+                const reference = table.nodeAt(map.map[referenceRow * map.width + column]);
+                if (!reference) return;
+
+                const attrs = { ...cell.attrs };
+                const keys = ['cellBorderColor', 'cellBorderWidth', 'cellBorderStyle'];
+                if (reference.attrs.cellBorderWidth === 0) keys.push('cellFill');
+                for (const key of keys) {
+                  if (attrs[key] == null && reference.attrs[key] != null) {
+                    attrs[key] = reference.attrs[key];
+                  }
+                }
+                if (keys.some((key) => attrs[key] !== cell.attrs[key])) {
+                  update.setNodeMarkup(tableStart + offset, undefined, attrs);
+                }
+              });
+            });
+            return false;
+          });
+          return update.docChanged ? update : null;
+        },
+      }),
+    ];
+  },
   addGlobalAttributes() {
     return [
       {
         types: ['table'],
-        attributes: Object.fromEntries(
-          Object.entries(DOCUMENT_TABLE_EDGE_ATTRIBUTES).map(([edge, attribute]) => [
-            edge === 'left' ? 'leftEdge' : 'rightEdge',
-            {
-              default: 0,
-              parseHTML: (element: HTMLElement) => readTableEdge(element.getAttribute(attribute)),
-              renderHTML: (attrs: Record<string, unknown>) => {
-                const value = readTableEdge(
-                  String(attrs[edge === 'left' ? 'leftEdge' : 'rightEdge'])
-                );
-                return value
-                  ? { [attribute]: value, style: `--document-table-${edge}:${value}px` }
-                  : {};
-              },
+        attributes: {
+          pp5TableKey: {
+            default: null,
+            parseHTML: (element: HTMLElement) =>
+              readPp5TableKey(element.getAttribute(PP5_TABLE_ATTRIBUTE)),
+            renderHTML: ({ pp5TableKey }) => {
+              const key = readPp5TableKey(pp5TableKey);
+              return key ? { [PP5_TABLE_ATTRIBUTE]: key } : {};
             },
-          ])
-        ),
+          },
+          ...Object.fromEntries(
+            Object.entries(DOCUMENT_TABLE_EDGE_ATTRIBUTES).map(([edge, attribute]) => [
+              edge === 'left' ? 'leftEdge' : 'rightEdge',
+              {
+                default: 0,
+                parseHTML: (element: HTMLElement) => readTableEdge(element.getAttribute(attribute)),
+                renderHTML: (attrs: Record<string, unknown>) => {
+                  const value = readTableEdge(
+                    String(attrs[edge === 'left' ? 'leftEdge' : 'rightEdge'])
+                  );
+                  return value
+                    ? { [attribute]: value, style: `--document-table-${edge}:${value}px` }
+                    : {};
+                },
+              },
+            ])
+          ),
+        },
       },
       {
         types: ['tableRow'],
@@ -192,7 +360,9 @@ export class DocumentTableView extends TableView {
     const layoutWidth = parseFloat(getComputedStyle(this.table).width);
     const scale = layoutWidth ? this.table.getBoundingClientRect().width / layoutWidth : 1;
     const paper = getComputedStyle(this.view.dom);
-    const pageHeight = parseFloat(paper.getPropertyValue('--document-page-height'));
+    const paperTop = this.view.dom.getBoundingClientRect().top;
+    const pageHeight = readEditorPageRects(paper)
+      .findLast(({ top }) => top <= (bounds.top - paperTop) / scale)?.height;
     const maxHeight = pageHeight
       ? Math.min(
           MAX_DOCUMENT_TABLE_ROW_HEIGHT,
@@ -264,8 +434,8 @@ export class DocumentTableView extends TableView {
     right = Number(this.node.attrs.rightEdge),
     previewWidths?: number[]
   ) {
-    this.dom.style.marginLeft = `max(${left}px, calc(-1 * var(--document-paper-padding-left, 800px)))`;
-    this.dom.style.marginRight = `max(${right}px, calc(-1 * var(--document-paper-padding-right, 800px)))`;
+    this.dom.style.marginLeft = `calc(var(--document-section-inset, 0px) + max(${left}px, calc(-1 * var(--document-paper-padding-left, 800px))))`;
+    this.dom.style.marginRight = `calc(var(--document-section-inset, 0px) + max(${right}px, calc(-1 * var(--document-paper-padding-right, 800px))))`;
 
     const cols = Array.from(this.colgroup.children) as HTMLElement[];
     const widths =
@@ -316,7 +486,10 @@ export class DocumentTableView extends TableView {
     const style = getComputedStyle(parent);
     const paddingLeft = parseFloat(style.paddingLeft) || 0;
     const paddingRight = parseFloat(style.paddingRight) || 0;
-    const contentWidth = parent.clientWidth - paddingLeft - paddingRight;
+    const contentWidth =
+      this.dom.clientWidth +
+      Math.max(Number(this.node.attrs.leftEdge), -paddingLeft) +
+      Math.max(Number(this.node.attrs.rightEdge), -paddingRight);
     const minWidth = Math.max(72, this.colgroup.childElementCount * this.cellMinWidth);
     const other = Number(this.node.attrs[side === 'left' ? 'rightEdge' : 'leftEdge']);
     const min = Math.ceil(-(side === 'left' ? paddingLeft : paddingRight));

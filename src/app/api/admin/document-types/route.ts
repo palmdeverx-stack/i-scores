@@ -1,21 +1,21 @@
 import { NextResponse } from 'next/server';
 
-import { requireRole } from 'src/lib/auth-token';
 import { supabaseAdmin } from 'src/lib/supabase-admin';
 import { CreateDocumentTypeSchema, DOCUMENT_TYPE_ADMIN_FIELDS } from 'src/lib/document-types';
 
 import { validateApprovalRoute } from './approval-route';
+import { documentTypeSchoolScope } from './school-scope';
 
 export async function GET(request: Request) {
-  const caller = requireRole(request, ['school_admin']);
-  if (!caller?.schoolId) {
+  const schoolId = documentTypeSchoolScope(request);
+  if (!schoolId) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์เข้าถึง' }, { status: 403 });
   }
 
   const { data, error } = await supabaseAdmin
     .from('school_document_types')
     .select(DOCUMENT_TYPE_ADMIN_FIELDS)
-    .eq('school_id', caller.schoolId)
+    .eq('school_id', schoolId)
     .order('sort_order')
     .order('name');
 
@@ -27,8 +27,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const caller = requireRole(request, ['school_admin']);
-  if (!caller?.schoolId) {
+  const schoolId = documentTypeSchoolScope(request, true);
+  if (!schoolId) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์เข้าถึง' }, { status: 403 });
   }
 
@@ -38,13 +38,13 @@ export async function POST(request: Request) {
   }
 
   const { nameTh, nameEn, description, sourceRule, approvalRoute, sortOrder } = result.data;
-  const invalidRoute = await validateApprovalRoute(caller.schoolId, approvalRoute);
+  const invalidRoute = await validateApprovalRoute(schoolId, approvalRoute);
   if (invalidRoute) return invalidRoute;
 
   const { data, error } = await supabaseAdmin
     .from('school_document_types')
     .insert({
-      school_id: caller.schoolId,
+      school_id: schoolId,
       name: nameTh,
       name_en: nameEn || null,
       description: description || null,

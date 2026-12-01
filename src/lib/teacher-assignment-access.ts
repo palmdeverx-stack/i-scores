@@ -14,7 +14,7 @@ export async function loadTeacherAssignment(id: string) {
        classrooms(school_id, name, grade_level, academic_years(year)),
        subjects(id, name, code, credits, image_url, grade_levels,
          curriculum_indicators(id, subject_id, code, description, learning_standard)),
-       teacher:app_users!teacher_assignments_teacher_id_fkey(username, first_name, last_name),
+       teacher:app_users!teacher_assignments_teacher_id_fkey(username, first_name, last_name, school_id, role, is_active),
        semesters(name, is_active)`
     )
     .eq('id', id)

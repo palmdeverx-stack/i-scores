@@ -4,12 +4,6 @@ import { NextResponse } from 'next/server';
 
 import { supabaseAdmin } from 'src/lib/supabase-admin';
 import {
-  signAppToken,
-  signPinChallenge,
-  ACCESS_TOKEN_COOKIE,
-  accessTokenCookieOptions,
-} from 'src/lib/auth-token';
-import {
   completeSso,
   loadSsoProfile,
   ssoDestination,
@@ -17,6 +11,14 @@ import {
   exchangeMarketplaceCode,
   resolveMarketplaceIdentity,
 } from 'src/lib/marketplace-sso';
+import {
+  signAppToken,
+  signPinChallenge,
+  ACCESS_TOKEN_COOKIE,
+  accessTokenCookieOptions,
+  MARKETPLACE_DOCUMENT_COOKIE,
+  signMarketplaceDocumentToken,
+} from 'src/lib/auth-token';
 import {
   ssoHash,
   SSO_COOKIE,
@@ -28,12 +30,14 @@ import {
   ssoCookieOptions,
   SSO_PENDING_COOKIE,
   MarketplaceSsoError,
+  matchesSsoRequestUrl,
+  isFreeDocumentDestination,
 } from 'src/lib/marketplace-sso-crypto';
 
 export async function GET(request: NextRequest) {
   try {
     const config = getSsoConfig();
-    if (request.nextUrl.origin !== config.origin) throw new MarketplaceSsoError('wrong_origin');
+    if (!matchesSsoRequestUrl(request, config.origin)) throw new MarketplaceSsoError('wrong_origin');
     const tx = openSsoCookie(request.cookies.get(SSO_COOKIE)?.value);
     const state = request.nextUrl.searchParams.get('state') ?? '';
     const code = request.nextUrl.searchParams.get('code') ?? '';
@@ -56,8 +60,9 @@ export async function GET(request: NextRequest) {
     if (claim.error || !claim.data?.length)
       throw new MarketplaceSsoError('invalid_transaction', 401);
     const remote = await exchangeMarketplaceCode(code, tx.verifier);
-    const identity = await resolveMarketplaceIdentity(remote);
-    const profile = await loadSsoProfile(identity);
+    const freeDocuments = isFreeDocumentDestination(tx.returnTo);
+    const identity = await resolveMarketplaceIdentity(remote, freeDocuments);
+    const profile = await loadSsoProfile(identity, freeDocuments);
     const kind = !profile
       ? 'link'
       : ['master_admin', 'school_admin'].includes(profile.role)
@@ -77,7 +82,7 @@ export async function GET(request: NextRequest) {
       response.cookies.set(
         SSO_PENDING_COOKIE,
         sealSsoCookie(
-          { kind, id: tx.id, identityId: identity.id, challenge, returnTo: tx.returnTo },
+          { kind, id: tx.id, identityId: identity.id, challenge, role: profile?.role, returnTo: tx.returnTo },
           Number(tx.expiresAt)
         ),
         {
@@ -95,8 +100,8 @@ export async function GET(request: NextRequest) {
       headers: SSO_HEADERS,
     });
     response.cookies.set(
-      ACCESS_TOKEN_COOKIE,
-      signAppToken({
+      freeDocuments ? MARKETPLACE_DOCUMENT_COOKIE : ACCESS_TOKEN_COOKIE,
+      (freeDocuments ? signMarketplaceDocumentToken : signAppToken)({
         sub: profile.id,
         username: profile.username,
         role: profile.role,

@@ -19,6 +19,8 @@ import DialogContent from '@mui/material/DialogContent';
 import { paths } from 'src/routes/paths';
 import { useRouter, useSearchParams } from 'src/routes/hooks';
 
+import { INTERNAL_FORM_DOCUMENT_TYPE_NAME } from 'src/lib/document-types';
+
 import { getSchool } from 'src/sections/school/school-actions';
 
 import { useAuthContext } from 'src/auth/hooks';
@@ -26,6 +28,7 @@ import { useAuthContext } from 'src/auth/hooks';
 import { getSchoolDocumentTemplate } from '../document-catalog';
 import { getMyDocument, listMyDocuments } from '../document-actions';
 import { DocumentEditorForm } from '../components/document-editor-form';
+import { InternalFormDocumentView } from './internal-form-document-view';
 import { DOCUMENT_ATTACHMENT_TYPES } from '../incoming-registration-schema';
 import { DocumentEditorHeading } from '../components/document-editor-heading';
 import { DocumentEditorLoading } from '../components/document-editor-loading';
@@ -229,6 +232,14 @@ export function DocumentEditorView({
         <Alert severity="info">ไม่พบแม่แบบเอกสาร</Alert>
       ) : !templateMode && needsSavedTemplate && !templateData ? (
         <Alert severity="info">ยังไม่มีแม่แบบที่เผยแพร่สำหรับรายการนี้</Alert>
+      ) : doc.data?.content?.documentTypeName?.trim() === INTERNAL_FORM_DOCUMENT_TYPE_NAME &&
+        params.get('mode') !== 'signing' ? (
+        <InternalFormDocumentView
+          key={doc.data.id}
+          document={doc.data}
+          backPath={documents.my}
+          documentsPath={documents.my}
+        />
       ) : (
         school.data && (
           <DocumentEditorForm

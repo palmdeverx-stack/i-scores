@@ -16,8 +16,8 @@ import dynamic from 'next/dynamic';
 import { useEditorState } from '@tiptap/react';
 import { useTranslation } from 'react-i18next';
 import { createNodeFromContent } from '@tiptap/core';
-import { useMemo, useState, useEffect } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useRef, useMemo, useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, useWatch, useFieldArray, useFormContext } from 'react-hook-form';
 
@@ -65,6 +65,7 @@ import {
   isCustomDocumentField,
   getDocumentFieldPrompt,
   documentFieldPlaceholder,
+  isDocumentOrderIssuerField,
   getDocumentFieldPresentation,
 } from 'src/lib/document-fields';
 
@@ -105,7 +106,8 @@ import { IncomingBookProposalCard } from './incoming-book-proposal-card';
 import { documentCopyTitle, copyDocumentContent } from '../document-copy';
 import { DocumentCustomFieldDialog } from './document-custom-field-dialog';
 import { DocumentHeadingTextDialog } from './document-heading-text-dialog';
-import { SCHOOL_DOCUMENT_TEMPLATES, getSchoolDocumentTemplate } from '../document-catalog';
+import { isMarketplaceThumbnailFile } from '../marketplace-thumbnail-policy';
+import { EXTERNAL_DOCUMENT_TYPES, SCHOOL_DOCUMENT_TEMPLATES, getSchoolDocumentTemplate } from '../document-catalog';
 import {
   DocumentPreviewSchema,
   DOCUMENT_PREVIEW_STORAGE_KEY,
@@ -136,6 +138,7 @@ import {
   assignDocumentWork,
   listDocumentSigners,
   updateMyDocumentStatus,
+  listDocumentTypeOptions,
   assignIssuedOrderSigner,
   addMyDocumentAttachment,
 } from '../document-actions';
@@ -231,6 +234,8 @@ const documentDetailsFields = [
   'content.departmentId',
   'content.documentTypeId',
   'content.documentTypeName',
+  'content.defaultDocumentTypeName',
+  'content.marketplaceFree',
   'content.documentDate',
   'content.subject',
   'content.urgencyLevel',
@@ -423,6 +428,13 @@ function findSignerBlock(editor: Editor, personId?: string, { tableOnly = false 
     return false;
   });
   return range;
+}
+
+function readPaperUrgency(text?: string) {
+  if (text === '') return 'normal';
+  return (Object.keys(INCOMING_URGENCY) as (keyof typeof INCOMING_URGENCY)[]).find(
+    (key) => INCOMING_URGENCY[key] === text?.trim()
+  );
 }
 
 function readCustomFieldValue(field: {
@@ -657,6 +669,8 @@ export function DocumentEditorForm({
     documentTypeId:
       defaults.content.documentTypeId ??
       (!document && z.uuid().safeParse(initialDocumentType).success ? initialDocumentType : ''),
+    defaultDocumentTypeName: defaults.content.defaultDocumentTypeName ?? '',
+    marketplaceFree: systemTemplateEditor && !copyTitle && Boolean(defaults.content.marketplaceFree),
     externalOrganizationId: defaults.content.externalOrganizationId ?? '',
     selfSignBeforeSubmit: defaults.content.selfSignBeforeSubmit ?? false,
     incomingReviewerIds: defaults.content.incomingReviewerIds ?? (copiedDocument ? [] : undefined),
@@ -679,7 +693,31 @@ export function DocumentEditorForm({
     mode: 'onSubmit',
   });
   const issuedDocumentNumber = document?.document_number;
-  const { getValues, setValue } = methods;
+  const { control, getFieldState, getValues, setValue } = methods;
+  const appliedDefaultTypeId = useRef<string | undefined>(undefined);
+  const defaultDocumentTypeName = useWatch({ control, name: 'content.defaultDocumentTypeName' });
+  const useTemplateDefaultType = !templateMode && !document && Boolean(defaultDocumentTypeName);
+  const templateDocumentTypes = useQuery({
+    queryKey: ['document-type-options', school.id, 'with-source-rule'],
+    queryFn: listDocumentTypeOptions,
+    enabled: useTemplateDefaultType && Boolean(school.id),
+  });
+  const templateDefaultType = templateDocumentTypes.data?.find(
+    ({ name }) => name.trim() === defaultDocumentTypeName &&
+      !Object.values(EXTERNAL_DOCUMENT_TYPES).some((externalName) => externalName === name.trim())
+  );
+  useEffect(() => {
+    if (
+      !useTemplateDefaultType ||
+      !templateDefaultType ||
+      getValues('content.documentTypeId') ||
+      getFieldState('content.documentTypeId').isDirty
+    )
+      return;
+    setValue('content.documentTypeId', templateDefaultType.id, { shouldValidate: true });
+    setValue('content.documentTypeName', templateDefaultType.name);
+    appliedDefaultTypeId.current = templateDefaultType.id;
+  }, [getFieldState, getValues, setValue, templateDefaultType, useTemplateDefaultType]);
   useEffect(() => {
     if (!readOnly || !issuedDocumentNumber) return;
     const currentHtml = getValues('content.bodyHtml') ?? '';
@@ -738,6 +776,11 @@ export function DocumentEditorForm({
   });
   const sections = useWatch({ control: methods.control, name: 'content.sections' });
   const memo = slug === 'memo';
+  const [savedMarketplaceThumbnail, setSavedMarketplaceThumbnail] = useState(
+    Boolean(savedTemplate?.marketplaceThumbnailId)
+  );
+  const [marketplaceThumbnail, setMarketplaceThumbnail] = useState<File | null>();
+  const [marketplaceThumbnailError, setMarketplaceThumbnailError] = useState('');
   const [preview, setPreview] = useState<Values | null>(null);
   const [forwardActionContainer, setForwardActionContainer] = useState<HTMLDivElement | null>(null);
   const [exampleOpen, setExampleOpen] = useState(initialExampleOpen);
@@ -981,6 +1024,11 @@ export function DocumentEditorForm({
     const template = getSchoolDocumentTemplate(stored ? 'memo' : pendingTemplate);
     if (template) {
       const current = methods.getValues('content');
+      const replaceDefaultType =
+        Boolean(appliedDefaultTypeId.current) &&
+        current.documentTypeId === appliedDefaultTypeId.current &&
+        !methods.getFieldState('content.documentTypeId').isDirty;
+      appliedDefaultTypeId.current = undefined;
       const content = {
         ...current,
         ...templateDocumentContent(
@@ -994,6 +1042,7 @@ export function DocumentEditorForm({
         authorPosition: current.authorPosition,
         documentNumber: document?.document_number ?? '',
         directivePlan: current.directivePlan,
+        ...(replaceDefaultType && { documentTypeId: '', documentTypeName: '' }),
       };
       methods.reset({
         templateSlug: template.slug,
@@ -1010,6 +1059,8 @@ export function DocumentEditorForm({
           ...content,
           body: '',
           ...stored?.content,
+          defaultDocumentTypeName: stored?.content.defaultDocumentTypeName ?? '',
+          marketplaceFree: systemTemplateEditor && Boolean(current.marketplaceFree),
           templateSourceKey: templateMode ? undefined : pendingTemplate,
           attachmentFiles: current.attachmentFiles,
           bodyHtml: normalizeMemoLabels(
@@ -1044,6 +1095,8 @@ export function DocumentEditorForm({
     }
     methods.setValue('templateSlug', '', { shouldDirty: true });
     methods.setValue('content.templateSourceKey', undefined, { shouldDirty: true });
+    methods.setValue('content.defaultDocumentTypeName', '', { shouldDirty: true });
+    methods.setValue('content.marketplaceFree', false, { shouldDirty: true });
     methods.setValue('content.body', '', { shouldDirty: true });
     methods.setValue('content.bodyHtml', '', { shouldDirty: true });
     setBodyEditor(null);
@@ -1066,16 +1119,27 @@ export function DocumentEditorForm({
     });
     if (!bodyEditor || bodyEditor.isDestroyed || readOnly) return;
     const paperFields = getDocumentHeadingValues(bodyEditor, pageHeader, pageFooter);
+    const urgency = readPaperUrgency(paperFields.urgency);
+    if (urgency !== undefined) methods.setValue('content.urgencyLevel', urgency);
     const managed = getManagedHeadingFields(bodyEditor);
     if (managed.some(({ kind }) => isCustomDocumentField(kind))) {
-      methods.setValue(
-        'content.documentFieldValues',
-        Object.fromEntries(
+      const stored = methods.getValues('content.documentFieldValues') ?? {};
+      methods.setValue('content.documentFieldValues', {
+        ...stored,
+        ...Object.fromEntries(
           managed
             .filter(({ kind }) => isCustomDocumentField(kind))
-            .map((field) => [field.key, readCustomFieldValue(field)])
-        )
-      );
+            .map((field) => {
+              const text = readCustomFieldValue(field);
+              return [
+                field.key,
+                !templateMode && isDocumentOrderIssuerField(field) && !text
+                  ? (stored[field.key] ?? school.name)
+                  : text,
+              ];
+            })
+        ),
+      });
     }
     if (paperFields.references && (templateMode || !methods.getValues('content.references'))) {
       methods.setValue('content.references', paperFields.references);
@@ -1102,13 +1166,9 @@ export function DocumentEditorForm({
         parseDocumentThaiDate(paperFields.date)?.format('YYYY-MM-DD') ?? ''
       );
     }
-    const urgency = (Object.keys(INCOMING_URGENCY) as (keyof typeof INCOMING_URGENCY)[]).find(
-      (key) => INCOMING_URGENCY[key] === paperFields.urgency
-    );
     const confidentiality = (
       Object.keys(INCOMING_CONFIDENTIALITY) as (keyof typeof INCOMING_CONFIDENTIALITY)[]
     ).find((key) => INCOMING_CONFIDENTIALITY[key] === paperFields.confidentiality);
-    methods.setValue('content.urgencyLevel', urgency ?? 'normal');
     methods.setValue('content.confidentialityLevel', confidentiality ?? 'normal');
   }
 
@@ -1122,6 +1182,7 @@ export function DocumentEditorForm({
     if (
       paperFields.department === undefined &&
       paperFields.date === undefined &&
+      paperFields.urgency === undefined &&
       paperFields.confidentiality === undefined &&
       !getManagedHeadingFields(bodyEditor).length
     )
@@ -1472,9 +1533,11 @@ export function DocumentEditorForm({
       mode,
       slug: targetSlug,
       files,
+      thumbnail,
     }: {
       value: DocumentTemplate;
       files: File[];
+      thumbnail?: File | null;
       mode: 'draft' | 'publish';
       slug: string;
     }) =>
@@ -1484,9 +1547,13 @@ export function DocumentEditorForm({
         mode,
         value,
         systemTemplateEditor,
-        files
+        files,
+        thumbnail
       ),
     onSuccess: async ({ template }, { mode, slug: targetSlug }) => {
+      setSavedMarketplaceThumbnail(Boolean(template.marketplaceThumbnailId));
+      setMarketplaceThumbnail(undefined);
+      setMarketplaceThumbnailError('');
       if (templateMode) {
         methods.setValue('content.attachmentFiles', template.content.attachmentFiles);
         methods.resetField('attachmentFiles', { defaultValue: [] });
@@ -1531,6 +1598,7 @@ export function DocumentEditorForm({
       slug: targetSlug,
       mode,
       files: values.attachmentFiles,
+      thumbnail: systemTemplateEditor ? marketplaceThumbnail : undefined,
     });
   }
 
@@ -2047,6 +2115,65 @@ export function DocumentEditorForm({
   const documentCards = systemTemplateEditor ? (
     <>
       {documentDetailsCard}
+      {!readOnly && (
+        <Card variant="outlined" sx={{ p: 2 }}>
+          <Stack spacing={1.25}>
+            <Typography component="h2" variant="subtitle1">
+              ภาพปก Marketplace
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              JPG, PNG หรือ WebP ไม่เกิน 2 MB ภาพจะขึ้นบน Marketplace เมื่อเผยแพร่แม่แบบ
+            </Typography>
+            {marketplaceThumbnail ? (
+              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                {marketplaceThumbnail.name}
+              </Typography>
+            ) : savedMarketplaceThumbnail && marketplaceThumbnail !== null ? (
+              <Typography variant="body2">มีภาพปกที่บันทึกไว้แล้ว</Typography>
+            ) : null}
+            {marketplaceThumbnailError && (
+              <Typography variant="body2" color="error" role="status">
+                {marketplaceThumbnailError}
+              </Typography>
+            )}
+            <Stack direction="row" flexWrap="wrap" gap={1}>
+              <Button component="label" variant="outlined" size="small" disabled={saving}>
+                เลือกภาพปก
+                <input
+                  type="file"
+                  hidden
+                  disabled={saving}
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = '';
+                    if (!file) return;
+                    if (!isMarketplaceThumbnailFile(file)) {
+                      setMarketplaceThumbnailError('เลือกไฟล์ JPG, PNG หรือ WebP ขนาดไม่เกิน 2 MB');
+                      return;
+                    }
+                    setMarketplaceThumbnailError('');
+                    setMarketplaceThumbnail(file);
+                  }}
+                />
+              </Button>
+              {(marketplaceThumbnail || (savedMarketplaceThumbnail && marketplaceThumbnail !== null)) && (
+                <Button
+                  size="small"
+                  color="inherit"
+                  disabled={saving}
+                  onClick={() => {
+                    setMarketplaceThumbnail(marketplaceThumbnail ? undefined : null);
+                    setMarketplaceThumbnailError('');
+                  }}
+                >
+                  {marketplaceThumbnail ? 'ยกเลิกภาพที่เลือก' : 'นำภาพปกออก'}
+                </Button>
+              )}
+            </Stack>
+          </Stack>
+        </Card>
+      )}
       {templateSidebar}
     </>
   ) : (
@@ -2478,11 +2605,20 @@ export function DocumentEditorForm({
       return;
     }
     setShowSigningWarning(false);
+    const editor = bodyEditor && !bodyEditor.isDestroyed ? bodyEditor : undefined;
+    const paperUrgency =
+      !detailsSnapshot && editor
+        ? readPaperUrgency(
+            getDocumentHeadingValues(editor, values.content.pageHeader, values.content.pageFooter)
+              .urgency
+          )
+        : undefined;
     const content = detailsSnapshot
       ? applyDetailsToPaper(values.content)
       : {
           ...values.content,
-          bodyHtml: bodyEditor && !bodyEditor.isDestroyed ? bodyEditor.getHTML() : values.content.bodyHtml,
+          bodyHtml: editor?.getHTML() ?? values.content.bodyHtml,
+          urgencyLevel: paperUrgency ?? values.content.urgencyLevel,
         };
     if (send && content.selfSignBeforeSubmit) {
       const signer = (content.signers ?? []).filter(({ name }) => name.trim());
@@ -3191,6 +3327,7 @@ export function DocumentEditorForm({
           memo={memo}
           showPurpose={adminEditorLayout}
           templateMode={templateMode}
+          systemTemplateEditor={systemTemplateEditor}
           slugLocked={templateEditorSlug !== null}
           showHeadingFields={
             !templateMode ||

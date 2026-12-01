@@ -56,6 +56,7 @@ function setup({
   pinOk = true,
   origin = true,
   loggedIn = true,
+  returnTo = '/account/apps',
 } = {}) {
   const calls = [],
     issued = [];
@@ -113,7 +114,7 @@ function setup({
         identityId,
         kind: pending ? 'link' : 'pin',
         challenge: 'server-only-pin-challenge',
-        returnTo: '/account/apps',
+        returnTo,
       },
       identity,
     }),
@@ -170,10 +171,15 @@ function setup({
     },
     'src/lib/auth-token': {
       ACCESS_TOKEN_COOKIE: 'access_token',
+      MARKETPLACE_DOCUMENT_COOKIE: 'ekru_marketplace_documents',
       accessTokenCookieOptions: { httpOnly: true, secure: true },
       signAppToken: (value) => {
         calls.push(['mint', value]);
         return 'ekru-session-token';
+      },
+      signMarketplaceDocumentToken: (value) => {
+        calls.push(['mint-document', value]);
+        return 'ekru-document-token';
       },
       signPinChallenge: (...args) => {
         calls.push(['pin', ...args]);
@@ -197,7 +203,7 @@ function setup({
   const state = 'a'.repeat(43),
     verifier = 'b'.repeat(43);
   const cookie = crypto.sealSsoCookie(
-    { kind: 'oauth', id, state, verifier, returnTo: '/account/apps' },
+    { kind: 'oauth', id, state, verifier, returnTo },
     Date.now() + (expired ? -1 : 240000)
   );
   const request = (query = `state=${state}&code=one-time-code`, body = {}) => ({
@@ -236,6 +242,7 @@ test('start sends state/S256/redirect URI only; verifier and returnTo stay encry
   assert.equal(r.headers.get('referrer-policy'), 'no-referrer');
   const row = s.calls.find((c) => c[0] === 'insert')[2];
   assert.equal(row.state_hash, crypto.ssoHash(tx.state));
+  assert.equal(Date.parse(row.expires_at) - Date.parse(row.created_at), 300000);
   assert.ok(!JSON.stringify(row).includes(tx.verifier));
 });
 test('start rejects open redirect before creating a transaction', async () => {
@@ -256,6 +263,13 @@ test('successful buyer SSO keeps marketplace_user and uses a new E-KRU cookie', 
   assert.equal(s.issued.find((c) => c[0] === 'access_token')[1], 'ekru-session-token');
   assert.ok(!r.headers.get('location').includes('code='));
   assert.equal(r.headers.get('referrer-policy'), 'no-referrer');
+});
+test('free document callback issues only the scoped document cookie', async () => {
+  const s = setup({ role: 'teacher', returnTo: '/account/free-documents?template=internal-memo' });
+  const r = await s.callback.GET(s.request());
+  assert.equal(r.headers.get('location'), 'https://e-kru.com/account/free-documents?template=internal-memo');
+  assert.equal(s.issued.find((c) => c[0] === 'ekru_marketplace_documents')[1], 'ekru-document-token');
+  assert.ok(!s.issued.some((c) => c[0] === 'access_token'));
 });
 for (const options of [
   { expired: true },

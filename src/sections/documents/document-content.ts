@@ -3,21 +3,23 @@ import type { SchoolDocumentTemplate } from './document-catalog';
 import type { DocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 
 import { z } from 'zod';
-import { parseFragment, defaultTreeAdapter as tree } from 'parse5';
+import { serialize, parseFragment, defaultTreeAdapter as tree } from 'parse5';
 
 import { escapeHtml } from 'src/lib/escape-html';
 import { toThaiDigits } from 'src/lib/document-numbering';
 import { DOCUMENT_BODY_HTML_LIMIT } from 'src/lib/document-image';
 import { documentEditorText, sanitizeDocumentRichText } from 'src/lib/document-rich-text';
 import {
-  readDocumentSignatureSlot,
-  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
-} from 'src/lib/document-signature-slot';
-import {
   DocumentDirectivePlanSchema,
   MAX_DOCUMENT_DIRECTIVE_STEPS,
   DocumentDirectiveStepIdSchema,
 } from 'src/lib/document-directive-plan';
+import {
+  readDocumentSignatureSlot,
+  DOCUMENT_SIGNATURE_LINE_HEIGHT,
+  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
+  DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER,
+} from 'src/lib/document-signature-slot';
 import {
   DOCUMENT_MARGIN_OPTIONS,
   DOCUMENT_HEADER_ALIGNMENTS,
@@ -98,6 +100,8 @@ export const DocumentContentSchema = z.object({
     .optional(),
   documentTypeId: z.union([z.uuid(), z.literal('')]).optional(),
   documentTypeName: text(200).optional(),
+  defaultDocumentTypeName: z.string().trim().max(200).optional(),
+  marketplaceFree: z.boolean().optional(),
   externalOrganizationId: z.union([z.uuid(), z.literal('')]).optional(),
   externalOrganizationName: text(200).optional(),
   department: text(300),
@@ -220,6 +224,75 @@ export function formatDocumentSignatureLine(
   return style ? `<span style="${escapeHtml(style)}">${safeText}</span>` : safeText;
 }
 
+const documentSlotSignatureLine = `ลงชื่อ ${'.'.repeat(52)}`;
+
+export function isDocumentSignatureLine(value: string) {
+  const line = value.trim();
+  return line === DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER || /^ลงชื่อ\s*(?:[.…]\s*)+$/.test(line);
+}
+
+export function formatMarketplaceSignatureBlocks(html: string) {
+  const fragment = parseFragment(html);
+  let changed = false;
+
+  function readText(node: DefaultTreeAdapterTypes.ChildNode): string {
+    if (tree.isTextNode(node)) return node.value;
+    return tree.isElementNode(node) ? node.childNodes.map(readText).join('') : '';
+  }
+
+  function format(parent: DefaultTreeAdapterTypes.ParentNode) {
+    const nodes = parent.childNodes.filter((node) => !tree.isTextNode(node) || node.value.trim());
+    nodes.forEach((node, index) => {
+      if (!tree.isElementNode(node) || node.parentNode !== parent) return;
+      const name = nodes[index + 1];
+      const position = nodes[index + 2];
+      if (
+        node.tagName !== 'p' ||
+        node.childNodes.some((child) => tree.isElementNode(child) && child.tagName === 'br') ||
+        !isDocumentSignatureLine(readText(node)) ||
+        !name ||
+        !tree.isElementNode(name) ||
+        name.tagName !== 'p' ||
+        !/^(?:\([^()]+\)|\[ชื่อ[–-]นามสกุลผู้ลงนาม\])$/.test(readText(name).trim()) ||
+        !position ||
+        !tree.isElementNode(position) ||
+        position.tagName !== 'p'
+      ) {
+        format(node);
+        return;
+      }
+
+      const style = node.attrs.find((attribute) => attribute.name === 'style');
+      const signatureStyle = `text-align:center;line-height:${DOCUMENT_SIGNATURE_LINE_HEIGHT}`;
+      if (style) style.value += `;${signatureStyle}`;
+      else node.attrs.push({ name: 'style', value: signatureStyle });
+
+      // Keep the original typography on each line, including saved signer details.
+      const line = node.childNodes[0];
+      const lineContainer = node.childNodes.length === 1 && line && tree.isElementNode(line)
+        ? line
+        : node;
+      for (const child of [...lineContainer.childNodes]) tree.detachNode(child);
+      tree.insertText(lineContainer, documentSlotSignatureLine);
+      const addBreak = () => tree.appendChild(node, tree.createElement('br', node.namespaceURI, []));
+      tree.insertBefore(node, tree.createElement('br', node.namespaceURI, []), node.childNodes[0]);
+      tree.insertBefore(node, tree.createElement('br', node.namespaceURI, []), node.childNodes[0]);
+      for (const paragraph of [name, position]) {
+        addBreak();
+        for (const child of [...paragraph.childNodes]) {
+          tree.detachNode(child);
+          tree.appendChild(node, child);
+        }
+        tree.detachNode(paragraph);
+      }
+      changed = true;
+    });
+  }
+
+  format(fragment);
+  return changed ? serialize(fragment) : html;
+}
+
 function signatureParagraph(
   name: string,
   position: string,
@@ -227,7 +300,11 @@ function signatureParagraph(
   directive?: string,
   typography: readonly DocumentSignatureTypography[] = []
 ) {
-  const lines = [`ลงชื่อ ${'.'.repeat(slot ? 52 : 48)}`, name && `(${name})`, position];
+  const lines = [
+    slot ? documentSlotSignatureLine : `ลงชื่อ ${'.'.repeat(48)}`,
+    name && `(${name})`,
+    position,
+  ];
   const attribute = slot ? ` ${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}="${slot}"` : '';
   const space = directive ? `${escapeHtml(directive)}<br><br><br>` : slot ? '<br><br>' : '';
   const alignment = slot ? 'center' : 'right';

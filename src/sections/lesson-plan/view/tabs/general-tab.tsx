@@ -25,6 +25,7 @@ type GeneralTabProps = {
   isTemplateMode: boolean;
   isEditable: boolean;
   isSaving: boolean;
+  showAssignmentTeacher?: boolean;
   assignmentOptions: LessonPlanAssignment[];
   selectedAssignment: LessonPlanAssignment | undefined;
   onSelectAssignment: (assignmentId: string) => void;
@@ -43,6 +44,7 @@ export const GeneralTab = memo(function GeneralTab({
   isTemplateMode,
   isEditable,
   isSaving,
+  showAssignmentTeacher = false,
   assignmentOptions,
   selectedAssignment,
   onSelectAssignment,
@@ -122,7 +124,7 @@ export const GeneralTab = memo(function GeneralTab({
             >
               <Field.Autocomplete
                 name="teacherAssignmentId"
-                label="รายวิชาและห้องเรียน"
+                label={showAssignmentTeacher ? 'ครู รายวิชา และห้องเรียน' : 'รายวิชาและห้องเรียน'}
                 required
                 size="small"
                 disabled={!isEditable}
@@ -130,7 +132,15 @@ export const GeneralTab = memo(function GeneralTab({
                 value={selectedAssignment ?? null}
                 getOptionKey={(option) => option.id}
                 getOptionLabel={(option) =>
-                  [option.subject?.code, option.subject?.name, option.classroom?.name, option.semester?.name]
+                  [
+                    showAssignmentTeacher && option.teacher
+                      ? [option.teacher.first_name, option.teacher.last_name].filter(Boolean).join(' ') || option.teacher.username
+                      : '',
+                    option.subject?.code,
+                    option.subject?.name,
+                    option.classroom?.name,
+                    option.semester?.name,
+                  ]
                     .filter(Boolean)
                     .join(' · ')
                 }

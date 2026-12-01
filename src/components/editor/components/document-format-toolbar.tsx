@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/react';
+import type { DocumentFontFamily } from 'src/lib/document-text-format';
 
 import { useId, useState } from 'react';
 
@@ -20,13 +21,19 @@ import { DocumentFontSizeSelect } from './document-font-size-select';
 
 export function DocumentFormatToolbar({
   editor,
+  defaultFontFamily,
+  defaultFontSize,
   zoom,
+  minZoom = 75,
   onZoomChange,
   rulerUnit,
   onRulerUnitChange,
 }: {
   editor: Editor;
+  defaultFontFamily?: DocumentFontFamily;
+  defaultFontSize?: number;
   zoom: number;
+  minZoom?: number;
   onZoomChange: (zoom: number) => void;
   rulerUnit: 'cm' | 'in';
   onRulerUnitChange: (unit: 'cm' | 'in') => void;
@@ -49,8 +56,8 @@ export function DocumentFormatToolbar({
         '& .MuiNativeSelect-icon': { right: 4 },
       }}
     >
-      <DocumentFontMenu editor={editor} />
-      <DocumentFontSizeSelect editor={editor} />
+      <DocumentFontMenu editor={editor} defaultFontFamily={defaultFontFamily} />
+      <DocumentFontSizeSelect editor={editor} defaultFontSize={defaultFontSize} />
       <DocumentParagraphMenu editor={editor} />
       <Stack
         direction="row"
@@ -68,8 +75,8 @@ export function DocumentFormatToolbar({
           type="button"
           size="small"
           aria-label="ย่อพื้นที่เขียน"
-          disabled={zoom <= 75}
-          onClick={() => onZoomChange(zoom - 25)}
+          disabled={zoom <= minZoom}
+          onClick={() => onZoomChange(Math.max(minZoom, zoom - 25))}
         >
           <RiSubtractLine size={16} />
         </IconButton>
@@ -81,7 +88,7 @@ export function DocumentFormatToolbar({
           size="small"
           aria-label="ขยายพื้นที่เขียน"
           disabled={zoom >= 150}
-          onClick={() => onZoomChange(zoom + 25)}
+          onClick={() => onZoomChange(Math.min(150, zoom + 25))}
         >
           <RiAddLine size={16} />
         </IconButton>

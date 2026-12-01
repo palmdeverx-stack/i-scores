@@ -2,6 +2,7 @@ import type { BoxProps } from '@mui/material/Box';
 import type { Theme, SxProps } from '@mui/material/styles';
 import type { Editor, UseEditorOptions } from '@tiptap/react';
 import type { ButtonBaseProps } from '@mui/material/ButtonBase';
+import type { DocumentFontFamily } from 'src/lib/document-text-format';
 import type { DocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 import type {
   DocumentMargin,
@@ -30,7 +31,10 @@ export type EditorProps = UseEditorOptions & {
   fullItem?: boolean;
   allowMedia?: boolean;
   documentFormat?: boolean;
+  defaultDocumentFontFamily?: DocumentFontFamily;
+  defaultDocumentFontSize?: number;
   hideDocumentRulers?: boolean;
+  fitDocumentWidth?: boolean;
   inlineDocument?: boolean;
   additionalExtensions?: UseEditorOptions['extensions'];
   onDocumentDateChange?: (date: string) => void;

@@ -207,6 +207,12 @@ export function getDocumentFieldPrompt(field: Pick<DocumentField, 'label' | 'pro
   return field.prompt || field.label.replace(/^\[(.*)\]$/, '$1');
 }
 
+export function isDocumentOrderIssuerField(field: Pick<DocumentField, 'label' | 'prompt'>) {
+  return [field.label, field.prompt].some(
+    (text) => text && /ชื่อส่วนราชการ.*ออกคำสั่ง/u.test(text)
+  );
+}
+
 export function isCustomDocumentField(kind: DocumentFieldKind): kind is CustomDocumentFieldKind {
   return Object.hasOwn(DOCUMENT_CUSTOM_FIELD_LABELS, kind);
 }

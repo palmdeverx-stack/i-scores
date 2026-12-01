@@ -34,6 +34,7 @@ export function DocumentMasterFieldInput({
   schoolId,
   disabled,
   autoFocus,
+  editableText = false,
   children,
 }: {
   name: string;
@@ -43,6 +44,7 @@ export function DocumentMasterFieldInput({
   schoolId: string;
   disabled?: boolean;
   autoFocus?: boolean;
+  editableText?: boolean;
   children?: ReactNode;
 }) {
   const { control, setValue } = useFormContext();
@@ -52,8 +54,9 @@ export function DocumentMasterFieldInput({
   const values = [...new Set((catalog.data ?? []).map(({ name: option }) => option))];
 
   const selected = typeof value === 'string' ? value : '';
-  const options = (selected && !values.includes(selected) ? [selected, ...values] : values)
-    .map((option) => ({ id: option, name: option }));
+  const options = (selected && !values.includes(selected) ? [selected, ...values] : values).map(
+    (option) => ({ id: option, name: option })
+  );
 
   return (
     <Field.Autocomplete
@@ -61,10 +64,13 @@ export function DocumentMasterFieldInput({
       name={name}
       label={label}
       options={options}
-      value={options.find((option) => option.id === selected) ?? null}
-      onChange={(_, option) =>
-        setValue(name, option?.id ?? '', { shouldDirty: true, shouldValidate: true })
-      }
+      {...(editableText
+        ? { freeSoloText: true, forcePopupIcon: true }
+        : {
+            value: options.find((option) => option.id === selected) ?? null,
+            onChange: (_: unknown, option: { id: string } | null) =>
+              setValue(name, option?.id ?? '', { shouldDirty: true, shouldValidate: true }),
+          })}
       disabled={disabled}
       loading={catalog.isFetching}
       loadingText="กำลังโหลดรายการ…"

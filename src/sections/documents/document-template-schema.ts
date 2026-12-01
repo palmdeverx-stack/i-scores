@@ -26,6 +26,8 @@ export const SystemDocumentTemplateSchema = DocumentTemplateSchema.extend({
   content: DocumentTemplateSchema.shape.content.extend({
     ...DocumentContentSchema.pick({
       dueDate: true,
+      defaultDocumentTypeName: true,
+      marketplaceFree: true,
       requireAcknowledgement: true,
       references: true,
       remark: true,
@@ -38,13 +40,24 @@ export const SystemDocumentTemplateSchema = DocumentTemplateSchema.extend({
   }),
 });
 
+export const DocumentTemplatePageLayoutSchema = DocumentTemplateSchema.shape.content.omit({
+  bodyHtml: true,
+});
+export type DocumentTemplatePageLayout = z.infer<typeof DocumentTemplatePageLayoutSchema>;
+
 export const SchoolDocumentTemplateSchema = SystemDocumentTemplateSchema.extend({
   content: SystemDocumentTemplateSchema.shape.content.extend({
     ...DocumentContentSchema.pick({ signers: true, directivePlan: true }).shape,
   }),
 });
 
-export type DocumentTemplate = z.infer<typeof SchoolDocumentTemplateSchema>;
+export const MarketplaceSystemTemplateSchema = SystemDocumentTemplateSchema.extend({
+  marketplaceThumbnailId: z.uuid().optional(),
+});
+
+export type DocumentTemplate = z.infer<typeof SchoolDocumentTemplateSchema> & {
+  marketplaceThumbnailId?: string;
+};
 
 export const DocumentTemplateSlugSchema = z
   .string()

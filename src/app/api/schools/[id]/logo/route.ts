@@ -14,6 +14,47 @@ const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']
 const MAX_SIZE = 2 * 1024 * 1024;
 const BUCKET = 'school-logos';
 
+export async function GET(request: Request, { params }: RouteParams) {
+  const caller = requireRole(request, ['master_admin', 'school_admin', 'teacher']);
+  const { id } = await params;
+  if (!caller || (caller.role !== 'master_admin' && caller.schoolId !== id)) {
+    return new Response(null, { status: 403 });
+  }
+
+  const { data: school, error } = await supabaseAdmin
+    .from('schools')
+    .select('logo_url')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) return new Response(null, { status: 500 });
+
+  const storage = supabaseAdmin.storage.from(BUCKET);
+  const prefix = storage.getPublicUrl(`${id}/`).data.publicUrl;
+  const url = school?.logo_url?.split(/[?#]/, 1)[0];
+  const filename = url?.startsWith(prefix) ? url.slice(prefix.length) : '';
+  if (!/^(?:logo\.[a-z0-9]{1,12}|workspace-[0-9a-f-]{36}\.webp)$/i.test(filename)) {
+    return new Response(null, { status: 404 });
+  }
+
+  const { data: file, error: downloadError } = await storage.download(`${id}/${filename}`);
+  if (downloadError || !file || file.size > MAX_SIZE) {
+    return new Response(null, { status: 404 });
+  }
+
+  try {
+    const image = await sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 16_000_000 })
+      .rotate()
+      .resize(96, 96, { fit: 'inside' })
+      .png()
+      .toBuffer();
+    return new Response(new Uint8Array(image), {
+      headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store' },
+    });
+  } catch {
+    return new Response(null, { status: 422 });
+  }
+}
+
 export async function POST(request: Request, { params }: RouteParams) {
   const caller = requireRole(request, ['master_admin', 'school_admin', 'teacher']);
 

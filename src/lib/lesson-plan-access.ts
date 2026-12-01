@@ -49,6 +49,17 @@ export function ownsLessonPlan(caller: AppTokenPayload, plan: { teacher_id: stri
   return caller.role === 'teacher' && plan?.teacher_id === caller.sub;
 }
 
+export function canEditLessonPlan(
+  caller: AppTokenPayload,
+  plan: { school_id: string; teacher_id: string } | null
+) {
+  return Boolean(
+    caller.schoolId &&
+    plan?.school_id === caller.schoolId &&
+    (caller.role === 'school_admin' || ownsLessonPlan(caller, plan))
+  );
+}
+
 export async function canViewLessonPlan(
   caller: AppTokenPayload,
   plan: Awaited<ReturnType<typeof loadLessonPlan>>

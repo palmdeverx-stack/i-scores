@@ -28,13 +28,17 @@ export async function GET(request: Request) {
 
   const requestedScope = new URL(request.url).searchParams.get('scope');
   const scope =
-    requestedScope === 'review' || requestedScope === 'templates' ? requestedScope : 'mine';
+    requestedScope === 'review' || requestedScope === 'templates' || requestedScope === 'school'
+      ? requestedScope : 'mine';
   const canReview = scope === 'review' ? await canReviewLessonPlans(caller) : false;
   if (scope === 'review' && !canReview) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์ตรวจแผนการสอน' }, { status: 403 });
   }
   if (scope === 'mine' && caller.role !== 'teacher') {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์เข้าถึงแผนส่วนตัว' }, { status: 403 });
+  }
+  if (scope === 'school' && caller.role !== 'school_admin') {
+    return NextResponse.json({ message: 'ไม่มีสิทธิ์เข้าถึงแผนของโรงเรียน' }, { status: 403 });
   }
 
   let query = supabaseAdmin
@@ -53,7 +57,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const caller = await requireLessonPlanFeature(request, ['teacher']);
+  const caller = await requireLessonPlanFeature(request, ['teacher', 'school_admin']);
   if (!(await canAccessTeacherWork(request, caller)))
     return NextResponse.json({ message: 'ไม่มีสิทธิ์ดำเนินการงานนี้' }, { status: 403 });
   if (!caller?.schoolId) {
@@ -75,10 +79,19 @@ export async function POST(request: Request) {
   const assignment = await loadTeacherAssignment(payload.teacher_assignment_id);
   const assignmentSchoolId = (assignment?.classrooms as unknown as { school_id: string } | null)
     ?.school_id;
+  const assignedTeacher = assignment?.teacher as unknown as {
+    school_id: string;
+    role: string;
+    is_active: boolean;
+  } | null;
   if (
     !assignment ||
-    assignment.teacher_id !== caller.sub ||
-    assignmentSchoolId !== caller.schoolId
+    assignmentSchoolId !== caller.schoolId ||
+    (caller.role === 'teacher'
+      ? assignment.teacher_id !== caller.sub
+      : assignedTeacher?.school_id !== caller.schoolId ||
+        assignedTeacher.role !== 'teacher' ||
+        !assignedTeacher.is_active)
   ) {
     return NextResponse.json({ message: 'ไม่พบรายวิชาที่คุณได้รับมอบหมาย' }, { status: 404 });
   }
@@ -89,7 +102,7 @@ export async function POST(request: Request) {
   let curriculum;
   try {
     curriculum = await resolveCurriculumReference(
-      caller,
+      { ...caller, sub: assignment.teacher_id },
       {
         curriculumId: payload.curriculum_id,
         subjectId: payload.subject_id,
@@ -122,7 +135,7 @@ export async function POST(request: Request) {
       indicator_ids: curriculum.indicatorIds,
       learning_outcome_ids: curriculum.learningOutcomeIds,
       school_id: caller.schoolId,
-      teacher_id: caller.sub,
+      teacher_id: assignment.teacher_id,
       saved_tabs: isDraftSave && LESSON_PLAN_DRAFT_TAB_COLUMNS[draftTab] ? [draftTab] : [],
     })
     .select('*')

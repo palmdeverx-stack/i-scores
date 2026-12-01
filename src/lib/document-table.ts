@@ -1,3 +1,17 @@
+export const PP5_TABLE_ATTRIBUTE = 'data-pp5-table';
+const PP5_TABLE_KEYS = [
+  'grade-summary',
+  'attributes-summary',
+  'reading-summary',
+  'assessment-summary',
+  'activity-summary',
+  'student-scores',
+] as const;
+
+export function readPp5TableKey(value: unknown) {
+  return PP5_TABLE_KEYS.find((key) => key === value);
+}
+
 export const DOCUMENT_TABLE_EDGE_ATTRIBUTES = {
   left: 'data-table-left',
   right: 'data-table-right',

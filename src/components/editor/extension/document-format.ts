@@ -3,6 +3,10 @@ import { Mark, Extension } from '@tiptap/react';
 import { readDocumentBulletStyle, DOCUMENT_BULLET_ATTRIBUTE } from 'src/lib/document-bullets';
 import { readDocumentTextStyles, DOCUMENT_PARAGRAPH_FLAGS } from 'src/lib/document-text-format';
 import {
+  readDocumentSectionOrientation,
+  DOCUMENT_SECTION_ORIENTATION_ATTRIBUTE,
+} from 'src/lib/document-page-sections';
+import {
   readDirectiveLine,
   DIRECTIVE_LINE_ATTRIBUTE,
   readDirectiveLineAlignment,
@@ -195,7 +199,23 @@ export const DocumentParagraphFormat = Extension.create({
           },
         },
       },
-      { types: ['paragraph', 'heading'], attributes: { ...spacingAttributes, ...flagAttributes } },
+      {
+        types: ['paragraph', 'heading'],
+        attributes: {
+          ...spacingAttributes,
+          ...flagAttributes,
+          sectionOrientation: {
+            default: null,
+            keepOnSplit: false,
+            parseHTML: (element: HTMLElement) =>
+              readDocumentSectionOrientation(element.getAttribute(DOCUMENT_SECTION_ORIENTATION_ATTRIBUTE)),
+            renderHTML: ({ sectionOrientation }) => {
+              const orientation = readDocumentSectionOrientation(sectionOrientation);
+              return orientation ? { [DOCUMENT_SECTION_ORIENTATION_ATTRIBUTE]: orientation } : {};
+            },
+          },
+        },
+      },
       {
         types: ['bulletList'],
         attributes: {

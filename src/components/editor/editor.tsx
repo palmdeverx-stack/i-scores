@@ -25,14 +25,15 @@ import Backdrop from '@mui/material/Backdrop';
 import FormHelperText from '@mui/material/FormHelperText';
 
 import { DOCUMENT_HEADING_FONT_SIZES } from 'src/lib/document-text-format';
+import { readDocumentSectionOrientation } from 'src/lib/document-page-sections';
 import { readDocumentElectronicSignatures } from 'src/lib/document-electronic-signatures';
 import { documentEditorText, sanitizeDocumentRichText } from 'src/lib/document-rich-text';
-import { DOCUMENT_GARUDA_IMAGE_ALT, DIRECTIVE_SIGNATURE_IMAGE_ALT } from 'src/lib/document-image';
 import {
   PROPOSAL_BLOCK_ID,
   DIRECTIVE_LINE_ATTRIBUTE,
   DIRECTIVE_LINE_ALIGNMENT_ATTRIBUTE,
 } from 'src/lib/document-directive-block';
+import { DOCUMENT_OBEC_LOGO_ALT, DOCUMENT_SCHOOL_LOGO_ALT, DOCUMENT_GARUDA_IMAGE_ALT, DIRECTIVE_SIGNATURE_IMAGE_ALT } from 'src/lib/document-image';
 import {
   DOCUMENT_SIGNATURE_LINE_HEIGHT,
   DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
@@ -118,7 +119,10 @@ export function Editor({
   fullItem = false,
   allowMedia = true,
   documentFormat = false,
+  defaultDocumentFontFamily,
+  defaultDocumentFontSize,
   hideDocumentRulers = false,
+  fitDocumentWidth = false,
   inlineDocument = false,
   additionalExtensions = [],
   onDocumentDateChange,
@@ -137,7 +141,9 @@ export function Editor({
   ...other
 }: EditorProps) {
   const [fullscreen, setFullscreen] = useState(false);
-  const [documentZoom, setDocumentZoom] = useState(100);
+  const [manualZoom, setDocumentZoom] = useState<number>();
+  const [fitZoom, setFitZoom] = useState(100);
+  const documentZoom = manualZoom ?? (fitDocumentWidth ? fitZoom : 100);
   const [rulerUnit, setRulerUnit] = useState<'cm' | 'in'>('cm');
   const [guidePosition, setGuidePosition] = useState<number | null>(null);
   const [activeHeaderPage, setActiveHeaderPage] = useState<number | null>(null);
@@ -337,6 +343,18 @@ export function Editor({
     shouldRerenderOnTransaction: !!rerenderKey,
     onCreate: (context) => {
       if (documentFormat) clearInitialImageSelection(context.editor);
+      if ((defaultDocumentFontFamily || defaultDocumentFontSize) && context.editor.isEditable) {
+        const format = context.editor.getAttributes('documentTextFormat');
+        const fontFamily = format.fontFamily ?? defaultDocumentFontFamily;
+        const fontSize = format.fontSize ?? defaultDocumentFontSize;
+        if (fontFamily !== format.fontFamily || fontSize !== format.fontSize) {
+          context.editor.commands.setMark('documentTextFormat', {
+            ...format,
+            fontFamily,
+            fontSize,
+          });
+        }
+      }
       onCreate?.(context);
     },
     onUpdate: (ctx) => {
@@ -435,6 +453,23 @@ export function Editor({
       };
     },
   });
+  const rulerOrientation = useEditorState({
+    editor,
+    selector: ({ editor: current }) => {
+      if (!documentFormat || !current) return undefined;
+      const { doc, selection } = current.state;
+      let orientation: ReturnType<typeof readDocumentSectionOrientation>;
+      doc.forEach((node, offset) => {
+        if (offset <= selection.from) {
+          orientation = readDocumentSectionOrientation(node.attrs.sectionOrientation) ?? orientation;
+        }
+      });
+      return orientation;
+    },
+  });
+  const rulerPaperWidthCm = rulerOrientation
+    ? rulerOrientation === 'landscape' ? paper.height : paper.width
+    : paperWidthCm;
 
   const handleToggleFullscreen = useCallback(() => {
     editor?.unmount();
@@ -540,6 +575,13 @@ export function Editor({
     if (!viewport) return undefined;
 
     const fitPaper = () => {
+      if (fitDocumentWidth && viewport.clientWidth > 0) {
+        const { paddingLeft, paddingRight } = window.getComputedStyle(viewport);
+        const availableWidth = viewport.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+        const paperWidth = (paperWidthCm * 96) / 2.54;
+        setFitZoom(Math.max(1, Math.min(100, Math.floor((availableWidth / paperWidth) * 100))));
+      }
+
       const screenHeight = window.visualViewport?.height ?? window.innerHeight;
       const top = viewport.getBoundingClientRect().top + (fullscreen ? 0 : window.scrollY);
       const bottom = screenHeight - (fullscreen ? 16 : 0);
@@ -551,6 +593,7 @@ export function Editor({
     };
 
     const resize = new ResizeObserver(fitPaper);
+    if (fitDocumentWidth) resize.observe(viewport);
     if (ruler) resize.observe(ruler);
     const form = viewport.closest('form');
     if (form) resize.observe(form);
@@ -566,7 +609,7 @@ export function Editor({
       window.visualViewport?.removeEventListener('resize', fitPaper);
       viewport.style.removeProperty('--document-paper-viewport-height');
     };
-  }, [editor, fitPaperToViewport, fullscreen]);
+  }, [editor, fitDocumentWidth, fitPaperToViewport, fullscreen, paperWidthCm]);
 
   return (
     <Portal disablePortal={!fullscreen}>
@@ -593,14 +636,20 @@ export function Editor({
             Boolean(documentSidebar) && { containerType: 'inline-size' },
             documentFormat && {
               [`& .${editorClasses.content.root}`]: {
-                px: '36px',
+                px: 'var(--document-viewport-inline-padding, 36px)',
                 py: { xs: 2, sm: 4 },
                 minWidth: 0,
                 overflowX: 'auto',
                 position: 'relative',
                 bgcolor: 'background.neutral',
                 ...(fitPaperToViewport && {
-                  height: 'var(--document-paper-viewport-height, 65dvh)',
+                  height:
+                    fitDocumentWidth && !fullscreen
+                      ? {
+                          xs: `calc(${(paperHeightCm * documentZoom) / 100}cm + 32px)`,
+                          sm: 'var(--document-paper-viewport-height, 65dvh)',
+                        }
+                      : 'var(--document-paper-viewport-height, 65dvh)',
                   flex: '1 0 auto',
                   boxSizing: 'border-box',
                   overflowY: 'auto',
@@ -615,7 +664,7 @@ export function Editor({
                   ...documentHeadingStyles,
                   '& [data-resize-container][data-node="image"]': {
                     mb: '1.25em',
-                    [`&:has(img:is([alt="${DOCUMENT_GARUDA_IMAGE_ALT}"], [alt^="${DOCUMENT_GARUDA_IMAGE_ALT} "]))`]:
+                    [`&:has(img:is([alt="${DOCUMENT_GARUDA_IMAGE_ALT}"], [alt^="${DOCUMENT_GARUDA_IMAGE_ALT} "], [alt="${DOCUMENT_SCHOOL_LOGO_ALT}"], [alt="${DOCUMENT_OBEC_LOGO_ALT}"]))`]:
                       { justifyContent: 'center' },
                     '& [data-resize-wrapper]': { maxWidth: '100%' },
                     '& img': { display: 'block', m: 0, maxWidth: '100%', objectFit: 'contain' },
@@ -684,6 +733,16 @@ export function Editor({
                         `var(--document-cell-fill, ${theme.vars.palette.background.neutral})`,
                       textAlign: 'start',
                     },
+                    '& :is(td, th)[data-cell-vertical-align="middle"]': {
+                      verticalAlign: 'middle',
+                      '& > :first-child': { marginTop: '0 !important' },
+                      '& > :nth-last-child(1 of :not(.column-resize-handle))': {
+                        marginBottom: '0 !important',
+                      },
+                      '& > p:first-of-type': { textBoxTrim: 'trim-start', textBoxEdge: 'text' },
+                      '& > p:last-of-type': { textBoxTrim: 'trim-end', textBoxEdge: 'text' },
+                      '& > p:only-of-type': { textBoxTrim: 'trim-both', textBoxEdge: 'text' },
+                    },
                     '& :is(td, th)[data-cell-vertical-align="bottom"] > :nth-last-child(1 of :not(.column-resize-handle))':
                       {
                         marginBottom: '0 !important',
@@ -692,7 +751,14 @@ export function Editor({
                       textBoxTrim: 'trim-end',
                       textBoxEdge: 'text',
                     },
-                    '& .selectedCell': { bgcolor: 'action.selected' },
+                    '& :is(td, th).selectedCell::after': {
+                      content: '""',
+                      position: 'absolute',
+                      inset: 0,
+                      backgroundColor: 'color-mix(in srgb, var(--palette-primary-main) 28%, transparent)',
+                      pointerEvents: 'none',
+                      zIndex: 1,
+                    },
                     '& tr.document-page-spacer': {
                       display: 'table-row',
                       '& td': { border: 0, p: 0, '&::before': { display: 'none' } },
@@ -736,14 +802,24 @@ export function Editor({
                   },
                 },
               [`& .${editorClasses.content.root} > .tiptap.ProseMirror`]: {
-                width: `${paperWidthCm}cm`,
+                width: 'var(--document-surface-width)',
+                '--document-surface-width': `${paperWidthCm}cm`,
+                '--document-base-paper-width': `${paperWidthCm}cm`,
+                '--document-paper-short-side': `${(paper.width * 96) / 2.54}px`,
+                '--document-paper-long-side': `${(paper.height * 96) / 2.54}px`,
+                '--document-base-orientation': landscape ? 'landscape' : 'portrait',
+                '--document-paper-color': documentPage?.color ?? 'var(--palette-background-paper)',
+                '--document-paper-border': 'var(--palette-divider)',
+                '&:has(> [data-document-layout-orientation="landscape"])': {
+                  '--document-surface-width': `${paper.height}cm`,
+                },
                 '--document-page-height': `${(paperHeightCm * 96) / 2.54}px`,
                 '--document-page-gap': `${DOCUMENT_PAGE_GAP_PX}px`,
                 '--document-page-top-margin': paperTop,
                 '--document-page-top-padding': topPadding,
                 '--document-repeated-header-height': `${headerHeights.repeated}px`,
                 minHeight:
-                  'calc(var(--document-page-count, 1) * (var(--document-page-height) + var(--document-page-gap)) - var(--document-page-gap))',
+                  'var(--document-layout-height, calc(var(--document-page-count, 1) * (var(--document-page-height) + var(--document-page-gap)) - var(--document-page-gap)))',
                 maxWidth: 'none',
                 boxSizing: 'border-box',
                 flexShrink: 0,
@@ -756,10 +832,10 @@ export function Editor({
                   const period = `calc(${height} + var(--document-page-gap))`;
                   const side = `repeating-linear-gradient(to bottom, ${border} 0 ${height}, transparent ${height} ${period})`;
                   const page = `repeating-linear-gradient(to bottom, ${border} 0 1px, ${paperColor} 1px calc(${height} - 1px), ${border} calc(${height} - 1px) ${height}, transparent ${height} ${period})`;
-                  return `${side}, ${side}, ${page}`;
+                  return `var(--document-paper-images, ${side}, ${side}, ${page})`;
                 },
-                backgroundSize: '1px 100%, 1px 100%, 100% 100%',
-                backgroundPosition: 'left top, right top, left top',
+                backgroundSize: 'var(--document-paper-sizes, 1px 100%, 1px 100%, 100% 100%)',
+                backgroundPosition: 'var(--document-paper-positions, left top, right top, left top)',
                 backgroundRepeat: 'no-repeat',
                 paddingBottom: `max(${verticalMargins.bottom}cm, ${footerSpace}px)`,
                 paddingTop: 'var(--document-page-top-padding)',
@@ -768,6 +844,19 @@ export function Editor({
                 paddingLeft: 'var(--document-paper-padding-left)',
                 paddingRight: 'var(--document-paper-padding-right)',
                 position: 'relative',
+                '& > [data-document-section-marker]': { display: 'none' },
+                '& > [data-document-layout-orientation]': {
+                  '--document-section-paper-width': 'var(--document-base-paper-width)',
+                  '--document-section-inset':
+                    'max(0px, calc((var(--document-surface-width) - var(--document-section-paper-width)) / 2))',
+                  marginInline: 'var(--document-section-inset)',
+                },
+                '& > [data-document-layout-orientation="portrait"]': {
+                  '--document-section-paper-width': 'var(--document-paper-short-side)',
+                },
+                '& > [data-document-layout-orientation="landscape"]': {
+                  '--document-section-paper-width': 'var(--document-paper-long-side)',
+                },
                 [`& .${DOCUMENT_SIGNATURE_CONTROLS_CLASS}`]: {
                   position: 'absolute',
                   top: 8,
@@ -893,10 +982,12 @@ export function Editor({
                   position: 'absolute',
                   zIndex: 1,
                   boxSizing: 'border-box',
-                  left: 'max(0px, min(var(--signature-x), calc(100% - var(--signature-width, 3cm))))',
+                  '--signature-clamped-x':
+                    'max(0px, min(var(--signature-x), calc(var(--document-positioned-width, 100%) - var(--signature-width, 3cm))))',
+                  left: 'calc(var(--document-positioned-left, 0px) + var(--signature-clamped-x))',
                   maxWidth:
-                    'calc(100% - max(0px, min(var(--signature-x), calc(100% - var(--signature-width, 3cm)))))',
-                  top: 'calc((min(var(--signature-page), var(--document-page-count, 1)) - 1) * (var(--document-page-height) + var(--document-page-gap)) + min(var(--signature-y), calc(var(--document-page-height) - 2.5cm)))',
+                    'calc(var(--document-positioned-width, 100%) - var(--signature-clamped-x))',
+                  top: 'calc(var(--document-positioned-top, (min(var(--signature-page), var(--document-page-count, 1)) - 1) * (var(--document-page-height) + var(--document-page-gap))) + min(var(--signature-y), calc(var(--document-positioned-height, var(--document-page-height)) - 2.5cm)))',
                   m: 0,
                   [`&[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]`]: {
                     bgcolor: documentPage?.color ?? 'background.paper',
@@ -915,7 +1006,7 @@ export function Editor({
                     content: '""',
                     position: 'absolute',
                     insetBlock: 0,
-                    left: `${guidePosition}%`,
+                    left: `calc((100% - ${rulerPaperWidthCm}cm) / 2 + ${(rulerPaperWidthCm * guidePosition) / 100}cm)`,
                     width: '1px',
                     bgcolor: 'info.main',
                     pointerEvents: 'none',
@@ -967,7 +1058,10 @@ export function Editor({
                     editable && (
                       <DocumentFormatToolbar
                         editor={toolbarEditor ?? editor}
+                        defaultFontFamily={defaultDocumentFontFamily}
+                        defaultFontSize={defaultDocumentFontSize}
                         zoom={documentZoom}
+                        minZoom={fitDocumentWidth ? Math.min(75, fitZoom) : 75}
                         onZoomChange={setDocumentZoom}
                         rulerUnit={rulerUnit}
                         onRulerUnitChange={setRulerUnit}
@@ -1002,7 +1096,7 @@ export function Editor({
                   {documentFormat && !hideDocumentRulers && (
                     <DocumentRuler
                       ref={rulerRef}
-                      paperWidthCm={paperWidthCm}
+                      paperWidthCm={rulerPaperWidthCm}
                       unit={rulerUnit}
                       zoom={documentZoom}
                       margins={editingRegion ? activeMargins : horizontalMargins}
@@ -1056,8 +1150,18 @@ export function Editor({
                   <EditorContent
                     ref={contentRef}
                     onMouseDown={(event) => {
-                      if (documentFormat && event.target === event.currentTarget) {
+                      if (!documentFormat || event.button !== 0 || event.defaultPrevented) return;
+                      if (event.target === event.currentTarget) {
                         event.preventDefault();
+                      } else if (
+                        editor?.isEditable &&
+                        !editor.isFocused &&
+                        event.target instanceof HTMLElement &&
+                        event.target.isContentEditable &&
+                        editor.view.dom.contains(event.target)
+                      ) {
+                        // Focus without scrolling before the browser places the caret on click.
+                        editor.view.focus();
                       }
                     }}
                     spellCheck={false}
@@ -1089,7 +1193,6 @@ export function Editor({
                           ? (topMarginCm) => onHeaderChange({ ...header, topMarginCm })
                           : undefined
                       }
-                      pageHeightCm={paperHeightCm}
                       margins={verticalMargins}
                       onMarginsChange={editable ? documentPage?.onVerticalMarginsChange : undefined}
                     />

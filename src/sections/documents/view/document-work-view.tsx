@@ -76,6 +76,7 @@ import {
   readDocumentSignatureDate,
   readDocumentSignaturePosition,
   DOCUMENT_SIGNATURE_DATE_ATTRIBUTE,
+  DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE,
   DOCUMENT_DIRECTIVE_BLOCK_ATTRIBUTE,
   DOCUMENT_SIGNATURE_POSITION_ATTRIBUTE,
 } from 'src/lib/document-signature-slot';
@@ -1286,6 +1287,21 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
     setDrawSignature(true);
   }
 
+  const pp5ApprovalSlots = isSignatory && preview?.templateSlug === 'pp5'
+    ? actionableSignatureSlots ?? []
+    : [];
+  const pp5DecisionSelector =
+    '[data-document-field="pp5-approve"], [data-document-field="pp5-reject"]';
+  const pp5ApprovalSelector = pp5ApprovalSlots.map((slot) =>
+    `& tr:has([${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}="${slot}"]) :is(${pp5DecisionSelector})`
+  ).join(', ');
+
+  function openDeclineDialog() {
+    complete.reset();
+    setDeclineReason('');
+    setDeclineOpen(true);
+  }
+
   const canArrangeDirectives = Boolean(preview?.canManageWork && canEditWorkDirectives);
   const canShowDocumentCanvas =
     canArrangeDirectives || Boolean(previewContent && !preview?.isIncomingDocument && !originalFile);
@@ -1663,11 +1679,7 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
               color="error"
               aria-haspopup="dialog"
               disabled={pending || detail.isFetching || Boolean(detail.error)}
-              onClick={() => {
-                complete.reset();
-                setDeclineReason('');
-                setDeclineOpen(true);
-              }}
+              onClick={openDeclineDialog}
             >
               {isSignatory ? 'ปฏิเสธ' : declineLabel}
             </Button>
@@ -1970,6 +1982,26 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                         )}
                         <Box
                           onPointerUp={canArrangeDirectives ? openDirectiveToolbar : undefined}
+                          sx={pp5ApprovalSelector ? {
+                            [pp5ApprovalSelector]: {
+                              color: 'primary.main',
+                              cursor: 'pointer',
+                              textDecoration: 'underline',
+                            },
+                          } : undefined}
+                          onClick={pp5ApprovalSlots.length ? (event) => {
+                            if (!(event.target instanceof Element)) return;
+                            const choice = event.target.closest(pp5DecisionSelector);
+                            const row = choice?.closest('tr');
+                            const slot = row?.querySelector(`[${DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE}]`)
+                              ?.getAttribute(DOCUMENT_SIGNATURE_SLOT_ATTRIBUTE);
+                            if (!slot || !pp5ApprovalSlots.includes(slot)) return;
+                            if (choice?.getAttribute('data-document-field') === 'pp5-reject') {
+                              openDeclineDialog();
+                            } else {
+                              openSignatureDialog(slot);
+                            }
+                          } : undefined}
                           onDoubleClick={(event) => {
                             if (!(event.target instanceof Element) || event.target.closest('button')) return;
                             const id = event.target
@@ -1984,7 +2016,12 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                             editable={false}
                             sx={documentBodyTypographySx}
                             value={
-                              previewContent.bodyHtml ??
+                              (pp5ApprovalSlots.length
+                                ? previewContent.bodyHtml?.replace(
+                                    /\[\s*\]\s*อนุมัติ(\s+)\[\s*\]\s*ไม่อนุมัติ/g,
+                                    '<span data-document-field="pp5-approve" data-document-field-label="อนุมัติ" data-document-field-kind="text">[ ] อนุมัติ</span>$1<span data-document-field="pp5-reject" data-document-field-label="ไม่อนุมัติ" data-document-field-kind="text">[ ] ไม่อนุมัติ</span>'
+                                  )
+                                : previewContent.bodyHtml) ??
                               appendDocumentDirectiveBlocks(previewContent, [])
                             }
                             documentSignatures={previewContent.electronicSignatures}
@@ -2250,7 +2287,7 @@ export function DocumentWorkDetailView({ workId }: { workId: string }) {
                           onClick={() => openSignatureDialog(activeSlot)}
                           sx={{ ml: 'auto' }}
                         >
-                          ลงนามเอกสาร
+                          {preview.templateSlug === 'pp5' ? 'อนุมัติและลงนาม' : 'ลงนามเอกสาร'}
                         </Button>
                       ) : null}
                     </Stack>

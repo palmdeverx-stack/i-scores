@@ -5,7 +5,7 @@
   "description": "Next & TypeScript",
   "private": true,
   "scripts": {
-    "dev": "BASELINE_BROWSER_MAPPING_IGNORE_OLD_DATA=true next dev -p 3300",
+    "dev": "BASELINE_BROWSER_MAPPING_IGNORE_OLD_DATA=true next dev --webpack -p 3300",
     "start": "next start -p 3300",
     "build": "BASELINE_BROWSER_MAPPING_IGNORE_OLD_DATA=true next build",
     "lint": "eslint \"src/**/*.{js,jsx,ts,tsx}\"",

@@ -35,11 +35,11 @@ export function Toolbar({
   const toolbarState = useToolbarState(editor);
 
   const chainCommands = () => editor.chain().focus();
+  const divider = <Divider orientation="vertical" flexItem sx={{ height: 16, my: 'auto' }} />;
 
   return (
     <ToolbarRoot
       className={editorClasses.toolbar.root}
-      divider={<Divider orientation="vertical" flexItem sx={{ height: 16, my: 'auto' }} />}
       sx={[
         ...(Array.isArray(sx) ? sx : sx ? [sx] : []),
         !!formatControls && {
@@ -48,187 +48,185 @@ export function Toolbar({
           rowGap: 0.5,
           columnGap: 0.75,
           borderBottom: 0,
-          '& > hr:has(+ [data-toolbar-break]), & > [data-toolbar-break] + hr': { display: 'none' },
         },
       ]}
       {...other}
     >
-      <HeadingBlock editor={editor} isActive={toolbarState.isTextLevel} />
-      {formatControls}
+      <Stack data-toolbar-row divider={divider} sx={{ display: 'contents' }}>
+        <HeadingBlock editor={editor} isActive={toolbarState.isTextLevel} />
+        {formatControls}
 
-      {/* Text styles */}
-      <ToolbarBlock>
-        <ToolbarItem
-          aria-label="Bold (⌘B)"
-          active={toolbarState.isBold}
-          className={editorClasses.toolbar.bold}
-          onClick={() => chainCommands().toggleBold().run()}
-          icon={toolbarIcons.bold}
-        />
-        <ToolbarItem
-          aria-label="Italic (⌘I)"
-          active={toolbarState.isItalic}
-          className={editorClasses.toolbar.italic}
-          onClick={() => chainCommands().toggleItalic().run()}
-          icon={toolbarIcons.italic}
-        />
-        <ToolbarItem
-          aria-label="Underline (⌘U)"
-          active={toolbarState.isUnderline}
-          className={editorClasses.toolbar.underline}
-          onClick={() => chainCommands().toggleUnderline().run()}
-          icon={toolbarIcons.underline}
-        />
-        <ToolbarItem
-          aria-label="Strike (⌘S)"
-          active={toolbarState.isStrike}
-          className={editorClasses.toolbar.strike}
-          onClick={() => chainCommands().toggleStrike().run()}
-          icon={toolbarIcons.strike}
-        />
-      </ToolbarBlock>
-
-      {/* Lists */}
-      <ToolbarBlock>
-        <ToolbarItem
-          aria-label="Bullet list (⌘⇧8)"
-          active={toolbarState.isBulletList}
-          className={editorClasses.toolbar.bulletList}
-          onClick={() => chainCommands().toggleBulletList().run()}
-          icon={toolbarIcons.bulletList}
-        />
-        {formatControls && (
-          <DocumentBulletListMenu editor={editor} active={toolbarState.isBulletList} />
-        )}
-        {formatControls ? (
-          <DocumentOrderedListMenu editor={editor} active={toolbarState.isOrderedList} />
-        ) : (
+        {/* Text styles */}
+        <ToolbarBlock>
           <ToolbarItem
-            aria-label="Ordered list (⌘⇧7)"
-            active={toolbarState.isOrderedList}
-            className={editorClasses.toolbar.orderedList}
-            onClick={() => chainCommands().toggleOrderedList().run()}
-            icon={toolbarIcons.orderedList}
+            aria-label="Bold (⌘B)"
+            active={toolbarState.isBold}
+            className={editorClasses.toolbar.bold}
+            onClick={() => chainCommands().toggleBold().run()}
+            icon={toolbarIcons.bold}
           />
-        )}
-      </ToolbarBlock>
+          <ToolbarItem
+            aria-label="Italic (⌘I)"
+            active={toolbarState.isItalic}
+            className={editorClasses.toolbar.italic}
+            onClick={() => chainCommands().toggleItalic().run()}
+            icon={toolbarIcons.italic}
+          />
+          <ToolbarItem
+            aria-label="Underline (⌘U)"
+            active={toolbarState.isUnderline}
+            className={editorClasses.toolbar.underline}
+            onClick={() => chainCommands().toggleUnderline().run()}
+            icon={toolbarIcons.underline}
+          />
+          <ToolbarItem
+            aria-label="Strike (⌘S)"
+            active={toolbarState.isStrike}
+            className={editorClasses.toolbar.strike}
+            onClick={() => chainCommands().toggleStrike().run()}
+            icon={toolbarIcons.strike}
+          />
+        </ToolbarBlock>
 
-      {formatControls && (
+        {/* Lists */}
+        <ToolbarBlock>
+          <ToolbarItem
+            aria-label="Bullet list (⌘⇧8)"
+            active={toolbarState.isBulletList}
+            className={editorClasses.toolbar.bulletList}
+            onClick={() => chainCommands().toggleBulletList().run()}
+            icon={toolbarIcons.bulletList}
+          />
+          {formatControls && (
+            <DocumentBulletListMenu editor={editor} active={toolbarState.isBulletList} />
+          )}
+          {formatControls ? (
+            <DocumentOrderedListMenu editor={editor} active={toolbarState.isOrderedList} />
+          ) : (
+            <ToolbarItem
+              aria-label="Ordered list (⌘⇧7)"
+              active={toolbarState.isOrderedList}
+              className={editorClasses.toolbar.orderedList}
+              onClick={() => chainCommands().toggleOrderedList().run()}
+              icon={toolbarIcons.orderedList}
+            />
+          )}
+        </ToolbarBlock>
+      </Stack>
+
+      {formatControls ? (
         <Box data-toolbar-break aria-hidden sx={{ flexBasis: '100%', height: 0 }} />
+      ) : (
+        divider
       )}
 
-      {/* Text alignment */}
-      <ToolbarBlock>
-        <TextAlignmentControls editor={editor} isAlign={toolbarState.isAlign} />
-      </ToolbarBlock>
+      <Stack data-toolbar-row divider={divider} sx={{ display: 'contents' }}>
+        {/* Text alignment */}
+        <ToolbarBlock>
+          <TextAlignmentControls editor={editor} isAlign={toolbarState.isAlign} />
+        </ToolbarBlock>
 
-      {/* Code - Code block */}
-      {fullItem && (
+        {/* Code - Code block */}
+        {fullItem && (
+          <ToolbarBlock>
+            <ToolbarItem
+              aria-label="Code (⌘E)"
+              active={toolbarState.isCode}
+              className={editorClasses.toolbar.code}
+              onClick={() => chainCommands().toggleCode().run()}
+              icon={toolbarIcons.code}
+            />
+            <ToolbarItem
+              aria-label="Code block (⌘⌥C)"
+              active={toolbarState.isCodeBlock}
+              className={editorClasses.toolbar.codeBlock}
+              onClick={() => chainCommands().toggleCodeBlock().run()}
+              icon={toolbarIcons.codeBlock}
+            />
+          </ToolbarBlock>
+        )}
+
+        {/* Blockquote - Horizontal rule */}
+        {fullItem && (
+          <ToolbarBlock>
+            <ToolbarItem
+              aria-label="Blockquote (⌘⇧B)"
+              active={toolbarState.isBlockquote}
+              className={editorClasses.toolbar.blockquote}
+              onClick={() => chainCommands().toggleBlockquote().run()}
+              icon={toolbarIcons.blockquote}
+            />
+            <ToolbarItem
+              aria-label="Horizontal rule"
+              className={editorClasses.toolbar.hr}
+              onClick={() => chainCommands().setHorizontalRule().run()}
+              icon={toolbarIcons.horizontalRule}
+            />
+          </ToolbarBlock>
+        )}
+
+        {/* Link - Image */}
+        {allowMedia && (
+          <ToolbarBlock>
+            <LinkBlock
+              editor={editor}
+              active={toolbarState.isLink}
+              linkIcon={toolbarIcons.link}
+              unlinkIcon={toolbarIcons.unlink}
+            />
+            <ImageBlock editor={editor} icon={toolbarIcons.image} />
+          </ToolbarBlock>
+        )}
+
+        {/* Hard break - Clear format */}
         <ToolbarBlock>
           <ToolbarItem
-            aria-label="Code (⌘E)"
-            active={toolbarState.isCode}
-            className={editorClasses.toolbar.code}
-            onClick={() => chainCommands().toggleCode().run()}
-            icon={toolbarIcons.code}
+            aria-label="Hard break (⇧Enter)"
+            className={editorClasses.toolbar.hardBreak}
+            onClick={() => chainCommands().setHardBreak().run()}
+            icon={toolbarIcons.hardBreak}
           />
           <ToolbarItem
-            aria-label="Code block (⌘⌥C)"
-            active={toolbarState.isCodeBlock}
-            className={editorClasses.toolbar.codeBlock}
-            onClick={() => chainCommands().toggleCodeBlock().run()}
-            icon={toolbarIcons.codeBlock}
+            aria-label="Clear format (⌘⇧X)"
+            className={editorClasses.toolbar.clear}
+            onClick={() => chainCommands().clearNodes().unsetAllMarks().run()}
+            icon={toolbarIcons.clear}
           />
         </ToolbarBlock>
-      )}
 
-      {/* Blockquote - Horizontal rule */}
-      {fullItem && (
+        {/* Undo - Redo */}
+        {fullItem && (
+          <ToolbarBlock>
+            <ToolbarItem
+              aria-label="Undo (⌘Z)"
+              disabled={!toolbarState.canUndo}
+              className={editorClasses.toolbar.undo}
+              onClick={() => chainCommands().undo().run()}
+              icon={toolbarIcons.undo}
+            />
+            <ToolbarItem
+              aria-label="Redo (⌘⇧Z)"
+              disabled={!toolbarState.canRedo}
+              className={editorClasses.toolbar.redo}
+              onClick={() => chainCommands().redo().run()}
+              icon={toolbarIcons.redo}
+            />
+          </ToolbarBlock>
+        )}
+
+        {formatControls && toolbarState.isTable && <DocumentTableFormat editor={editor} />}
+
+        {/* Fullscreen */}
         <ToolbarBlock>
           <ToolbarItem
-            aria-label="Blockquote (⌘⇧B)"
-            active={toolbarState.isBlockquote}
-            className={editorClasses.toolbar.blockquote}
-            onClick={() => chainCommands().toggleBlockquote().run()}
-            icon={toolbarIcons.blockquote}
-          />
-          <ToolbarItem
-            aria-label="Horizontal rule"
-            className={editorClasses.toolbar.hr}
-            onClick={() => chainCommands().setHorizontalRule().run()}
-            icon={toolbarIcons.horizontalRule}
+            aria-label="Fullscreen"
+            active={fullscreen}
+            className={editorClasses.toolbar.fullscreen}
+            onClick={onToggleFullscreen}
+            icon={fullscreen ? toolbarIcons.fullscreen : toolbarIcons.exitFullscreen}
           />
         </ToolbarBlock>
-      )}
-
-      {/* Link - Image */}
-      {allowMedia && (
-        <ToolbarBlock>
-          <LinkBlock
-            editor={editor}
-            active={toolbarState.isLink}
-            linkIcon={toolbarIcons.link}
-            unlinkIcon={toolbarIcons.unlink}
-          />
-          <ImageBlock editor={editor} icon={toolbarIcons.image} />
-        </ToolbarBlock>
-      )}
-
-      {/* Hard break - Clear format */}
-      <ToolbarBlock>
-        <ToolbarItem
-          aria-label="Hard break (⇧Enter)"
-          className={editorClasses.toolbar.hardBreak}
-          onClick={() => chainCommands().setHardBreak().run()}
-          icon={toolbarIcons.hardBreak}
-        />
-        <ToolbarItem
-          aria-label="Clear format (⌘⇧X)"
-          className={editorClasses.toolbar.clear}
-          onClick={() => chainCommands().clearNodes().unsetAllMarks().run()}
-          icon={toolbarIcons.clear}
-        />
-      </ToolbarBlock>
-
-      {/* Undo - Redo */}
-      {fullItem && (
-        <ToolbarBlock>
-          <ToolbarItem
-            aria-label="Undo (⌘Z)"
-            disabled={!toolbarState.canUndo}
-            className={editorClasses.toolbar.undo}
-            onClick={() => chainCommands().undo().run()}
-            icon={toolbarIcons.undo}
-          />
-          <ToolbarItem
-            aria-label="Redo (⌘⇧Z)"
-            disabled={!toolbarState.canRedo}
-            className={editorClasses.toolbar.redo}
-            onClick={() => chainCommands().redo().run()}
-            icon={toolbarIcons.redo}
-          />
-        </ToolbarBlock>
-      )}
-
-      {formatControls && (
-        <Box
-          aria-hidden={!toolbarState.isTable}
-          sx={{ visibility: toolbarState.isTable ? 'visible' : 'hidden' }}
-        >
-          <DocumentTableFormat editor={editor} />
-        </Box>
-      )}
-
-      {/* Fullscreen */}
-      <ToolbarBlock>
-        <ToolbarItem
-          aria-label="Fullscreen"
-          active={fullscreen}
-          className={editorClasses.toolbar.fullscreen}
-          onClick={onToggleFullscreen}
-          icon={fullscreen ? toolbarIcons.fullscreen : toolbarIcons.exitFullscreen}
-        />
-      </ToolbarBlock>
+      </Stack>
     </ToolbarRoot>
   );
 }

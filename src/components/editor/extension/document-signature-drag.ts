@@ -8,6 +8,8 @@ import { Plugin, PluginKey, NodeSelection } from '@tiptap/pm/state';
 import { PROPOSAL_BLOCK_ID, isProposalSignatureLine } from 'src/lib/document-directive-block';
 import { readDocumentBlockKey, readDocumentSignatureSlot, readDocumentDirectiveBlock, DOCUMENT_MEMO_SIGNATURE_PLACEHOLDER } from 'src/lib/document-signature-slot';
 
+import { readEditorPageRects } from './document-pagination';
+
 export const DOCUMENT_SIGNATURE_ACTION_EVENT = 'document-signature-actions';
 
 export type DocumentSignatureActionTarget = {
@@ -73,24 +75,23 @@ function getPlacement(
 
   const paper = view.dom.getBoundingClientRect();
   const css = getComputedStyle(view.dom);
-  const width = parseFloat(css.width);
-  const scale = paper.width / width;
-  const pageHeight = parseFloat(css.getPropertyValue('--document-page-height'));
-  const gap = parseFloat(css.getPropertyValue('--document-page-gap'));
-  const pageCount = Number(css.getPropertyValue('--document-page-count')) || 1;
-  if (!Number.isFinite(scale) || scale <= 0 || !pageHeight || !Number.isFinite(gap))
-    return undefined;
-
-  const period = pageHeight + gap;
+  const surfaceWidth = parseFloat(css.width);
+  const scale = paper.width / surfaceWidth;
+  if (!Number.isFinite(scale) || scale <= 0) return undefined;
+  const pages = readEditorPageRects(css);
   const yInDocument = Math.max(0, (clientY - paper.top) / scale);
-  const pageIndex = Math.min(pageCount - 1, Math.floor(yInDocument / period));
+  const pageIndex = pages.findLastIndex(({ top }) => top <= yInDocument);
+  const page = pages[pageIndex];
+  if (!page?.height || !page.width) return undefined;
+  const { top: pageTop, height: pageHeight, width } = page;
+  const pageLeft = paper.left + ((surfaceWidth - width) / 2) * scale;
   const bounds = block.getBoundingClientRect();
   const blockWidth = Math.min(width, bounds.width / scale);
   const blockHeight = bounds.height / scale;
   const maxX = Math.max(0, width - blockWidth);
   const maxY = Math.max(0, pageHeight - Math.max(blockHeight, 2.5 * PX_PER_CM));
-  const rawX = Math.max(0, Math.min(maxX, (clientX - paper.left) / scale));
-  const rawY = Math.max(0, Math.min(maxY, yInDocument - pageIndex * period));
+  const rawX = Math.max(0, Math.min(maxX, (clientX - pageLeft) / scale));
+  const rawY = Math.max(0, Math.min(maxY, yInDocument - pageTop));
   const centerX = (width - blockWidth) / 2;
   const centerY = (pageHeight - blockHeight) / 2;
   const centeredX = snapToCenter && Math.abs(rawX - centerX) * scale <= CENTER_SNAP_DISTANCE_PX;
@@ -106,9 +107,9 @@ function getPlacement(
   return {
     node,
     position,
-    paper,
+    paper: { top: paper.top, left: pageLeft, right: pageLeft + width * scale, width: width * scale },
     scale,
-    pageTop: pageIndex * period,
+    pageTop,
     pageHeight,
     x,
     y,

@@ -204,17 +204,20 @@ export function LessonPlanFormView({
   catalogTemplateId,
   catalogSourceTemplateId,
   newCatalogTemplate = false,
+  adminMode = false,
 }: {
   lessonPlanId?: string;
   templateId?: string;
   catalogTemplateId?: string;
   catalogSourceTemplateId?: string;
   newCatalogTemplate?: boolean;
+  adminMode?: boolean;
 }) {
   const isTemplateMode = Boolean(catalogTemplateId) || newCatalogTemplate;
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuthContext();
+  const lessonPlanPaths = adminMode ? paths.admin.lessonPlans : paths.teacher.lessonPlans;
   const initializedPlanId = useRef<string | null>(null);
   const initializedTemplateId = useRef<string | null>(null);
   const initializedCatalogTemplateId = useRef<string | null>(null);
@@ -377,7 +380,7 @@ export function LessonPlanFormView({
   }, [evaluationStudents, getValues, navigationValues.templateSectionContents, setValue]);
 
   const optionsQuery = useQuery({
-    queryKey: ['lesson-plan-options'],
+    queryKey: ['lesson-plan-options', user?.school_id, user?.id],
     queryFn: listLessonPlanOptions,
   });
   const planQuery = useQuery({
@@ -506,7 +509,7 @@ export function LessonPlanFormView({
   }, [planQuery.data, reset]);
 
   useEffect(() => {
-    if (isTemplateMode || lessonPlanId || initializedTeacherNameDefault.current || !user) return;
+    if (adminMode || isTemplateMode || lessonPlanId || initializedTeacherNameDefault.current || !user) return;
     initializedTeacherNameDefault.current = true;
     if (getValues('templateSectionContents.cover.teacherName' as any)) return;
     const teacherName =
@@ -516,15 +519,15 @@ export function LessonPlanFormView({
         shouldDirty: false,
       });
     }
-  }, [getValues, isTemplateMode, lessonPlanId, setValue, user]);
+  }, [adminMode, getValues, isTemplateMode, lessonPlanId, setValue, user]);
 
   useEffect(() => {
-    if (isTemplateMode || !user || (lessonPlanId && !planQuery.data)) return;
+    if (adminMode || isTemplateMode || !user || (lessonPlanId && !planQuery.data)) return;
     const field = 'templateSectionContents.cover.teacherPosition' as const;
     if (getValues(field) === undefined) {
       setValue(field, user.position_title?.trim() || 'ครู', { shouldDirty: false });
     }
-  }, [getValues, isTemplateMode, lessonPlanId, planQuery.data, setValue, user]);
+  }, [adminMode, getValues, isTemplateMode, lessonPlanId, planQuery.data, setValue, user]);
 
   useEffect(() => {
     if (!templateId || lessonPlanId || initializedTemplateId.current === templateId) return;
@@ -814,13 +817,13 @@ export function LessonPlanFormView({
               current ? { ...current, ...savedPlan } : savedPlan
           );
         } else {
-          router.replace(paths.teacher.lessonPlans.edit(savedPlan.id));
+          router.replace(lessonPlanPaths.edit(savedPlan.id));
         }
         return;
       }
 
       toast.success(lessonPlanId ? 'บันทึกเวอร์ชันใหม่แล้ว' : 'สร้างแผนการสอนแล้ว');
-      router.push(paths.teacher.lessonPlans.root);
+      router.push(lessonPlanPaths.root);
     },
   });
 
@@ -921,9 +924,17 @@ export function LessonPlanFormView({
       setCoverValue('gradeLevel', assignment?.classroom?.grade_level ?? '');
       setCoverValue('semester', assignment?.semester?.name ?? '');
       setCoverValue('academicYear', assignment?.classroom?.academic_year?.year ?? '');
+      if (adminMode) {
+        const teacher = assignment?.teacher;
+        setCoverValue(
+          'teacherName',
+          [teacher?.first_name, teacher?.last_name].filter(Boolean).join(' ') || teacher?.username || ''
+        );
+        setCoverValue('teacherPosition', teacher?.position_title?.trim() || (teacher ? 'ครู' : ''));
+      }
       if (!templateId) applyCurriculum(assignmentId);
     },
-    [applyCurriculum, getValues, optionsQuery.data, setValue, templateId]
+    [adminMode, applyCurriculum, getValues, optionsQuery.data, setValue, templateId]
   );
 
   const selectUnit = useCallback(
@@ -1414,7 +1425,7 @@ export function LessonPlanFormView({
 
   const returnPath = isTemplateMode
     ? paths.teacher.lessonPlans.templates
-    : paths.teacher.lessonPlans.root;
+    : lessonPlanPaths.root;
 
   return (
     <Container
@@ -1557,7 +1568,12 @@ export function LessonPlanFormView({
                 isTemplateMode={isTemplateMode}
                 isEditable={isEditable}
                 isSaving={saveMutation.isPending}
-                assignmentOptions={optionsQuery.data ?? []}
+                showAssignmentTeacher={adminMode}
+                assignmentOptions={
+                  adminMode && planQuery.data
+                    ? (optionsQuery.data ?? []).filter(({ teacher_id }) => teacher_id === planQuery.data.teacher_id)
+                    : optionsQuery.data ?? []
+                }
                 selectedAssignment={selectedAssignment}
                 onSelectAssignment={selectAssignment}
                 onSelectUnit={selectUnit}

@@ -4,8 +4,6 @@ import { MasterItemListView } from 'src/sections/master-data/components/master-i
 
 import {
   listDocumentTypes,
-  createDocumentType,
-  deleteDocumentType,
   updateDocumentType,
 } from '../document-type-actions';
 
@@ -20,10 +18,8 @@ export function DocumentTypeListView() {
       showApprovalRoute
       showSortOrder={false}
       queryKey={['document-types']}
-      listItems={listDocumentTypes}
-      createItem={createDocumentType}
+      listItems={() => listDocumentTypes()}
       updateItem={updateDocumentType}
-      deleteItem={deleteDocumentType}
     />
   );
 }

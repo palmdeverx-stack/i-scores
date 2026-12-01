@@ -21,6 +21,7 @@ import {
   Text as PdfText,
 } from '@react-pdf/renderer';
 
+import { splitDocumentPageNodes } from 'src/lib/document-page-sections';
 import { applyIssuedNumberToHtml } from 'src/lib/document-number-field';
 import { mapMemoPageLabels, stripEmptyMemoLabels } from 'src/lib/document-memo-labels';
 import {
@@ -33,7 +34,9 @@ import {
   DOCUMENT_BULLET_MARKER_PATHS,
 } from 'src/lib/document-bullets';
 import {
+  DOCUMENT_OBEC_LOGO_ALT,
   readDocumentImageSource,
+  DOCUMENT_SCHOOL_LOGO_ALT,
   DOCUMENT_GARUDA_IMAGE_ALT,
   readDocumentImageDimension,
   DIRECTIVE_SIGNATURE_IMAGE_ALT,
@@ -253,7 +256,11 @@ function renderBlock(
     if (!src || !width || !height) return null;
     const scale = Math.min(CSS_PX_TO_POINTS, availableWidth / width, 320 / height);
     const alt = attrs.find(({ name }) => name === 'alt')?.value;
-    const garuda = alt === DOCUMENT_GARUDA_IMAGE_ALT || alt?.startsWith(`${DOCUMENT_GARUDA_IMAGE_ALT} `);
+    const centered =
+      alt === DOCUMENT_SCHOOL_LOGO_ALT ||
+      alt === DOCUMENT_OBEC_LOGO_ALT ||
+      alt === DOCUMENT_GARUDA_IMAGE_ALT ||
+      alt?.startsWith(`${DOCUMENT_GARUDA_IMAGE_ALT} `);
     return (
       <Image
         key={key}
@@ -261,7 +268,7 @@ function renderBlock(
         style={{
           width: width * scale,
           height: height * scale,
-          alignSelf: garuda ? 'center' : undefined,
+          alignSelf: centered ? 'center' : undefined,
           marginBottom: cellBoundary?.last
             ? 0
             : DEFAULT_DOCUMENT_FONT_SIZE * 1.25 * CSS_PX_TO_POINTS,
@@ -790,6 +797,27 @@ export function EditableDocumentPdf({
       : parseFragment(
           stripEmptyMemoLabels(applyIssuedNumberToHtml(content.bodyHtml, documentNumber))
         ).childNodes;
+  const sections = bodyNodes
+    ? splitDocumentPageNodes(bodyNodes)
+    : [{ orientation: undefined, nodes: undefined }];
+  return (
+    <Document title={title} author={content.schoolName} language="th">
+      {sections.map((section, index) =>
+        renderDocumentSection(content, template, section.nodes, section.orientation, index, bodyNodes)
+      )}
+    </Document>
+  );
+}
+
+function renderDocumentSection(
+  content: DocumentContent,
+  template: SchoolDocumentTemplate | undefined,
+  bodyNodes: RichNode[] | undefined,
+  orientation: DocumentContent['pageOrientation'],
+  sectionIndex: number,
+  allBodyNodes: RichNode[] | undefined
+) {
+  const documentNumber = toThaiDigits(content.documentNumber.trim());
   const documentLines =
     bodyNodes?.map(documentNodeText).join('\n') ?? stripEmptyMemoLabels(content.body);
   const isNumberLine = (line: string) => {
@@ -804,8 +832,8 @@ export function EditableDocumentPdf({
     return (node.tagName === 'p' && isNumberLine(documentNodeText(node))) ||
       node.childNodes.some(hasNumberParagraph);
   }
-  const hasNumberLine = bodyNodes
-    ? bodyNodes.some(hasNumberParagraph)
+  const hasNumberLine = allBodyNodes
+    ? allBodyNodes.some(hasNumberParagraph)
     : documentLines.split('\n').some(isNumberLine);
 
   const margin = content.pageMargin ?? 'template';
@@ -819,14 +847,15 @@ export function EditableDocumentPdf({
     margin,
     content.pageHorizontalMargins ?? undefined
   );
-  const landscape = content.pageOrientation
-    ? content.pageOrientation === 'landscape'
+  const pageOrientation = orientation ?? content.pageOrientation;
+  const landscape = pageOrientation
+    ? pageOrientation === 'landscape'
     : template?.paper === 'A4 แนวนอน';
   const size = content.pageSize ?? 'A4';
   const paper = DOCUMENT_PAPER_SIZES[size];
   const paperWidth = landscape ? paper.height : paper.width;
   const paperHeight = landscape ? paper.width : paper.height;
-  const positionedBlocks = (bodyNodes ?? []).flatMap((node, index) => {
+  const positionedBlocks = (allBodyNodes ?? bodyNodes ?? []).flatMap((node, index) => {
     if (!tree.isElementNode(node) || node.tagName !== 'p') return [];
     const attributes = tree.getAttrList(node);
     const slot = readDocumentSignatureSlot(
@@ -842,7 +871,7 @@ export function EditableDocumentPdf({
       ? [{ node, index, position, isSignature: Boolean(slot) }]
       : [];
   });
-  const positionedBlockIndices = new Set(positionedBlocks.map(({ index }) => index));
+  const positionedNodes = new Set<RichNode>(positionedBlocks.map(({ node }) => node));
   const signatures = readDocumentElectronicSignatures(content.electronicSignatures);
 
   function renderBodyBlock(
@@ -964,8 +993,8 @@ export function EditableDocumentPdf({
       ? footerInset + DOCUMENT_FOOTER_NUMBER_SPACE_PX * CSS_PX_TO_POINTS
       : 0;
   return (
-    <Document title={title} author={content.schoolName} language="th">
       <Page
+        key={sectionIndex}
         size={size}
         orientation={landscape ? 'landscape' : 'portrait'}
         style={[
@@ -1137,7 +1166,7 @@ export function EditableDocumentPdf({
             }}
           />
         )}
-        {documentNumber && !hasNumberLine && (
+        {sectionIndex === 0 && documentNumber && !hasNumberLine && (
           <Text style={{ marginBottom: DEFAULT_DOCUMENT_PARAGRAPH_AFTER * CSS_PX_TO_POINTS }}>
             เลขที่ {documentNumber}
           </Text>
@@ -1179,7 +1208,7 @@ export function EditableDocumentPdf({
         ))}
         {bodyNodes
           ? bodyNodes.map((node, index) =>
-              positionedBlockIndices.has(index)
+              positionedNodes.has(node)
                 ? null
                 : renderBodyBlock(node, index, availableWidth, {
                     left: horizontal.left * CM_TO_POINTS,
@@ -1195,6 +1224,5 @@ export function EditableDocumentPdf({
                 </Text>
               ))}
       </Page>
-    </Document>
   );
 }

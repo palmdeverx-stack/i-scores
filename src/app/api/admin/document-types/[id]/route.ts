@@ -1,17 +1,17 @@
 import { z } from 'zod';
 import { NextResponse } from 'next/server';
 
-import { requireRole } from 'src/lib/auth-token';
 import { supabaseAdmin } from 'src/lib/supabase-admin';
 import { UpdateDocumentTypeSchema, DOCUMENT_TYPE_ADMIN_FIELDS } from 'src/lib/document-types';
 
 import { validateApprovalRoute } from '../approval-route';
+import { documentTypeSchoolScope } from '../school-scope';
 
 type RouteParams = { params: Promise<{ id: string }> };
 
 export async function PATCH(request: Request, { params }: RouteParams) {
-  const caller = requireRole(request, ['school_admin']);
-  if (!caller?.schoolId) {
+  const schoolId = documentTypeSchoolScope(request);
+  if (!schoolId) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์เข้าถึง' }, { status: 403 });
   }
 
@@ -21,8 +21,9 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return NextResponse.json({ message: 'ข้อมูลประเภทเอกสารไม่ถูกต้อง' }, { status: 400 });
   }
 
-  const { nameTh, nameEn, description, sourceRule, approvalRoute, sortOrder, isActive } = result.data;
-  const invalidRoute = await validateApprovalRoute(caller.schoolId, approvalRoute);
+  const { nameTh, nameEn, description, sourceRule, approvalRoute, sortOrder, isActive } =
+    result.data;
+  const invalidRoute = await validateApprovalRoute(schoolId, approvalRoute);
   if (invalidRoute) return invalidRoute;
 
   const { data, error } = await supabaseAdmin
@@ -36,7 +37,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       sort_order: sortOrder,
       is_active: isActive,
     })
-    .eq('school_id', caller.schoolId)
+    .eq('school_id', schoolId)
     .eq('id', id)
     .select(DOCUMENT_TYPE_ADMIN_FIELDS)
     .maybeSingle();
@@ -56,8 +57,8 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 }
 
 export async function DELETE(request: Request, { params }: RouteParams) {
-  const caller = requireRole(request, ['school_admin']);
-  if (!caller?.schoolId) {
+  const schoolId = documentTypeSchoolScope(request, true);
+  if (!schoolId) {
     return NextResponse.json({ message: 'ไม่มีสิทธิ์เข้าถึง' }, { status: 403 });
   }
 
@@ -69,14 +70,19 @@ export async function DELETE(request: Request, { params }: RouteParams) {
   const { data, error } = await supabaseAdmin
     .from('school_document_types')
     .delete()
-    .eq('school_id', caller.schoolId)
+    .eq('school_id', schoolId)
     .eq('id', id)
-    .eq('is_system', false)
     .select('id')
     .maybeSingle();
 
   if (error) {
-    return NextResponse.json({ message: 'ไม่สามารถลบประเภทเอกสารได้' }, { status: 500 });
+    return NextResponse.json(
+      {
+        message:
+          error.code === '23503' ? 'ประเภทเอกสารนี้ยังถูกใช้งานอยู่' : 'ไม่สามารถลบประเภทเอกสารได้',
+      },
+      { status: error.code === '23503' ? 409 : 500 }
+    );
   }
   if (!data) {
     return NextResponse.json({ message: 'ไม่พบประเภทเอกสารที่ลบได้' }, { status: 404 });

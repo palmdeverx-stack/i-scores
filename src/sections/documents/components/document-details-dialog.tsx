@@ -19,11 +19,12 @@ import ListItemText from '@mui/material/ListItemText';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 
-import { allowsExternalOrganizations } from 'src/lib/document-types';
 import { DOCUMENT_CONTACT_GROUP_OPTIONS_QUERY_KEY } from 'src/lib/document-contact-groups';
+import { allowsExternalOrganizations, SYSTEM_TEMPLATE_DEFAULT_TYPE_NAMES } from 'src/lib/document-types';
 import {
   isCustomDocumentField,
   getDocumentFieldPrompt,
+  isDocumentOrderIssuerField,
   getDocumentFieldPresentation,
 } from 'src/lib/document-fields';
 
@@ -79,6 +80,7 @@ export function DocumentDetailsDialog({
   memo,
   showPurpose = false,
   templateMode = false,
+  systemTemplateEditor = false,
   slugLocked = false,
   showHeadingFields = true,
   focusedHeadingKey,
@@ -96,6 +98,7 @@ export function DocumentDetailsDialog({
   memo: boolean;
   showPurpose?: boolean;
   templateMode?: boolean;
+  systemTemplateEditor?: boolean;
   slugLocked?: boolean;
   showHeadingFields?: boolean;
   focusedHeadingKey?: string;
@@ -208,6 +211,7 @@ export function DocumentDetailsDialog({
           ...(templateMode
             ? (['templateUrlSlug', 'content.documentNumber'] as const)
             : (['content.documentTypeId'] as const)),
+          ...(systemTemplateEditor ? (['content.defaultDocumentTypeName'] as const) : []),
           'content.documentDate',
           'content.subject',
           'content.urgencyLevel',
@@ -301,6 +305,26 @@ export function DocumentDetailsDialog({
                 disabled={slugLocked || saving}
                 helperText={slugLocked ? 'ใช้ใน URL ของแม่แบบ' : 'เว้นว่างเพื่อใช้ UUID อัตโนมัติ'}
                 sx={{ gridColumn: '1 / -1' }}
+              />
+            )}
+            {systemTemplateEditor && (
+              <Field.Autocomplete
+                name="content.defaultDocumentTypeName"
+                size="small"
+                label="ประเภทเอกสารเริ่มต้น"
+                freeSoloText
+                forcePopupIcon
+                options={SYSTEM_TEMPLATE_DEFAULT_TYPE_NAMES.map((name) => ({ id: name, name }))}
+                disabled={readOnly || saving}
+                helperText="เลือกหรือพิมพ์ชื่อประเภทที่เปิดใช้งานในโรงเรียน"
+                slotProps={{ textfield: { slotProps: { htmlInput: { maxLength: 200 } } } }}
+              />
+            )}
+            {systemTemplateEditor && (
+              <Field.Checkbox
+                name="content.marketplaceFree"
+                label="เปิดให้สร้างฟรีใน Marketplace"
+                disabled={readOnly || saving}
               />
             )}
             {!templateMode && (
@@ -619,11 +643,13 @@ export function DocumentDetailsDialog({
                 source={fieldFor('department')?.optionSource}
                 schoolId={schoolId}
                 disabled={readOnly || saving}
+                editableText
               >
                 <Field.Text
                   name="content.department"
                   id={fieldId('department')}
                   label={fieldLabel('department', 'ส่วนราชการ / หน่วยงาน')}
+                  disabled={readOnly || saving}
                 />
               </DocumentMasterFieldInput>
             )}
@@ -672,16 +698,29 @@ export function DocumentDetailsDialog({
                   tabIndex={-1}
                   sx={kind === 'textarea' ? { gridColumn: '1 / -1' } : undefined}
                 >
-                  <DocumentCustomFieldInput
-                    name={name}
-                    label={label}
-                    kind={kind}
-                    source={field.optionSource}
-                    dateDisplay={field.dateDisplay}
-                    schoolId={schoolId}
-                    disabled={readOnly || saving}
-                    onDateChange={(date) => setValue(name, date, { shouldDirty: true })}
-                  />
+                  {isDocumentOrderIssuerField(field) ? (
+                    <DocumentMasterFieldInput
+                      name={name}
+                      label={label}
+                      source={field.optionSource}
+                      schoolId={schoolId}
+                      disabled={readOnly || saving}
+                      editableText
+                    >
+                      <Field.Text name={name} label={label} disabled={readOnly || saving} />
+                    </DocumentMasterFieldInput>
+                  ) : (
+                    <DocumentCustomFieldInput
+                      name={name}
+                      label={label}
+                      kind={kind}
+                      source={field.optionSource}
+                      dateDisplay={field.dateDisplay}
+                      schoolId={schoolId}
+                      disabled={readOnly || saving}
+                      onDateChange={(date) => setValue(name, date, { shouldDirty: true })}
+                    />
+                  )}
                 </Box>
               );
             })}
@@ -705,7 +744,7 @@ export function DocumentDetailsDialog({
             type="submit"
             variant="contained"
             size="medium"
-            color={readOnly ? 'inherit' : 'primary'}
+            color="primary"
             sx={{ minWidth: 88 }}
             disabled={saving}
             loading={saving}

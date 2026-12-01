@@ -124,6 +124,7 @@ function setup({
             getSsoConfig: () => ({
               secret: 'server-only-secret',
               callback: 'https://e-kru.com/auth/marketplace/callback',
+              issuer: 'https://e-kru-marketplace.com',
             }),
           };
         throw new Error(name);

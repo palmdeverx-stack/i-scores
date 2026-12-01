@@ -8,7 +8,6 @@ import { getClientIp, isSignInAllowed } from 'src/lib/auth-rate-limit';
 import {
   ssoHash,
   ssoSecret,
-  SSO_ISSUER,
   SSO_COOKIE,
   SSO_HEADERS,
   getSsoConfig,
@@ -17,6 +16,7 @@ import {
   ssoCookieOptions,
   SSO_PENDING_COOKIE,
   MarketplaceSsoError,
+  matchesSsoRequestUrl,
 } from 'src/lib/marketplace-sso-crypto';
 
 import { safeInternalPath } from 'src/auth/utils/safe-internal-path';
@@ -24,7 +24,7 @@ import { safeInternalPath } from 'src/auth/utils/safe-internal-path';
 export async function GET(request: NextRequest) {
   try {
     const config = getSsoConfig();
-    if (request.nextUrl.origin !== config.origin) throw new MarketplaceSsoError('wrong_origin');
+    if (!matchesSsoRequestUrl(request, config.origin)) throw new MarketplaceSsoError('wrong_origin');
     if (!(await isSignInAllowed(request, `marketplace-sso:${getClientIp(request)}`)))
       throw new MarketplaceSsoError('rate_limited', 429);
     const raw = request.nextUrl.searchParams.get('returnTo');
@@ -33,12 +33,18 @@ export async function GET(request: NextRequest) {
     const state = ssoSecret();
     const verifier = ssoSecret();
     const id = randomUUID();
-    const expiresAt = Date.now() + 300000;
+    const createdAt = Date.now();
+    const expiresAt = createdAt + 300000;
     const result = await supabaseAdmin
       .from('marketplace_sso_transactions')
-      .insert({ id, state_hash: ssoHash(state), expires_at: new Date(expiresAt).toISOString() });
+      .insert({
+        id,
+        state_hash: ssoHash(state),
+        created_at: new Date(createdAt).toISOString(),
+        expires_at: new Date(expiresAt).toISOString(),
+      });
     if (result.error) throw new MarketplaceSsoError('service_unavailable', 503);
-    const authorize = new URL('/api/sso/authorize', SSO_ISSUER);
+    const authorize = new URL('/api/sso/authorize', config.issuer);
     authorize.search = new URLSearchParams({
       state,
       code_challenge: ssoChallenge(verifier),

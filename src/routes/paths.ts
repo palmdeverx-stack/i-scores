@@ -120,6 +120,7 @@ export const paths = {
       work: `${ROOTS.TEACHER}/documents/work`,
       reserve: `${ROOTS.TEACHER}/documents/reserve`,
       templates: `${ROOTS.TEACHER}/documents/templates`,
+      registrarForms: `${ROOTS.TEACHER}/documents/registrar-forms`,
       systemTemplates: `${ROOTS.TEACHER}/documents/system-templates`,
       workflowGuide: `${ROOTS.TEACHER}/documents/workflow-guide`,
       pp5: `${ROOTS.TEACHER}/documents/pp5`,
@@ -146,6 +147,7 @@ export const paths = {
   master: {
     root: ROOTS.MASTER,
     documentFields: `${ROOTS.MASTER}/documents/fields`,
+    documentTypes: `${ROOTS.MASTER}/master-data/document-types`,
     systemDocumentTemplates: `${ROOTS.MASTER}/documents/system-templates`,
     systemFlow: `${ROOTS.MASTER}/system-flow`,
     systemQuality: `${ROOTS.MASTER}/system-quality`,
@@ -253,6 +255,11 @@ export const paths = {
     },
     gradebook: (assignmentId: string) => `${ROOTS.ADMIN}/gradebook/${assignmentId}`,
     lessonPlanReviews: `${ROOTS.ADMIN}/lesson-plan-reviews`,
+    lessonPlans: {
+      root: `${ROOTS.ADMIN}/lesson-plans`,
+      new: `${ROOTS.ADMIN}/lesson-plans/new`,
+      edit: (id: string) => `${ROOTS.ADMIN}/lesson-plans/${id}/edit`,
+    },
     scheduleBuilder: `${ROOTS.ADMIN}/schedule-builder`,
     scheduleSubmission: (classroomId: string, semesterId: string) =>
       `${ROOTS.ADMIN}/schedule-builder/${classroomId}/${semesterId}/sign`,
@@ -277,6 +284,7 @@ export const paths = {
       work: `${ROOTS.ADMIN}/documents/work`,
       reserve: `${ROOTS.ADMIN}/documents/reserve`,
       templates: `${ROOTS.ADMIN}/documents/templates`,
+      registrarForms: `${ROOTS.ADMIN}/documents/registrar-forms`,
       systemTemplates: `${ROOTS.ADMIN}/documents/system-templates`,
       workflowGuide: `${ROOTS.ADMIN}/documents/workflow-guide`,
       pp5: `${ROOTS.ADMIN}/documents/pp5`,

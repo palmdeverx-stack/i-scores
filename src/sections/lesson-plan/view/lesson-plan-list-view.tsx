@@ -100,8 +100,10 @@ function toPreviewInput(plan: LessonPlan): LessonPlanInput {
   };
 }
 
-export function LessonPlanListView() {
+export function LessonPlanListView({ adminMode = false }: { adminMode?: boolean }) {
   const { user } = useAuthContext();
+  const lessonPlanPaths = adminMode ? paths.admin.lessonPlans : paths.teacher.lessonPlans;
+  const scope = adminMode ? 'school' : 'mine';
   const canManage = hasWorkspacePermission(user, 'teaching.assignments', 'manage');
   const isPersonalWorkspace = user?.is_personal_workspace === true;
   const queryClient = useQueryClient();
@@ -116,8 +118,8 @@ export function LessonPlanListView() {
   );
 
   const plansQuery = useQuery({
-    queryKey: ['lesson-plans', 'mine'],
-    queryFn: () => listLessonPlans('mine'),
+    queryKey: ['lesson-plans', scope, user?.school_id, user?.id],
+    queryFn: () => listLessonPlans(scope),
   });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['lesson-plans'] });
@@ -150,7 +152,7 @@ export function LessonPlanListView() {
     (plan) =>
       (status === 'all' || plan.status === status) &&
       (!keyword ||
-        [plan.title, plan.unit_name, assignmentLabel(plan)]
+        [plan.title, plan.unit_name, assignmentLabel(plan), plan.teacher?.first_name, plan.teacher?.last_name]
           .join(' ')
           .toLocaleLowerCase('th')
           .includes(keyword))
@@ -173,13 +175,15 @@ export function LessonPlanListView() {
             แผนการสอน
           </Typography>
           <Typography sx={{ mt: 0.75, color: 'text.secondary' }}>
-            สร้างแผนดิจิทัล เก็บประวัติเวอร์ชัน และส่งให้ฝ่ายวิชาการตรวจสอบ
+            {adminMode
+              ? 'ดูแผนของโรงเรียนและสร้างแผนให้ครูตามรายวิชาที่รับผิดชอบ'
+              : 'สร้างแผนดิจิทัล เก็บประวัติเวอร์ชัน และส่งให้ฝ่ายวิชาการตรวจสอบ'}
           </Typography>
         </Box>
         {canManage && (
           <Button
             component={RouterLink}
-            href={paths.teacher.lessonPlans.new}
+            href={lessonPlanPaths.new}
             variant="contained"
             startIcon={<RemixIcon icon="mingcute:add-line" />}
           >
@@ -264,6 +268,7 @@ export function LessonPlanListView() {
           {plans.map((plan) => {
             const statusConfig = STATUS_CONFIG[plan.status];
             const editable = canManage && ['draft', 'revision'].includes(plan.status);
+            const teacherName = [plan.teacher?.first_name, plan.teacher?.last_name].filter(Boolean).join(' ');
 
             return (
               <LessonPlanDocumentCard
@@ -278,7 +283,7 @@ export function LessonPlanListView() {
                   durationPeriods: plan.duration_periods,
                   versionNumber: plan.version_number,
                   status: statusConfig,
-                  caption: `${assignmentLabel(plan)} · หน่วยที่ ${plan.unit_number}: ${plan.unit_name}`,
+                  caption: [adminMode ? teacherName : '', assignmentLabel(plan), `หน่วยที่ ${plan.unit_number}: ${plan.unit_name}`].filter(Boolean).join(' · '),
                   reviewNote: plan.review_note,
                 }}
                 onOpen={() => setPreviewing(plan)}
@@ -288,18 +293,18 @@ export function LessonPlanListView() {
                       <Button
                         size="small"
                         component={RouterLink}
-                        href={paths.teacher.lessonPlans.edit(plan.id)}
+                        href={lessonPlanPaths.edit(plan.id)}
                         startIcon={<RemixIcon icon="solar:pen-linear" />}
                       >
                         แก้ไข
                       </Button>
                     ) : null}
-                    {editable && !isPersonalWorkspace ? (
+                    {editable && !adminMode && !isPersonalWorkspace ? (
                       <Button size="small" variant="contained" onClick={() => setSubmitting(plan)}>
                         ส่งตรวจ
                       </Button>
                     ) : null}
-                    <Button
+                    {!adminMode && <Button
                       size="small"
                       color="inherit"
                       loading={copyMutation.isPending}
@@ -308,8 +313,8 @@ export function LessonPlanListView() {
                       startIcon={<RemixIcon icon="solar:copy-linear" />}
                     >
                       คัดลอก
-                    </Button>
-                    {canManage && plan.status === 'draft' ? (
+                    </Button>}
+                    {!adminMode && canManage && plan.status === 'draft' ? (
                       <Button
                         size="small"
                         color="error"

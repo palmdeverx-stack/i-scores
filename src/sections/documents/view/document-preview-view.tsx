@@ -38,21 +38,6 @@ export function DocumentPreviewView({
 }: {
   systemTemplateSlug?: string | null;
 }) {
-  return (
-    <Stack spacing={2}>
-      {systemTemplateSlug !== undefined && (
-        <BackButton
-          href={`${paths.master.systemDocumentTemplates}/${encodeURIComponent(systemTemplateSlug ?? 'new')}`}
-          label={systemTemplateSlug ? 'กลับไปแก้ไขแม่แบบ' : 'กลับไปสร้างแม่แบบ'}
-          sx={{ alignSelf: 'flex-start' }}
-        />
-      )}
-      <DocumentPreviewContent systemTemplateSlug={systemTemplateSlug} />
-    </Stack>
-  );
-}
-
-function DocumentPreviewContent({ systemTemplateSlug }: { systemTemplateSlug?: string | null }) {
   const storageKey =
     systemTemplateSlug === undefined
       ? DOCUMENT_PREVIEW_STORAGE_KEY
@@ -81,39 +66,49 @@ function DocumentPreviewContent({ systemTemplateSlug }: { systemTemplateSlug?: s
   });
   const savedTemplate = stored.data?.draft ?? stored.data?.published;
 
-  if (snapshot === undefined || stored.isLoading) {
-    return <Typography role="status">กำลังเตรียมพรีวิว…</Typography>;
-  }
+  const title = preview?.title ?? savedTemplate?.title;
+  const template = getSchoolDocumentTemplate(preview ? preview.templateSlug : 'memo') ?? undefined;
 
-  if (!preview) {
-    if (savedTemplate) {
-      const template = getSchoolDocumentTemplate('memo') ?? undefined;
-      return (
-        <Preview
-          content={{ ...templateDocumentContent(template), ...savedTemplate.content }}
-          hidePageLabels
-          title={savedTemplate.title}
-          template={template}
-        />
-      );
-    }
-    if (stored.error) {
-      return (
-        <Alert severity="error" action={<Button onClick={() => stored.refetch()}>ลองใหม่</Button>}>
-          {stored.error.message}
-        </Alert>
-      );
-    }
-    if (systemTemplateSlug) return <Alert severity="info">ไม่พบแม่แบบกลาง</Alert>;
-    return <Alert severity="info">กรุณาเปิดพรีวิวจากหน้าเขียนเอกสาร</Alert>;
+  let body;
+  if (snapshot === undefined || stored.isLoading) {
+    body = <Typography role="status">กำลังเตรียมพรีวิว…</Typography>;
+  } else if (preview || savedTemplate) {
+    const content = preview?.content ?? {
+      ...templateDocumentContent(template),
+      ...savedTemplate?.content,
+    };
+    body = <Preview content={content} hidePageLabels title={title ?? ''} template={template} />;
+  } else if (stored.error) {
+    body = (
+      <Alert severity="error" action={<Button onClick={() => stored.refetch()}>ลองใหม่</Button>}>
+        {stored.error.message}
+      </Alert>
+    );
+  } else {
+    body = (
+      <Alert severity="info">
+        {systemTemplateSlug ? 'ไม่พบแม่แบบกลาง' : 'กรุณาเปิดพรีวิวจากหน้าเขียนเอกสาร'}
+      </Alert>
+    );
   }
 
   return (
-    <Preview
-      content={preview.content}
-      hidePageLabels
-      title={preview.title}
-      template={getSchoolDocumentTemplate(preview.templateSlug) ?? undefined}
-    />
+    <Stack spacing={2}>
+      {systemTemplateSlug !== undefined && (
+        <Stack direction="row" spacing={1} alignItems="center">
+          <BackButton
+            href={`${paths.master.systemDocumentTemplates}/${encodeURIComponent(systemTemplateSlug ?? 'new')}`}
+            label={systemTemplateSlug ? 'กลับไปแก้ไขแม่แบบ' : 'กลับไปสร้างแม่แบบ'}
+            sx={{ flexShrink: 0 }}
+          />
+          {title && (
+            <Typography component="h1" variant="h3" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+              {title}
+            </Typography>
+          )}
+        </Stack>
+      )}
+      {body}
+    </Stack>
   );
 }

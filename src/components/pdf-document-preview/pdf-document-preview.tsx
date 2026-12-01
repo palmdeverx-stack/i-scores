@@ -165,6 +165,7 @@ function PdfPreviewFrame({
   url,
   showPrint,
   printUrl = url,
+  openInNewTab = false,
   children,
 }: {
   label: string;
@@ -172,6 +173,7 @@ function PdfPreviewFrame({
   url: string | null;
   showPrint?: boolean;
   printUrl?: string | null;
+  openInNewTab?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -194,12 +196,14 @@ function PdfPreviewFrame({
           <Button
             component="a"
             href={url ?? undefined}
-            download={fileName}
+            download={openInNewTab ? undefined : fileName}
+            target={openInNewTab ? '_blank' : undefined}
+            rel={openInNewTab ? 'noopener noreferrer' : undefined}
             variant="outlined"
             disabled={!url}
-            startIcon={<RemixIcon icon="solar:download-minimalistic-bold" />}
+            startIcon={openInNewTab ? undefined : <RemixIcon icon="solar:download-minimalistic-bold" />}
           >
-            ดาวน์โหลด PDF
+            {openInNewTab ? 'เปิด PDF' : 'ดาวน์โหลด PDF'}
           </Button>
         </Stack>
       </Box>
@@ -246,12 +250,14 @@ export default function PdfDocumentPreview({
   label,
   hidePageLabels = false,
   showPrint = false,
+  openInNewTab = false,
 }: {
   document: ReactElement<ComponentProps<typeof RenderDocument>>;
   fileName: string;
   label: string;
   hidePageLabels?: boolean;
   showPrint?: boolean;
+  openInNewTab?: boolean;
 }) {
   return (
     <BlobProvider document={document}>
@@ -261,6 +267,7 @@ export default function PdfDocumentPreview({
           fileName={fileName}
           url={loading || error ? null : url}
           showPrint={showPrint}
+          openInNewTab={openInNewTab}
         >
           {error ? (
             <Alert severity="error">สร้าง PDF ไม่สำเร็จ กรุณาโหลดหน้าใหม่</Alert>

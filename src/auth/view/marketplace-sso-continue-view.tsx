@@ -1,75 +1,86 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import type { getSsoPendingView } from 'src/lib/marketplace-sso';
 
-import {
-  Box,
-  Card,
-  Alert,
-  Stack,
-  Button,
-  TextField,
-  Typography,
-  CircularProgress,
-} from '@mui/material';
+import Image from 'next/image';
+import { useState } from 'react';
 
+import { Box, Card, Stack, Button, TextField, Typography } from '@mui/material';
+
+import { CONFIG } from 'src/global-config';
 import { marketplaceSsoMessage } from 'src/lib/marketplace-sso-messages';
 
 import { useAuthContext } from 'src/auth/hooks';
 
-export function MarketplaceSsoContinueView() {
-  const { user, loading } = useAuthContext();
+export function MarketplaceSsoContinueView({
+  data,
+  initialError,
+}: {
+  data?: Awaited<ReturnType<typeof getSsoPendingView>>;
+  initialError?: string;
+}) {
+  const { user } = useAuthContext();
   const [error, setError] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
-  const [callbackError, setCallbackError] = useState('');
-  useEffect(() => {
-    const code = new URLSearchParams(window.location.search).get('error');
-    if (code) setCallbackError(marketplaceSsoMessage(code));
-  }, []);
-  const query = useQuery<{
-    kind: 'pin' | 'link';
-    displayName: string;
-    role?: string;
-    canCreate: boolean;
-  }>({
-    queryKey: ['marketplace-sso-pending'],
-    retry: false,
-    refetchOnWindowFocus: false,
-    queryFn: async () => {
-      const response = await fetch('/api/auth/marketplace/pending');
-      const data = await response.json();
-      if (!response.ok) throw new Error(marketplaceSsoMessage(data.code));
-      return data;
-    },
-  });
-  const complete = async (action: 'pin' | 'link' | 'create' | 'switch-account') => {
+  const complete = async (action: 'pin' | 'create' | 'link' | 'switch-account') => {
     setBusy(true);
     setError('');
     try {
       const response = await fetch('/api/auth/marketplace/complete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(15000),
         body: JSON.stringify({ action, pin: action === 'pin' ? pin : undefined }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || marketplaceSsoMessage(data.code));
-      window.location.replace(data.redirectTo);
+      const result = await response.json().catch(() => null);
+      if (!response.ok || typeof result?.redirectTo !== 'string') {
+        throw new Error(result?.message || marketplaceSsoMessage(result?.code));
+      }
+      window.location.replace(result.redirectTo);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'ดำเนินการไม่สำเร็จ');
+      setError(
+        failure instanceof Error && failure.name === 'TimeoutError'
+          ? 'การเชื่อมต่อนานเกินไป กรุณาลองใหม่'
+          : failure instanceof Error
+            ? failure.message
+            : 'ดำเนินการไม่สำเร็จ'
+      );
       setBusy(false);
     }
   };
-  const data = query.data;
-  const message = error || callbackError || query.error?.message;
+  const message = error || initialError;
+  const restartHref = data?.returnTo
+    ? `/auth/marketplace/start?${new URLSearchParams({ returnTo: data.returnTo })}`
+    : '/auth/marketplace/start';
   return (
     <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 3 }}>
-      <Card sx={{ p: 4, maxWidth: 520, width: 1 }}>
-        <Stack spacing={2}>
-          <Typography variant="h5">เปิดใช้งาน E-KRU</Typography>
-          {message && <Alert severity="error">{message}</Alert>}
-          {query.isPending && <CircularProgress aria-label="กำลังตรวจสอบ SSO" />}
+      <Card variant="outlined" sx={{ p: { xs: 3, sm: 4 }, maxWidth: 480, width: 1 }}>
+        <Stack spacing={2.5}>
+          <Box sx={{ alignSelf: 'center', width: { xs: 76, sm: 92 } }}>
+            <Image
+              src={`${CONFIG.assetsDir}/logo/logo-single.svg`}
+              alt="E-KRU"
+              width={715}
+              height={666}
+              sizes="(max-width: 599px) 76px, 92px"
+              loading="eager"
+              style={{ display: 'block', width: '100%', height: 'auto' }}
+            />
+          </Box>
+          <Typography component="h1" variant="h5" align="center">
+            เปิดใช้งาน E-KRU
+          </Typography>
+          {message && (
+            <Typography role="alert" variant="body2" color="text.secondary" align="center">
+              {message}
+            </Typography>
+          )}
+          {busy && (
+            <Typography role="status" variant="body2" color="text.secondary" align="center">
+              กำลังดำเนินการ…
+            </Typography>
+          )}
           {data?.kind === 'pin' ? (
             <form
               onSubmit={(event) => {
@@ -106,16 +117,23 @@ export function MarketplaceSsoContinueView() {
                 {data.canCreate && (
                   <>
                     <Typography variant="body2" color="text.secondary">
-                      เริ่มใช้ในบทบาท Marketplace เพื่อเปิดแอปตาม License ที่ซื้อ
-                      ระบบไม่สร้างบัญชีครูหรือโรงเรียนให้อัตโนมัติ
+                      {data.freeDocuments
+                        ? 'ใช้บัญชี Marketplace เพื่อสร้างเอกสารส่วนตัวฟรี'
+                        : 'ใช้บัญชี Marketplace เพื่อเปิดแอปตามแพ็กเกจที่ซื้อ'}
                     </Typography>
-                    <Button
-                      variant="contained"
-                      disabled={busy}
-                      onClick={() => void complete('create')}
+                    <form
+                      action="/api/auth/marketplace/complete"
+                      method="post"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void complete('create');
+                      }}
                     >
-                      เริ่มใช้บัญชี Marketplace
-                    </Button>
+                      <input type="hidden" name="action" value="create" />
+                      <Button fullWidth variant="contained" disabled={busy} type="submit">
+                        เริ่มใช้บัญชี Marketplace
+                      </Button>
+                    </form>
                   </>
                 )}
                 {user && user.auth_provider !== 'marketplace' ? (
@@ -123,24 +141,46 @@ export function MarketplaceSsoContinueView() {
                     <Typography variant="body2">
                       หรือยืนยันเชื่อมกับบัญชีปัจจุบัน: {user.username}
                     </Typography>
-                    <Button
-                      variant="outlined"
-                      disabled={busy || loading}
-                      onClick={() => void complete('link')}
+                    <form
+                      action="/api/auth/marketplace/complete"
+                      method="post"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void complete('link');
+                      }}
                     >
-                      ยืนยันเชื่อมกับบัญชีนี้
-                    </Button>
+                      <input type="hidden" name="action" value="link" />
+                      <Button fullWidth variant="outlined" disabled={busy} type="submit">
+                        ยืนยันเชื่อมกับบัญชีนี้
+                      </Button>
+                    </form>
                   </>
                 ) : (
-                  <Button disabled={busy} onClick={() => void complete('switch-account')}>
-                    เข้าสู่ระบบด้วยบัญชี E-KRU เดิมเพื่อเชื่อมบัญชี
-                  </Button>
+                  <form
+                    action="/api/auth/marketplace/complete"
+                    method="post"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void complete('switch-account');
+                    }}
+                  >
+                    <input type="hidden" name="action" value="switch-account" />
+                    <Button fullWidth disabled={busy} type="submit">
+                      เข้าสู่ระบบด้วยบัญชี E-KRU เดิมเพื่อเชื่อมบัญชี
+                    </Button>
+                  </form>
                 )}
               </>
             )
           )}
-          <Button href="/auth/marketplace/start">เริ่ม SSO ใหม่</Button>
-          <Button href="/account/apps">แอปของฉัน</Button>
+          {(message || !data) && (
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="center">
+              <Button href={restartHref} variant="outlined" sx={{ borderRadius: 999 }}>
+                เชื่อมต่อใหม่
+              </Button>
+              <Button href="/account/apps">กลับไปแอปของฉัน</Button>
+            </Stack>
+          )}
         </Stack>
       </Card>
     </Box>

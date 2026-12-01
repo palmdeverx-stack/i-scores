@@ -4,11 +4,17 @@ import { z } from 'zod';
 import { NextResponse } from 'next/server';
 
 import { supabaseAdmin } from 'src/lib/supabase-admin';
+import {
+  storeMarketplaceThumbnail,
+  removeMarketplaceThumbnail,
+  normalizeMarketplaceThumbnail,
+} from 'src/lib/marketplace-template-thumbnails';
 
+import { isMarketplaceThumbnailFile } from 'src/sections/documents/marketplace-thumbnail-policy';
 import {
   DocumentTemplateSlugSchema,
   SchoolDocumentTemplateSchema,
-  SystemDocumentTemplateSchema,
+  MarketplaceSystemTemplateSchema,
 } from 'src/sections/documents/document-template-schema';
 import {
   INCOMING_DOCUMENT_BUCKET,
@@ -28,7 +34,7 @@ function templateFilePath({ schoolId }: TemplateScope, slug: string, id: string)
 }
 
 function templateSchema({ schoolId }: TemplateScope) {
-  return schoolId ? SchoolDocumentTemplateSchema : SystemDocumentTemplateSchema;
+  return schoolId ? SchoolDocumentTemplateSchema : MarketplaceSystemTemplateSchema;
 }
 
 export async function readDocumentTemplates(
@@ -117,6 +123,7 @@ const SaveSchema = z.object({
   slug: DocumentTemplateSlugSchema,
   create: z.boolean(),
   mode: z.enum(['draft', 'publish']),
+  removeMarketplaceThumbnail: z.boolean().optional(),
 });
 
 export async function writeDocumentTemplate(request: Request, scope: TemplateScope) {
@@ -125,12 +132,14 @@ export async function writeDocumentTemplate(request: Request, scope: TemplateSco
 
   let payload: unknown;
   let attachments: FormDataEntryValue[] = [];
+  let thumbnails: FormDataEntryValue[] = [];
   try {
     if (request.headers.get('content-type')?.startsWith('multipart/form-data')) {
       const form = await request.formData();
       const document = form.get('template');
       payload = typeof document === 'string' ? JSON.parse(document) : null;
       attachments = form.getAll('attachments');
+      thumbnails = form.getAll('marketplaceThumbnail');
     } else {
       payload = await request.json();
     }
@@ -141,7 +150,38 @@ export async function writeDocumentTemplate(request: Request, scope: TemplateSco
   if (!result.success) {
     return NextResponse.json({ message: 'ข้อมูลแม่แบบไม่ถูกต้อง' }, { status: 400 });
   }
-  const { slug, create, mode, template } = result.data;
+  const { slug, create, mode, template, removeMarketplaceThumbnail: removeThumbnail } = result.data;
+  const [thumbnail] = thumbnails;
+  if (
+    thumbnails.length > 1 ||
+    (schoolId && (thumbnail !== undefined || removeThumbnail)) ||
+    (thumbnail !== undefined &&
+      (!(thumbnail instanceof File) || !isMarketplaceThumbnailFile(thumbnail) || removeThumbnail))
+  ) {
+    return NextResponse.json(
+      { message: 'ภาพปกต้องเป็น JPG, PNG หรือ WebP ขนาดไม่เกิน 2 MB' },
+      { status: 400 }
+    );
+  }
+
+  let thumbnailImage: Buffer | undefined;
+  if (thumbnail instanceof File) {
+    try {
+      thumbnailImage = await normalizeMarketplaceThumbnail(thumbnail);
+    } catch {
+      return NextResponse.json({ message: 'ไฟล์ภาพปกไม่ถูกต้อง' }, { status: 400 });
+    }
+  }
+
+  let thumbnailId: string | undefined;
+  if (!schoolId && !create && !removeThumbnail && !thumbnailImage) {
+    const { data, error } = await templateTable(scope)
+      .select('version, thumbnailId:data->>marketplaceThumbnailId')
+      .eq('slug', slug);
+    if (error) return NextResponse.json({ message: 'โหลดภาพปกแม่แบบไม่สำเร็จ' }, { status: 500 });
+    const previous = data.find(({ version }) => version === 'draft') ?? data[0];
+    thumbnailId = z.uuid().safeParse(previous?.thumbnailId).data;
+  }
 
   const files = attachments.filter((file): file is File => file instanceof File);
   let retained = template.content.attachmentFiles ?? [];
@@ -194,21 +234,40 @@ export async function writeDocumentTemplate(request: Request, scope: TemplateSco
   }
   template.content.attachmentFiles = [...retained, ...uploaded];
 
+  let uploadedThumbnailId: string | undefined;
+  if (thumbnailImage) {
+    uploadedThumbnailId = crypto.randomUUID();
+    const { error: thumbnailError } = await storeMarketplaceThumbnail(
+      slug,
+      uploadedThumbnailId,
+      thumbnailImage
+    );
+    if (thumbnailError) {
+      if (uploadedPaths.length) await storage.remove(uploadedPaths);
+      return NextResponse.json({ message: 'อัปโหลดภาพปก Marketplace ไม่สำเร็จ' }, { status: 500 });
+    }
+    thumbnailId = uploadedThumbnailId;
+  }
+  const savedTemplate = { ...template, marketplaceThumbnailId: thumbnailId };
+
   const versions = mode === 'publish' ? ['draft', 'published'] : ['draft'];
   const rows = versions.map((version) => ({
     ...(schoolId ? { school_id: schoolId } : {}),
     slug,
     version,
-    data: template,
+    data: savedTemplate,
   }));
   const table = templateTable(scope);
   const { error } = await (create ? table.insert(rows) : table.upsert(rows));
-  if (error && uploadedPaths.length) await storage.remove(uploadedPaths);
+  if (error) {
+    if (uploadedPaths.length) await storage.remove(uploadedPaths);
+    if (uploadedThumbnailId) await removeMarketplaceThumbnail(slug, uploadedThumbnailId);
+  }
   if (error?.code === '23505') {
     return NextResponse.json({ message: 'slug นี้ถูกใช้แล้ว' }, { status: 409 });
   }
   if (error) return NextResponse.json({ message: 'บันทึกแม่แบบไม่สำเร็จ' }, { status: 500 });
-  return NextResponse.json({ template });
+  return NextResponse.json({ template: savedTemplate });
 }
 
 export async function deleteDocumentTemplate(request: Request, scope: TemplateScope) {

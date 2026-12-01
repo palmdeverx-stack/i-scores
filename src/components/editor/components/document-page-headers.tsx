@@ -34,7 +34,6 @@ import {
 } from 'src/lib/document-paper';
 
 import { useDocumentPageLayout } from './use-document-page-layout';
-import { DOCUMENT_PAGE_GAP_PX } from '../extension/document-pagination';
 import { DocumentPageNumberDialog } from './document-page-number-dialog';
 import { DocumentPageNumberField } from '../extension/document-page-number';
 
@@ -189,7 +188,7 @@ export function DocumentPageHeaders({
     left: 0,
     visibility: 'hidden',
     pointerEvents: 'none',
-    width: layout.width,
+    width: Math.min(layout.width, ...layout.pages.map((rect) => rect.width * scale)),
     overflow: 'hidden',
   };
 
@@ -238,7 +237,7 @@ export function DocumentPageHeaders({
         {renderHeader(2, repeatedHtml, repeatedText)}
         {!repeatedHtml && '\u200b'}
       </Box>
-      {Array.from({ length: layout.pages }, (_, index) => {
+      {layout.pages.map((rect, index) => {
         const page = index + 1;
         const active = editable && activePage === page;
         const number = getLegacyHeaderPageNumber(header, page, position);
@@ -250,17 +249,18 @@ export function DocumentPageHeaders({
           : page === 1
             ? layout.topPadding
             : layout.repeatedTopPadding;
-        const pageTop = layout.top + index * (layout.pageHeight + DOCUMENT_PAGE_GAP_PX) * scale;
+        const pageTop = layout.top + rect.top * scale;
+        const width = rect.width * scale;
         return (
           <Box
             key={page}
             {...{ [`data-document-page-${position}`]: page }}
             sx={{
               position: 'absolute',
-              left: layout.left,
-              top: isFooter ? pageTop + layout.pageHeight * scale : pageTop,
+              left: layout.left + (layout.width - width) / 2,
+              top: isFooter ? pageTop + rect.height * scale : pageTop,
               transform: isFooter ? 'translateY(-100%)' : undefined,
-              width: layout.width,
+              width,
               height: active ? 'auto' : reservedHeight * scale,
               zIndex: active ? 3 : isFooter && editable ? 2 : 1,
               pointerEvents: editable ? 'auto' : 'none',

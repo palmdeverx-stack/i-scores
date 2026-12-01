@@ -4,6 +4,7 @@ import type { NavItemDataProps } from 'src/components/nav-section';
 import {
   RiMailLine,
   RiBookOpenLine,
+  RiFileChartLine,
   RiFileList3Line,
   RiFileSearchLine,
   RiCalendarScheduleLine,
@@ -51,6 +52,12 @@ export function createDocumentNav(
       path: documents.templates,
       activePaths: SCHOOL_DOCUMENT_TEMPLATES.map((template) => documents.detail(template.slug)),
       icon: <RiFileSearchLine />,
+    },
+    {
+      ...access,
+      title: 'แบบฟอร์มงานทะเบียน',
+      path: documents.registrarForms,
+      icon: <RiFileChartLine />,
     },
     {
       ...access,

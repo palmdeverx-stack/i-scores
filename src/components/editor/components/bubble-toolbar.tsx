@@ -12,6 +12,7 @@ import {
 } from 'src/lib/document-directive-block';
 
 import { LinkBlock } from './link-block';
+import { editorClasses } from '../classes';
 import { toolbarIcons } from './toolbar-icons';
 import { useToolbarState } from './use-toolbar-state';
 import { DocumentTextColors } from './document-text-colors';
@@ -45,15 +46,23 @@ export function BubbleToolbar({
   const theme = useTheme();
   const toolbarRef = useRef<HTMLDivElement>(null);
   const toolbarState = useToolbarState(editor);
+  const floating = documentFormat || showFontMenu;
 
   const chainCommands = () => editor.chain().focus();
 
   return (
     <BubbleMenu
       editor={editor}
-      appendTo={showFontMenu ? () => document.body : undefined}
+      appendTo={
+        floating
+          ? () =>
+              editor.view.dom.closest<HTMLElement>(
+                `.${editorClasses.state.fullscreen}, .MuiModal-root`
+              ) ?? document.body
+          : undefined
+      }
       options={
-        showFontMenu
+        floating
           ? {
               strategy: 'fixed',
               flip: { padding: 12 },
@@ -62,7 +71,7 @@ export function BubbleToolbar({
           : undefined
       }
       ref={(menu) => {
-        if (menu) menu.style.zIndex = String(showFontMenu ? theme.zIndex.appBar + 1 : 5);
+        if (menu) menu.style.zIndex = String(floating ? theme.zIndex.appBar + 1 : 5);
       }}
     >
       <BubbleToolbarSurface

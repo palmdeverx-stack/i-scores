@@ -8,6 +8,11 @@ import type {
 
 const ENDPOINT = '/api/admin/document-types';
 
+function endpoint(id?: string, schoolId?: string) {
+  const path = id ? `${ENDPOINT}/${encodeURIComponent(id)}` : ENDPOINT;
+  return schoolId ? `${path}?${new URLSearchParams({ schoolId })}` : path;
+}
+
 async function readResponse<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => null);
   if (!response.ok || !body) {
@@ -16,14 +21,14 @@ async function readResponse<T>(response: Response): Promise<T> {
   return body;
 }
 
-export async function listDocumentTypes() {
-  const response = await fetch(ENDPOINT, { cache: 'no-store' });
+export async function listDocumentTypes(schoolId?: string) {
+  const response = await fetch(endpoint(undefined, schoolId), { cache: 'no-store' });
   const { items } = await readResponse<{ items: DocumentTypeItem[] }>(response);
   return items;
 }
 
-export async function createDocumentType(input: CreateDocumentTypeInput) {
-  const response = await fetch(ENDPOINT, {
+export async function createDocumentType(input: CreateDocumentTypeInput, schoolId: string) {
+  const response = await fetch(endpoint(undefined, schoolId), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
@@ -32,8 +37,8 @@ export async function createDocumentType(input: CreateDocumentTypeInput) {
   return item;
 }
 
-export async function updateDocumentType(id: string, input: UpdateDocumentTypeInput) {
-  const response = await fetch(`${ENDPOINT}/${id}`, {
+export async function updateDocumentType(id: string, input: UpdateDocumentTypeInput, schoolId?: string) {
+  const response = await fetch(endpoint(id, schoolId), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
@@ -45,7 +50,7 @@ export async function updateDocumentType(id: string, input: UpdateDocumentTypeIn
   return item;
 }
 
-export async function deleteDocumentType(id: string) {
-  const response = await fetch(`${ENDPOINT}/${id}`, { method: 'DELETE' });
+export async function deleteDocumentType(id: string, schoolId: string) {
+  const response = await fetch(endpoint(id, schoolId), { method: 'DELETE' });
   await readResponse(response);
 }

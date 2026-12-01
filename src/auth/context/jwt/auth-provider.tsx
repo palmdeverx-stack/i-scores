@@ -59,9 +59,13 @@ export function AuthProvider({ children }: Props) {
           // Confirmed by the server: this session is genuinely invalid.
           failedRetryCount.current = 0;
           setState({ user: null, loading: false, checkFailed: false });
-          const isAuthPage = window.location.pathname.startsWith('/auth/');
-          if (!isAuthPage) {
-            const returnTo = `${window.location.pathname}${window.location.search}`;
+          const { pathname, search } = window.location;
+          const isAuthPage = pathname.startsWith('/auth/');
+          // Personal documents validate their own scoped Marketplace session on the server.
+          const isMarketplaceDocumentPage =
+            pathname.replace(/\/$/, '') === '/account/free-documents';
+          if (!isAuthPage && !isMarketplaceDocumentPage) {
+            const returnTo = `${pathname}${search}`;
             window.location.replace(
               `${paths.auth.jwt.signIn}?${new URLSearchParams({ returnTo }).toString()}`
             );

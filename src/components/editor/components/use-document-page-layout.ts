@@ -1,6 +1,9 @@
 import type { Editor } from '@tiptap/react';
+import type { EditorPageRect } from '../extension/document-pagination';
 
 import { useState, useEffect } from 'react';
+
+import { readEditorPageRects } from '../extension/document-pagination';
 
 export function useDocumentPageLayout(editor: Editor, zoom: number) {
   const [layout, setLayout] = useState<{
@@ -8,8 +11,7 @@ export function useDocumentPageLayout(editor: Editor, zoom: number) {
     top: number;
     left: number;
     width: number;
-    pages: number;
-    pageHeight: number;
+    pages: EditorPageRect[];
     topPadding: number;
     bottomPadding: number;
     repeatedTopPadding: number;
@@ -34,8 +36,7 @@ export function useDocumentPageLayout(editor: Editor, zoom: number) {
         top: rect.top - frame.top + container.scrollTop - container.clientTop,
         left: rect.left - frame.left + container.scrollLeft - container.clientLeft,
         width: rect.width,
-        pages: Number(styles.getPropertyValue('--document-page-count')) || 1,
-        pageHeight,
+        pages: readEditorPageRects(styles),
         topPadding: parseFloat(styles.paddingTop),
         bottomPadding: parseFloat(styles.paddingBottom),
         repeatedTopPadding: Math.max(
@@ -50,12 +51,16 @@ export function useDocumentPageLayout(editor: Editor, zoom: number) {
         previous.top === next.top &&
         previous.left === next.left &&
         previous.width === next.width &&
-        previous.pages === next.pages &&
+        previous.pages.length === next.pages.length &&
+        previous.pages.every((page, index) =>
+          page.top === next.pages[index].top &&
+          page.width === next.pages[index].width &&
+          page.height === next.pages[index].height
+        ) &&
         previous.topPadding === next.topPadding &&
         previous.bottomPadding === next.bottomPadding &&
         previous.repeatedTopPadding === next.repeatedTopPadding &&
-        previous.scale === next.scale &&
-        previous.pageHeight === next.pageHeight
+        previous.scale === next.scale
           ? previous
           : next
       );
