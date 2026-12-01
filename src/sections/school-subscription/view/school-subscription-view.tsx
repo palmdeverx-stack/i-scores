@@ -35,6 +35,7 @@ import { SCHOOL_FEATURES, SUBSCRIPTION_STATUS_LABEL } from 'src/lib/school-subsc
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { SplashScreen } from 'src/components/loading-screen';
 import { BackButton } from 'src/components/back-button/back-button';
 
 import { listSubscriptionPlans } from 'src/sections/subscription-plan/subscription-plan-actions';
@@ -115,11 +116,7 @@ export function SchoolSubscriptionView({ schoolId }: { schoolId: string }) {
   });
 
   if (subscriptionQuery.isLoading) {
-    return (
-      <Box sx={{ py: 12, display: 'grid', placeItems: 'center' }}>
-        <Typography sx={{ color: 'text.secondary' }}>กำลังโหลดแพ็กเกจ...</Typography>
-      </Box>
-    );
+    return <SplashScreen role="status" aria-label="กำลังโหลดแพ็กเกจโรงเรียน" />;
   }
 
   if (subscriptionQuery.isError || !subscriptionQuery.data) {

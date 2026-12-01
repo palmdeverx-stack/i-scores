@@ -18,7 +18,13 @@ import { useSchoolSubscription, requiredFeatureForPath } from './use-school-subs
 
 // ----------------------------------------------------------------------
 
-export function SchoolSubscriptionGuard({ children }: { children: ReactNode }) {
+export function SchoolSubscriptionGuard({
+  children,
+  loadingFallback,
+}: {
+  children: ReactNode;
+  loadingFallback?: ReactNode;
+}) {
   const pathname = usePathname();
   const { user } = useAuthContext();
   const subscriptionQuery = useSchoolSubscription(user?.school_id);
@@ -27,7 +33,7 @@ export function SchoolSubscriptionGuard({ children }: { children: ReactNode }) {
   if (!user?.school_id || user.role === 'master_admin') return children;
 
   if (subscriptionQuery.isLoading) {
-    return (
+    return loadingFallback ?? (
       <Box sx={{ py: 12, display: 'grid', placeItems: 'center' }}>
         <CircularProgress />
       </Box>

@@ -33,6 +33,8 @@ import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
 import { RemixIcon } from 'src/components/remix-icon';
+import { SplashScreen } from 'src/components/loading-screen';
+import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import {
   listSchools,
@@ -115,6 +117,18 @@ export function SchoolListView() {
   const activeCount = schools.filter((school) => school.is_active).length;
   const totalStudents = schools.reduce((sum, school) => sum + school.studentCount, 0);
   const totalTeachers = schools.reduce((sum, school) => sum + school.teacherCount, 0);
+
+  const table = useTable({ defaultRowsPerPage: 10 });
+  const tableRows = filteredSchools;
+  const activePage = Math.min(
+    table.page,
+    Math.max(0, Math.ceil(tableRows.length / table.rowsPerPage) - 1)
+  );
+  const visibleRows = rowInPage(tableRows, activePage, table.rowsPerPage);
+
+  if (isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดรายชื่อโรงเรียน" />;
+  }
 
   return (
     <Container maxWidth="xl" sx={{ pb: { xs: 5, md: 7 } }}>
@@ -215,15 +229,16 @@ export function SchoolListView() {
               รายชื่อโรงเรียน
             </Typography>
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              {isLoading
-                ? 'กำลังโหลด...'
-                : `แสดง ${filteredSchools.length} จาก ${schools.length} แห่ง`}
+              {`แสดง ${filteredSchools.length} จาก ${schools.length} แห่ง`}
             </Typography>
           </Box>
           <TextField
             size="small"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              table.onResetPage();
+            }}
             placeholder="ค้นหาโรงเรียน รหัส หรือชื่อเจ้าของ"
             aria-label="ค้นหาโรงเรียน"
             sx={{ width: { xs: 1, sm: 320 } }}
@@ -257,17 +272,7 @@ export function SchoolListView() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {isLoading && (
-                <TableRow>
-                  <TableCell
-                    colSpan={11}
-                    sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}
-                  >
-                    กำลังโหลดข้อมูล...
-                  </TableCell>
-                </TableRow>
-              )}
-              {!isLoading && !filteredSchools.length && (
+              {!filteredSchools.length && (
                 <TableRow>
                   <TableCell colSpan={11} sx={{ py: 8, textAlign: 'center' }}>
                     <RemixIcon
@@ -286,7 +291,7 @@ export function SchoolListView() {
                   </TableCell>
                 </TableRow>
               )}
-              {filteredSchools.map((school) => (
+              {visibleRows.map((school) => (
                 <TableRow key={school.id} hover>
                   <TableCell>
                     <Box sx={{ gap: 1.5, display: 'flex', alignItems: 'center' }}>
@@ -467,6 +472,17 @@ export function SchoolListView() {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationCustom
+          page={activePage}
+          count={tableRows.length}
+          rowsPerPage={table.rowsPerPage}
+          rowsPerPageOptions={[10, 25, 50]}
+          onPageChange={table.onChangePage}
+          onRowsPerPageChange={table.onChangeRowsPerPage}
+          labelRowsPerPage="แสดงต่อหน้า"
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} จาก ${count}`}
+          getItemAriaLabel={(type) => (type === 'next' ? 'หน้าถัดไป' : 'หน้าก่อนหน้า')}
+        />
       </Card>
 
       <Dialog

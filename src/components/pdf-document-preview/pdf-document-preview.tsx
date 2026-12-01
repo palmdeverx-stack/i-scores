@@ -251,6 +251,7 @@ export default function PdfDocumentPreview({
   hidePageLabels = false,
   showPrint = false,
   openInNewTab = false,
+  loadingIndicator,
 }: {
   document: ReactElement<ComponentProps<typeof RenderDocument>>;
   fileName: string;
@@ -258,6 +259,7 @@ export default function PdfDocumentPreview({
   hidePageLabels?: boolean;
   showPrint?: boolean;
   openInNewTab?: boolean;
+  loadingIndicator?: ReactNode;
 }) {
   return (
     <BlobProvider document={document}>
@@ -272,11 +274,18 @@ export default function PdfDocumentPreview({
           {error ? (
             <Alert severity="error">สร้าง PDF ไม่สำเร็จ กรุณาโหลดหน้าใหม่</Alert>
           ) : loading || !url ? (
-            <Typography role="status" sx={{ py: 8, textAlign: 'center' }}>
-              กำลังสร้างเอกสาร…
-            </Typography>
+            loadingIndicator ?? (
+              <Typography role="status" sx={{ py: 8, textAlign: 'center' }}>
+                กำลังสร้างเอกสาร…
+              </Typography>
+            )
           ) : (
-            <PdfPages key={url} url={url} hidePageLabels={hidePageLabels} />
+            <PdfPages
+              key={url}
+              url={url}
+              hidePageLabels={hidePageLabels}
+              loading={loadingIndicator}
+            />
           )}
         </PdfPreviewFrame>
       )}

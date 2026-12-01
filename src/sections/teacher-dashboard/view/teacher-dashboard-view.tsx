@@ -11,7 +11,6 @@ import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
-import Skeleton from '@mui/material/Skeleton';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 
@@ -19,6 +18,7 @@ import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
 import { toast } from 'src/components/snackbar';
+import { SplashScreen } from 'src/components/loading-screen';
 import {
   RemixIcon,
   RiMore2Line,
@@ -117,7 +117,7 @@ export function TeacherDashboardView() {
     queryFn: getTeacherDashboardRecentAssignments,
   });
 
-  if (isLoading) return <TeacherDashboardSkeleton />;
+  if (isLoading) return <SplashScreen role="status" aria-label="กำลังโหลดแดชบอร์ด" />;
 
   if (isError || !data) {
     return (
@@ -741,38 +741,5 @@ function EmptyState({ text }: { text: string }) {
         {text}
       </Typography>
     </Box>
-  );
-}
-
-function TeacherDashboardSkeleton() {
-  return (
-    <Container
-      maxWidth="xl"
-      aria-label="กำลังโหลดแดชบอร์ดครู"
-      sx={{ px: { xs: 1.5, sm: 3 }, pb: 5 }}
-    >
-      <Skeleton variant="rounded" height={220} sx={{ mb: { xs: 2, sm: 3 }, borderRadius: 3 }} />
-      <Box
-        sx={{
-          gap: { xs: 1.25, sm: 2 },
-          mb: { xs: 2, sm: 3 },
-          display: 'grid',
-          gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' },
-        }}
-      >
-        {Array.from({ length: 4 }, (_, index) => (
-          <Skeleton
-            key={index}
-            variant="rounded"
-            height={104}
-            sx={{ height: { xs: 80, sm: 104 }, borderRadius: 2 }}
-          />
-        ))}
-      </Box>
-      <Box sx={{ gap: 3, display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.55fr 0.8fr' } }}>
-        <Skeleton variant="rounded" height={480} sx={{ borderRadius: 2 }} />
-        <Skeleton variant="rounded" height={480} sx={{ borderRadius: 2 }} />
-      </Box>
-    </Container>
   );
 }

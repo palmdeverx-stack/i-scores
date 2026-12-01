@@ -13,10 +13,10 @@ import Divider from '@mui/material/Divider';
 import TextField from '@mui/material/TextField';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
-import CircularProgress from '@mui/material/CircularProgress';
 
 import { toast } from 'src/components/snackbar';
 import { RemixIcon } from 'src/components/remix-icon';
+import { SplashScreen } from 'src/components/loading-screen';
 
 import { getEmailSettings, updateEmailSettings } from '../email-settings-actions';
 
@@ -45,11 +45,7 @@ export function EmailSettingsView() {
   }, [settingsQuery.data]);
 
   if (settingsQuery.isLoading) {
-    return (
-      <Box sx={{ py: 12, display: 'grid', placeItems: 'center' }}>
-        <CircularProgress />
-      </Box>
-    );
+    return <SplashScreen role="status" aria-label="กำลังโหลดการตั้งค่าอีเมล" />;
   }
 
   const settings = settingsQuery.data;

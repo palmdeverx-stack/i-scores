@@ -47,7 +47,7 @@ async function save(request: Request, create: boolean) {
     const body_html = sanitizeDocumentRichText(bodyHtml, true) || '<p></p>';
     if (body_html.length > 120000) return respond({ message: 'เนื้อหาเอกสารยาวเกินกำหนด' }, 400);
     if ('template' in input.data) {
-      const template = await getMarketplaceDocumentTemplate(input.data.template);
+      const template = await getMarketplaceDocumentTemplate(input.data.template, owner);
       if (!template) return respond({ message: 'แม่แบบนี้ไม่เปิดให้สร้างเอกสารแล้ว' }, 404);
       const { data, error } = await supabaseAdmin
         .from('marketplace_free_documents')

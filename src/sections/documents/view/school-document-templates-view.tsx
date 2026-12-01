@@ -8,6 +8,8 @@ import Typography from '@mui/material/Typography';
 
 import { paths } from 'src/routes/paths';
 
+import { SplashScreen } from 'src/components/loading-screen';
+
 import { useAuthContext } from 'src/auth/hooks';
 
 import { DocumentListView } from './document-list-view';
@@ -36,6 +38,10 @@ export function SchoolDocumentTemplatesView({ system = false }: { system?: boole
     queryFn: ({ signal }) => listSavedDocumentTemplates(signal, true),
     enabled: master || Boolean(schoolId),
   });
+
+  if (master && systemTemplates.isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดแม่แบบกลาง" />;
+  }
 
   const base = getSchoolDocumentTemplate('memo')!;
   const templates = [
@@ -90,6 +96,7 @@ export function SchoolDocumentTemplatesView({ system = false }: { system?: boole
       )}
       <DocumentListView
         allowGrid
+        alwaysPaginate={master}
         filterBySource={!master && !teacher}
         pageTitle={master ? 'แม่แบบติดระบบ' : 'แม่แบบและตัวอย่างเอกสาร'}
         detailBasePath={detailBasePath}

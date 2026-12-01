@@ -23,6 +23,7 @@ import TablePagination from '@mui/material/TablePagination';
 import CircularProgress from '@mui/material/CircularProgress';
 
 import { RemixIcon } from 'src/components/remix-icon';
+import { SplashScreen } from 'src/components/loading-screen';
 
 import { listMarketplaceCustomerPurchases } from './marketplace-customer-actions';
 
@@ -62,6 +63,10 @@ export function MarketplaceCustomerListView() {
   });
   const purchases = query.data?.purchases ?? [];
   const total = query.data?.total ?? 0;
+
+  if (page === 0 && !search && query.isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดลูกค้า Marketplace" />;
+  }
 
   return (
     <Container maxWidth="xl" sx={{ pb: 5 }}>
@@ -272,7 +277,7 @@ export function MarketplaceCustomerListView() {
             </TableBody>
           </Table>
         </TableContainer>
-        {total > 0 && (
+        {query.data && (
           <TablePagination
             component="div"
             count={total}

@@ -17,6 +17,7 @@ export default function EditableDocumentPreview({
   hidePageLabels,
   showPrint,
   openInNewTab,
+  loadingIndicator,
 }: {
   content: DocumentContent;
   template?: SchoolDocumentTemplate;
@@ -25,6 +26,7 @@ export default function EditableDocumentPreview({
   hidePageLabels?: boolean;
   showPrint?: boolean;
   openInNewTab?: boolean;
+  loadingIndicator?: React.ReactNode;
 }) {
   const pdfTitle = title.replace(/[\\/:*?"<>|]/g, '-');
   const document = useMemo(
@@ -39,6 +41,7 @@ export default function EditableDocumentPreview({
       hidePageLabels={hidePageLabels}
       showPrint={showPrint}
       openInNewTab={openInNewTab}
+      loadingIndicator={loadingIndicator}
     />
   );
 }

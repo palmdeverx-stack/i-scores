@@ -10,6 +10,8 @@ import TextField from '@mui/material/TextField';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 
+import { SplashScreen } from 'src/components/loading-screen';
+
 import { listSchools } from 'src/sections/school/school-actions';
 import { MasterItemListView } from 'src/sections/master-data/components/master-item-list-view';
 
@@ -23,6 +25,10 @@ import {
 export function MasterDocumentTypeListView() {
   const [selectedSchoolId, setSelectedSchoolId] = useState('');
   const schools = useQuery({ queryKey: ['schools'], queryFn: listSchools });
+  if (schools.isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดรายชื่อโรงเรียน" />;
+  }
+
   const school = schools.data?.find(({ id }) => id === selectedSchoolId);
   const schoolPicker = (
     <TextField

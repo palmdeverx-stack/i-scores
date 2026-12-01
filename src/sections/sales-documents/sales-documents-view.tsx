@@ -32,6 +32,7 @@ import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
 import { Label } from 'src/components/label';
+import { SplashScreen } from 'src/components/loading-screen';
 import {
   RiEditLine,
   RiPrinterLine,
@@ -50,15 +51,17 @@ import {
   salesDocumentKind,
   canEditSalesDocument,
   SALES_DOCUMENT_LABELS,
+  SALES_DOCUMENT_PAGE_SIZES,
+  DEFAULT_SALES_DOCUMENT_PAGE_SIZE,
 } from './sales-document-schema';
 
-const PAGE_SIZE = 25;
 const dateFormatter = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeZone: 'UTC' });
 
 export function SalesDocumentsView({ category }: { category?: SalesDocumentKind }) {
   const [kindFilter, setKindFilter] = useState<SalesDocumentKind | ''>('');
   const [status, setStatus] = useState<SalesDocument['status'] | ''>('');
   const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_SALES_DOCUMENT_PAGE_SIZE);
   const [emailQuotation, setEmailQuotation] = useState<SalesDocumentSummary | null>(null);
   const [deleting, setDeleting] = useState<SalesDocumentSummary | null>(null);
   const queryClient = useQueryClient();
@@ -66,8 +69,8 @@ export function SalesDocumentsView({ category }: { category?: SalesDocumentKind 
   const title = category ? SALES_DOCUMENT_LABELS[category] : 'เอกสารการขาย';
 
   const list = useQuery({
-    queryKey: ['master-sales-documents', page, kind, status],
-    queryFn: ({ signal }) => listSalesDocuments(page, kind, status, undefined, signal),
+    queryKey: ['master-sales-documents', page, kind, status, rowsPerPage],
+    queryFn: ({ signal }) => listSalesDocuments(page, kind, status, undefined, signal, rowsPerPage),
     placeholderData: (previous, query) =>
       query?.queryKey[2] === kind && query.queryKey[3] === status ? previous : undefined,
   });
@@ -80,6 +83,10 @@ export function SalesDocumentsView({ category }: { category?: SalesDocumentKind 
       setDeleting(null);
     },
   });
+  if (page === 0 && !kindFilter && !status && list.isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดเอกสารการขาย" />;
+  }
+
   return (
     <Container maxWidth="xl" sx={{ pb: { xs: 5, md: 7 } }}>
       <Box
@@ -269,13 +276,18 @@ export function SalesDocumentsView({ category }: { category?: SalesDocumentKind 
             </TableBody>
           </Table>
         </TableContainer>
-        {(list.data?.total ?? 0) > PAGE_SIZE && (
+        {list.data && (
           <TablePagination
             component="div"
             count={list.data?.total ?? 0}
             page={page}
-            rowsPerPage={PAGE_SIZE}
-            rowsPerPageOptions={[PAGE_SIZE]}
+            rowsPerPage={rowsPerPage}
+            rowsPerPageOptions={[...SALES_DOCUMENT_PAGE_SIZES]}
+            labelRowsPerPage="แสดงต่อหน้า"
+            onRowsPerPageChange={(event) => {
+              setRowsPerPage(Number(event.target.value));
+              setPage(0);
+            }}
             onPageChange={(_, value) => setPage(value)}
             labelDisplayedRows={({ from, to, count }) => `${from}–${to} จาก ${count} รายการ`}
             getItemAriaLabel={(type) => (type === 'next' ? 'หน้าถัดไป' : 'หน้าก่อนหน้า')}

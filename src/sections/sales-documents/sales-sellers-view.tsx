@@ -28,6 +28,8 @@ import TableContainer from '@mui/material/TableContainer';
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
+import { SplashScreen } from 'src/components/loading-screen';
+import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import { SalesCustomerSchoolField } from './sales-customer-school-field';
 import { salesPartyLabel, salesPartySchema } from './sales-seller-schema';
@@ -198,6 +200,18 @@ export function SalesSellersView({ party = 'seller' }: { party?: SalesParty }) {
     queryFn: () => listSalesSellers(party),
   });
 
+  const table = useTable({ defaultRowsPerPage: 10 });
+  const tableRows = sellers.data ?? [];
+  const activePage = Math.min(
+    table.page,
+    Math.max(0, Math.ceil(tableRows.length / table.rowsPerPage) - 1)
+  );
+  const visibleRows = rowInPage(tableRows, activePage, table.rowsPerPage);
+
+  if (sellers.isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดข้อมูลคู่ค้า" />;
+  }
+
   return (
     <Container maxWidth="xl" sx={{ pb: { xs: 5, md: 7 } }}>
       <Box
@@ -266,13 +280,6 @@ export function SalesSellersView({ party = 'seller' }: { party?: SalesParty }) {
               </TableRow>
             </TableHead>
             <TableBody>
-              {sellers.isPending && (
-                <TableRow>
-                  <TableCell colSpan={party === 'customer' ? 6 : 5} align="center" sx={{ py: 5 }}>
-                    กำลังโหลด{label}…
-                  </TableCell>
-                </TableRow>
-              )}
               {sellers.isSuccess && !sellers.data.length && (
                 <TableRow>
                   <TableCell colSpan={party === 'customer' ? 6 : 5} align="center" sx={{ py: 5 }}>
@@ -280,7 +287,7 @@ export function SalesSellersView({ party = 'seller' }: { party?: SalesParty }) {
                   </TableCell>
                 </TableRow>
               )}
-              {sellers.data?.map((seller) => (
+              {visibleRows.map((seller) => (
                 <TableRow key={`${seller.source}:${seller.id}`} hover>
                   <TableCell component="th" scope="row" sx={{ minWidth: 180 }}>
                     <Typography variant="subtitle2">{seller.name}</Typography>
@@ -325,6 +332,17 @@ export function SalesSellersView({ party = 'seller' }: { party?: SalesParty }) {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationCustom
+          page={activePage}
+          count={tableRows.length}
+          rowsPerPage={table.rowsPerPage}
+          rowsPerPageOptions={[10, 25, 50]}
+          onPageChange={table.onChangePage}
+          onRowsPerPageChange={table.onChangeRowsPerPage}
+          labelRowsPerPage="แสดงต่อหน้า"
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} จาก ${count}`}
+          getItemAriaLabel={(type) => (type === 'next' ? 'หน้าถัดไป' : 'หน้าก่อนหน้า')}
+        />
       </Card>
       {signatureSeller && (
         <SalesOfficialSignatureDialog

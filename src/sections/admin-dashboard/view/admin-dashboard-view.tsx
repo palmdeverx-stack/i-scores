@@ -22,6 +22,7 @@ import { RouterLink } from 'src/routes/components';
 import { today, fIsBetween } from 'src/utils/format-time';
 
 import { RemixIcon } from 'src/components/remix-icon';
+import { SplashScreen } from 'src/components/loading-screen';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -179,7 +180,7 @@ export function AdminDashboardView() {
       .slice(0, 6);
   }, [activityQuery.data]);
 
-  if (isLoading) return <DashboardSkeleton />;
+  if (isLoading) return <SplashScreen role="status" aria-label="กำลังโหลดแดชบอร์ด" />;
 
   if (isError || !data) {
     return (
@@ -774,37 +775,6 @@ export function AdminDashboardView() {
             )}
           </Box>
         </Card>
-      </Box>
-    </Container>
-  );
-}
-
-function DashboardSkeleton() {
-  return (
-    <Container maxWidth="xl" sx={{ pb: { xs: 5, md: 7 } }}>
-      <Box sx={{ mb: 3 }}>
-        <Skeleton width={120} height={22} />
-        <Skeleton width={260} height={48} />
-        <Skeleton width={320} height={24} />
-      </Box>
-      <Skeleton variant="rounded" height={144} sx={{ mb: 3 }} />
-      <Box
-        sx={{
-          mb: 4,
-          gap: 2,
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(5, 1fr)' },
-        }}
-      >
-        {[0, 1, 2, 3, 4].map((item) => (
-          <Skeleton key={item} variant="rounded" height={168} />
-        ))}
-      </Box>
-      <Box
-        sx={{ gap: 3, display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.65fr 0.75fr' } }}
-      >
-        <Skeleton variant="rounded" height={440} />
-        <Skeleton variant="rounded" height={440} />
       </Box>
     </Container>
   );

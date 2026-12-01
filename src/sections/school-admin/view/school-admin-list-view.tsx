@@ -34,6 +34,8 @@ import { RouterLink } from 'src/routes/components';
 
 import { toast } from 'src/components/snackbar';
 import { RemixIcon } from 'src/components/remix-icon';
+import { SplashScreen } from 'src/components/loading-screen';
+import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import { listSchools, resendSchoolInvite } from 'src/sections/school/school-actions';
 import { listUsers, updateSchoolAdmin, deleteSchoolAdmin } from 'src/sections/user/user-actions';
@@ -139,6 +141,18 @@ export function SchoolAdminListView() {
 
   const coveredSchools = new Set(schoolAdmins.map((admin) => admin.school_id).filter(Boolean)).size;
 
+  const table = useTable({ defaultRowsPerPage: 10 });
+  const tableRows = filteredAdmins;
+  const activePage = Math.min(
+    table.page,
+    Math.max(0, Math.ceil(tableRows.length / table.rowsPerPage) - 1)
+  );
+  const visibleRows = rowInPage(tableRows, activePage, table.rowsPerPage);
+
+  if (isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดรายชื่อผู้ดูแลโรงเรียน" />;
+  }
+
   return (
     <Container maxWidth="xl" sx={{ pb: { xs: 5, md: 7 } }}>
       <Box
@@ -226,15 +240,16 @@ export function SchoolAdminListView() {
               รายชื่อผู้ดูแล
             </Typography>
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              {isLoading
-                ? 'กำลังโหลด...'
-                : `แสดง ${filteredAdmins.length} จาก ${schoolAdmins.length} บัญชี`}
+              {`แสดง ${filteredAdmins.length} จาก ${schoolAdmins.length} บัญชี`}
             </Typography>
           </Box>
           <TextField
             size="small"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              table.onResetPage();
+            }}
             placeholder="ค้นหาชื่อ ผู้ใช้ หรือโรงเรียน"
             aria-label="ค้นหาผู้ดูแลโรงเรียน"
             sx={{ width: { xs: 1, sm: 320 } }}
@@ -263,17 +278,7 @@ export function SchoolAdminListView() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {isLoading && (
-                <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}
-                  >
-                    กำลังโหลดข้อมูล...
-                  </TableCell>
-                </TableRow>
-              )}
-              {!isLoading && !filteredAdmins.length && (
+              {!filteredAdmins.length && (
                 <TableRow>
                   <TableCell colSpan={6} sx={{ py: 8, textAlign: 'center' }}>
                     <RemixIcon
@@ -292,7 +297,7 @@ export function SchoolAdminListView() {
                   </TableCell>
                 </TableRow>
               )}
-              {filteredAdmins.map((admin) => {
+              {visibleRows.map((admin) => {
                 const fullName =
                   `${admin.first_name ?? ''} ${admin.last_name ?? ''}`.trim() || admin.username;
                 return (
@@ -382,6 +387,17 @@ export function SchoolAdminListView() {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationCustom
+          page={activePage}
+          count={tableRows.length}
+          rowsPerPage={table.rowsPerPage}
+          rowsPerPageOptions={[10, 25, 50]}
+          onPageChange={table.onChangePage}
+          onRowsPerPageChange={table.onChangeRowsPerPage}
+          labelRowsPerPage="แสดงต่อหน้า"
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} จาก ${count}`}
+          getItemAriaLabel={(type) => (type === 'next' ? 'หน้าถัดไป' : 'หน้าก่อนหน้า')}
+        />
       </Card>
 
       <Dialog

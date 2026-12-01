@@ -50,6 +50,7 @@ import {
 
 import { toast } from 'src/components/snackbar';
 import { Field } from 'src/components/hook-form';
+import { SplashScreen } from 'src/components/loading-screen';
 import { RiAddLine, RemixIcon } from 'src/components/remix-icon';
 
 import { DocumentLayout } from 'src/sections/documents/components/document-layout';
@@ -145,15 +146,20 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
     setAdding(true);
   }
 
+  if (allowCreate && query.isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดช่องข้อมูลเอกสาร" />;
+  }
+
   const term = search.trim().toLowerCase();
   const preset = DEFAULT_DOCUMENT_FIELDS.find(({ key }) => key === editing?.key);
   const filteredFields = (query.data ?? []).filter((field) =>
     field.label.toLowerCase().includes(term)
   );
   const activePage = Math.min(page, Math.max(0, Math.ceil(filteredFields.length / rowsPerPage) - 1));
-  const visibleFields = allowCreate
-    ? filteredFields
-    : filteredFields.slice(activePage * rowsPerPage, (activePage + 1) * rowsPerPage);
+  const visibleFields = filteredFields.slice(
+    activePage * rowsPerPage,
+    (activePage + 1) * rowsPerPage
+  );
 
   return (
     <Layout {...(!allowCreate && { maxWidth: false as const, sx: { pb: 5 } })}>
@@ -273,20 +279,18 @@ export function DocumentFieldListView({ allowCreate = false }: { allowCreate?: b
             </TableBody>
           </Table>
         </TableContainer>
-        {!allowCreate && (
-          <TablePagination
-            component="div"
-            count={filteredFields.length}
-            page={activePage}
-            rowsPerPage={rowsPerPage}
-            rowsPerPageOptions={[10, 25, 50]}
-            onPageChange={(_, nextPage) => setPage(nextPage)}
-            onRowsPerPageChange={(event) => {
-              setRowsPerPage(Number(event.target.value));
-              setPage(0);
-            }}
-          />
-        )}
+        <TablePagination
+          component="div"
+          count={filteredFields.length}
+          page={activePage}
+          rowsPerPage={rowsPerPage}
+          rowsPerPageOptions={[10, 25, 50]}
+          onPageChange={(_, nextPage) => setPage(nextPage)}
+          onRowsPerPageChange={(event) => {
+            setRowsPerPage(Number(event.target.value));
+            setPage(0);
+          }}
+        />
       </Card>
       {canCreate && adding && (
         <Dialog

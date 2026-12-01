@@ -2,6 +2,8 @@
 
 import { useMemo } from 'react';
 
+import { containerClasses } from '@mui/material/Container';
+
 import { paths } from 'src/routes/paths';
 import { usePathname } from 'src/routes/hooks';
 
@@ -45,7 +47,15 @@ export default function Layout({ children }: Props) {
           <AcceptLegalGuard acceptedLegalAt={user?.accepted_legal_at}>
             <DashboardLayout
               hideHeader={pathname.startsWith(`${paths.master.systemDocumentTemplates}/`)}
-              slotProps={{ nav: { data: navData } }}
+              slotProps={{
+                nav: { data: navData },
+                main: {
+                  sx: {
+                    [`& .${containerClasses.root}:not(.${containerClasses.root} .${containerClasses.root})`]:
+                      { maxWidth: 'none' },
+                  },
+                },
+              }}
             >
               {children}
             </DashboardLayout>

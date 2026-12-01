@@ -23,9 +23,11 @@ export async function listSalesDocuments(
   kind: SalesDocumentKind | '',
   status: SalesDocument['status'] | '',
   documentNumber?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  pageSize?: number
 ) {
   const params = new URLSearchParams({ page: String(page) });
+  if (pageSize !== undefined) params.set('pageSize', String(pageSize));
   if (kind) params.set('kind', kind);
   if (status) params.set('status', status);
   if (documentNumber) params.set('documentNumber', documentNumber);

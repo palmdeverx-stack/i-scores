@@ -36,17 +36,42 @@ export async function listMarketplaceDocumentTemplates(slugs?: string[]) {
   return data;
 }
 
-export async function getMarketplaceDocumentTemplate(slug: string) {
-  const { data, error } = await supabaseAdmin
-    .from('system_document_templates')
-    .select('data')
-    .eq('version', 'published')
-    .eq('slug', slug)
-    .eq('data->content->>marketplaceFree', 'true')
-    .maybeSingle();
-  if (error) throw new Error('โหลดแม่แบบไม่สำเร็จ');
-  const parsed = SystemDocumentTemplateSchema.safeParse(data?.data);
-  if (!parsed.success || parsed.data.content.marketplaceFree !== true) return null;
+export async function getMarketplaceDocumentTemplate(slug: string, owner: string) {
+  const [template, product] = await Promise.all([
+    supabaseAdmin
+      .from('system_document_templates')
+      .select('data')
+      .eq('version', 'published')
+      .eq('slug', slug)
+      .maybeSingle(),
+    supabaseAdmin
+      .from('marketplace_products')
+      .select('id')
+      .eq('document_template_slug', slug)
+      .not('document_template_paid_at', 'is', null)
+      .maybeSingle(),
+  ]);
+  if (template.error) throw new Error('โหลดแม่แบบไม่สำเร็จ');
+  // Databases without the sales migration cannot contain any paid template mappings.
+  if (product.error && !['42703', 'PGRST204'].includes(product.error.code ?? ''))
+    throw new Error('ตรวจสอบสิทธิ์แม่แบบไม่สำเร็จ');
+
+  const parsed = SystemDocumentTemplateSchema.safeParse(template.data?.data);
+  if (!parsed.success) return null;
+  if (product.data) {
+    const identity = await loadSsoIdentity({ id: owner });
+    const buyerSubject = /^(marketplace_users|app_users):([0-9a-f-]{36})$/i.exec(identity.subject);
+    if (!buyerSubject || buyerSubject[2] !== identity.remote_user_id) return null;
+    const access = await supabaseAdmin.rpc('marketplace_paid_document_access', {
+      buyer: identity.remote_user_id,
+      product_ids: [product.data.id],
+    });
+    if (access.error) throw new Error('ตรวจสอบสิทธิ์แม่แบบไม่สำเร็จ');
+    if (!access.data?.length) return null;
+  } else if (parsed.data.content.marketplaceFree !== true) {
+    return null;
+  }
+
   return {
     name: parsed.data.title,
     html: parsed.data.content.bodyHtml || '<p></p>',

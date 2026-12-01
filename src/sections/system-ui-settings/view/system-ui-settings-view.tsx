@@ -15,7 +15,6 @@ import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
-import LinearProgress from '@mui/material/LinearProgress';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { studentNavData } from 'src/layouts/nav-config-student';
@@ -25,6 +24,7 @@ import { navData as adminNavData } from 'src/layouts/nav-config-dashboard';
 
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
+import { SplashScreen } from 'src/components/loading-screen';
 
 import { updateSystemUiSettings } from '../system-ui-settings-actions';
 import { useSystemUiSettings, SYSTEM_UI_SETTINGS_QUERY_KEY } from '../use-system-ui-settings';
@@ -86,6 +86,10 @@ export function SystemUiSettingsView() {
         : [...experimentalPaths, path]
     );
   };
+
+  if (settingsQuery.isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดการตั้งค่าระบบ" />;
+  }
 
   return (
     <Container maxWidth="xl" sx={{ pb: { xs: 5, md: 7 } }}>
@@ -150,9 +154,6 @@ export function SystemUiSettingsView() {
           ))}
         </TextField>
       </Card>
-      {settingsQuery.isLoading && (
-        <LinearProgress aria-label="กำลังโหลดการตั้งค่า" sx={{ mb: 3 }} />
-      )}
       {!visibleGroups.length && (
         <Card variant="outlined" sx={{ p: 4, textAlign: 'center' }}>
           <Typography color="text.secondary">ไม่พบเมนูที่ตรงกับตัวกรอง</Typography>

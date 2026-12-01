@@ -10,6 +10,8 @@ import { usePathname } from 'src/routes/hooks';
 import { navData as teacherNavData } from 'src/layouts/nav-config-teacher';
 import { DashboardLayout, SchoolHeaderIdentity } from 'src/layouts/dashboard';
 
+import { SplashScreen } from 'src/components/loading-screen';
+
 import { useSystemUiSettings } from 'src/sections/system-ui-settings/use-system-ui-settings';
 import { SchoolSubscriptionGuard } from 'src/sections/school-subscription/school-subscription-guard';
 import { applyDashboardExperimentalBadges } from 'src/sections/system-ui-settings/apply-experimental-menu-badges';
@@ -118,7 +120,9 @@ export default function Layout({ children }: Props) {
                 },
               }}
             >
-              <SchoolSubscriptionGuard>
+              <SchoolSubscriptionGuard
+                loadingFallback={<SplashScreen role="status" aria-label="กำลังโหลดข้อมูลโรงเรียน" />}
+              >
                 {!user?.is_personal_workspace && (
                   <Box sx={{ px: { xs: 2, sm: 3 }, pt: 2 }}>
                     <PersonalWorkspaceImportBanner />

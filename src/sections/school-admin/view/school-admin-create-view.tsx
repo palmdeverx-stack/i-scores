@@ -20,6 +20,7 @@ import { RouterLink } from 'src/routes/components';
 
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { SplashScreen } from 'src/components/loading-screen';
 import { BackButton } from 'src/components/back-button/back-button';
 
 import { createUser } from 'src/sections/user/user-actions';
@@ -78,6 +79,10 @@ export function SchoolAdminCreateView() {
     })
   );
 
+  if (isLoadingSchools) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดรายชื่อโรงเรียน" />;
+  }
+
   return (
     <Container maxWidth={false} sx={{ pb: 5 }}>
       <BackButton href={paths.master.schoolAdmin.root} label="กลับไปหน้ารายการ" sx={{ mb: 2 }} />
@@ -133,7 +138,7 @@ export function SchoolAdminCreateView() {
                 ไม่สามารถโหลดรายชื่อโรงเรียนได้
               </Alert>
             )}
-            {!isLoadingSchools && !schools.length && (
+            {!schools.length && (
               <Alert severity="warning" sx={{ mb: 3 }}>
                 ต้องเพิ่มโรงเรียนก่อนสร้างบัญชีผู้ดูแล
               </Alert>
@@ -143,7 +148,7 @@ export function SchoolAdminCreateView() {
                 <Field.Select
                   name="schoolId"
                   label="โรงเรียนที่รับผิดชอบ"
-                  disabled={isLoadingSchools || !schools.length}
+                  disabled={!schools.length}
                 >
                   {schools
                     .filter((school) => school.is_active)

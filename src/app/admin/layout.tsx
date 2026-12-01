@@ -8,6 +8,8 @@ import { usePathname } from 'src/routes/hooks';
 import { DashboardLayout } from 'src/layouts/dashboard';
 import { navData as adminNavData } from 'src/layouts/nav-config-dashboard';
 
+import { SplashScreen } from 'src/components/loading-screen';
+
 import { useSystemUiSettings } from 'src/sections/system-ui-settings/use-system-ui-settings';
 import { SchoolSubscriptionGuard } from 'src/sections/school-subscription/school-subscription-guard';
 import { applyDashboardExperimentalBadges } from 'src/sections/system-ui-settings/apply-experimental-menu-badges';
@@ -85,7 +87,11 @@ export default function Layout({ children }: Props) {
         <MustChangePasswordGuard mustChangePassword={user?.must_change_password}>
           <AcceptLegalGuard acceptedLegalAt={user?.accepted_legal_at}>
             <DashboardLayout hideHeader={hideHeader} slotProps={{ nav: { data: navData } }}>
-              <SchoolSubscriptionGuard>{children}</SchoolSubscriptionGuard>
+              <SchoolSubscriptionGuard
+                loadingFallback={<SplashScreen role="status" aria-label="กำลังโหลดข้อมูลโรงเรียน" />}
+              >
+                {children}
+              </SchoolSubscriptionGuard>
             </DashboardLayout>
           </AcceptLegalGuard>
         </MustChangePasswordGuard>

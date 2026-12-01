@@ -25,7 +25,6 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import TableContainer from '@mui/material/TableContainer';
-import CircularProgress from '@mui/material/CircularProgress';
 
 import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
@@ -34,6 +33,8 @@ import { SCHOOL_FEATURES, MASTER_ADMIN_SCHOOL_FEATURES } from 'src/lib/school-su
 
 import { Label } from 'src/components/label';
 import { RemixIcon } from 'src/components/remix-icon';
+import { SplashScreen } from 'src/components/loading-screen';
+import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import { SubscriptionPlanFormDialog } from '../components/subscription-plan-form-dialog';
 import {
@@ -116,6 +117,18 @@ export function SubscriptionPlanView() {
     both: plans.filter((plan) => plan.target_scope === 'both').length,
   };
 
+  const table = useTable({ defaultRowsPerPage: 10 });
+  const tableRows = filteredPlans;
+  const activePage = Math.min(
+    table.page,
+    Math.max(0, Math.ceil(tableRows.length / table.rowsPerPage) - 1)
+  );
+  const visibleRows = rowInPage(tableRows, activePage, table.rowsPerPage);
+
+  if (plansQuery.isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดแพ็กเกจ" />;
+  }
+
   return (
     <Container maxWidth="xl" sx={{ pb: 7 }}>
       <Box
@@ -168,7 +181,10 @@ export function SubscriptionPlanView() {
       <Card variant="outlined">
         <Tabs
           value={planFilter}
-          onChange={(_, value: PlanFilter) => setPlanFilter(value)}
+          onChange={(_, value: PlanFilter) => {
+            setPlanFilter(value);
+            table.onResetPage();
+          }}
           variant="scrollable"
           scrollButtons="auto"
           aria-label="กรองแพ็กเกจตามกลุ่มผู้ซื้อ"
@@ -185,7 +201,10 @@ export function SubscriptionPlanView() {
             size="small"
             label="ค้นหาชื่อหรือรหัสแพ็กเกจ"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              table.onResetPage();
+            }}
             sx={{ width: { xs: 1, sm: 320 } }}
           />
         </Box>
@@ -206,21 +225,14 @@ export function SubscriptionPlanView() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {plansQuery.isLoading && (
-                <TableRow>
-                  <TableCell colSpan={5} align="center" sx={{ py: 6 }}>
-                    <CircularProgress size={28} aria-label="กำลังโหลดแพ็กเกจ" />
-                  </TableCell>
-                </TableRow>
-              )}
-              {!plansQuery.isLoading && !plansQuery.isError && filteredPlans.length === 0 && (
+              {!plansQuery.isError && filteredPlans.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} align="center" sx={{ py: 6 }}>
                     {plans.length ? 'ไม่พบแพ็กเกจที่ตรงกับตัวกรอง' : 'ยังไม่มีแพ็กเกจ'}
                   </TableCell>
                 </TableRow>
               )}
-              {filteredPlans.map((plan) => (
+              {visibleRows.map((plan) => (
                 <TableRow key={plan.id} hover>
                   <TableCell component="th" scope="row" sx={{ minWidth: 200 }}>
                     <Typography variant="subtitle2" sx={{ overflowWrap: 'anywhere' }}>
@@ -257,6 +269,17 @@ export function SubscriptionPlanView() {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationCustom
+          page={activePage}
+          count={tableRows.length}
+          rowsPerPage={table.rowsPerPage}
+          rowsPerPageOptions={[10, 25, 50]}
+          onPageChange={table.onChangePage}
+          onRowsPerPageChange={table.onChangeRowsPerPage}
+          labelRowsPerPage="แสดงต่อหน้า"
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} จาก ${count}`}
+          getItemAriaLabel={(type) => (type === 'next' ? 'หน้าถัดไป' : 'หน้าก่อนหน้า')}
+        />
       </Card>
 
       {editingPlan && (

@@ -10,6 +10,9 @@ export { SALES_DOCUMENT_LABELS } from './sales-document-kinds';
 
 export const salesDocumentKind = z.enum(SALES_DOCUMENT_KINDS);
 
+export const SALES_DOCUMENT_PAGE_SIZES = [10, 25, 50] as const;
+export const DEFAULT_SALES_DOCUMENT_PAGE_SIZE = 25;
+
 const partySchema = z.object({
   name: z.string().trim().max(200),
   address: z.string().trim().max(1000),

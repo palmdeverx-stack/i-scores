@@ -11,6 +11,7 @@ import Typography from '@mui/material/Typography';
 
 import { paths } from 'src/routes/paths';
 
+import { SplashScreen } from 'src/components/loading-screen';
 import { BackButton } from 'src/components/back-button/back-button';
 
 import { templateDocumentContent } from '../document-content';
@@ -27,7 +28,7 @@ import {
 
 const Preview = dynamic(() => import('../components/editable-document-preview'), {
   ssr: false,
-  loading: () => <Typography role="status">กำลังเตรียมพรีวิว…</Typography>,
+  loading: () => <SplashScreen role="status" aria-label="กำลังเตรียมพรีวิวเอกสาร" />,
 });
 
 const subscribeToSnapshot = () => () => {};
@@ -64,6 +65,10 @@ export function DocumentPreviewView({
     queryFn: ({ signal }) => getSavedDocumentTemplate(systemTemplateSlug!, signal, true),
     enabled: snapshot !== undefined && !preview && Boolean(systemTemplateSlug),
   });
+  if (systemTemplateSlug !== undefined && (snapshot === undefined || stored.isLoading)) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดพรีวิวแม่แบบกลาง" />;
+  }
+
   const savedTemplate = stored.data?.draft ?? stored.data?.published;
 
   const title = preview?.title ?? savedTemplate?.title;
@@ -77,7 +82,19 @@ export function DocumentPreviewView({
       ...templateDocumentContent(template),
       ...savedTemplate?.content,
     };
-    body = <Preview content={content} hidePageLabels title={title ?? ''} template={template} />;
+    body = (
+      <Preview
+        content={content}
+        hidePageLabels
+        title={title ?? ''}
+        template={template}
+        loadingIndicator={
+          systemTemplateSlug !== undefined ? (
+            <SplashScreen role="status" aria-label="กำลังสร้างพรีวิวแม่แบบกลาง" />
+          ) : undefined
+        }
+      />
+    );
   } else if (stored.error) {
     body = (
       <Alert severity="error" action={<Button onClick={() => stored.refetch()}>ลองใหม่</Button>}>

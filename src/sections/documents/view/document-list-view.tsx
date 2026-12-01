@@ -86,6 +86,7 @@ export function DocumentListView({
   myDocumentsPath = paths.admin.documents.my,
   templates = SCHOOL_DOCUMENT_TEMPLATES,
   allowGrid = false,
+  alwaysPaginate = false,
   showPaper = true,
   filterBySource = false,
 }: {
@@ -99,6 +100,7 @@ export function DocumentListView({
   myDocumentsPath?: string;
   templates?: TemplateListItem[];
   allowGrid?: boolean;
+  alwaysPaginate?: boolean;
   showPaper?: boolean;
   filterBySource?: boolean;
 }) {
@@ -136,7 +138,11 @@ export function DocumentListView({
       return matchesPaper && matchesSearch && matchesSource;
     });
   }, [paperFilter, search, sourceFilter, templates]);
-  const visibleDocuments = rowInPage(documents, table.page, table.rowsPerPage);
+  const activePage = Math.min(
+    table.page,
+    Math.max(0, Math.ceil(documents.length / table.rowsPerPage) - 1)
+  );
+  const visibleDocuments = rowInPage(documents, activePage, table.rowsPerPage);
   const portraitCount = templates.filter((item) => item.paper === 'A4 แนวตั้ง').length;
   const landscapeCount = templates.length - portraitCount;
 
@@ -467,9 +473,9 @@ export function DocumentListView({
           </Box>
         )}
 
-        {(!allowGrid || templates.length > table.rowsPerPage) && (
+        {(alwaysPaginate || !allowGrid || templates.length > table.rowsPerPage) && (
           <TablePaginationCustom
-            page={table.page}
+            page={activePage}
             count={documents.length}
             rowsPerPage={table.rowsPerPage}
             rowsPerPageOptions={[10, 25, 50]}

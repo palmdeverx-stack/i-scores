@@ -9,11 +9,12 @@ import {
   salesDocumentKind,
   salesDocumentTotals,
   salesDocumentIssueSchema,
+  SALES_DOCUMENT_PAGE_SIZES,
   salesDocumentContentSchema,
+  DEFAULT_SALES_DOCUMENT_PAGE_SIZE,
 } from 'src/sections/sales-documents/sales-document-schema';
 
 const fields = 'id, kind, status, document_number, content, total_satang, updated_at, issued_at';
-const pageSize = 25;
 const querySchema = z.object({
   id: z.uuid().optional(),
   kind: salesDocumentKind.optional(),
@@ -25,6 +26,10 @@ const querySchema = z.object({
     .regex(/^[a-z0-9-]+$/i)
     .optional(),
   page: z.coerce.number().int().min(0).max(10000).default(0),
+  pageSize: z.coerce
+    .number()
+    .refine((size) => SALES_DOCUMENT_PAGE_SIZES.some((allowed) => allowed === size))
+    .default(DEFAULT_SALES_DOCUMENT_PAGE_SIZE),
 });
 const saveSchema = z.object({
   id: z.uuid().optional(),
@@ -43,7 +48,7 @@ export async function GET(request: Request) {
   const params = querySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!params.success) return NextResponse.json({ message: 'ตัวกรองไม่ถูกต้อง' }, { status: 400 });
 
-  const { id, kind, status, page, documentNumber } = params.data;
+  const { id, kind, status, page, pageSize, documentNumber } = params.data;
   if (id) {
     const { data, error } = await supabaseAdmin
       .from('master_sales_documents')

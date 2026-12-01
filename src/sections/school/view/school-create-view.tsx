@@ -20,7 +20,6 @@ import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
-import CircularProgress from '@mui/material/CircularProgress';
 
 import { paths } from 'src/routes/paths';
 import { useRouter } from 'src/routes/hooks';
@@ -29,6 +28,7 @@ import { RouterLink } from 'src/routes/components';
 import { toast } from 'src/components/snackbar';
 import { RemixIcon } from 'src/components/remix-icon';
 import { Form, Field } from 'src/components/hook-form';
+import { SplashScreen } from 'src/components/loading-screen';
 import { BackButton } from 'src/components/back-button/back-button';
 
 import { getSchool, createSchool, updateSchool, resendSchoolInvite } from '../school-actions';
@@ -80,6 +80,10 @@ export function SchoolEditView({
     enabled: validId,
   });
 
+  if (schoolQuery.isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดข้อมูลโรงเรียน" />;
+  }
+
   if (schoolQuery.data)
     return (
       <SchoolCreateView key={schoolId} school={schoolQuery.data} emailPreview={emailPreview} />
@@ -91,9 +95,6 @@ export function SchoolEditView({
       <Typography component="h1" variant="h3" sx={{ mb: 3 }}>
         แก้ไขโรงเรียน
       </Typography>
-      {validId && schoolQuery.isPending ? (
-        <CircularProgress size={28} aria-label="กำลังโหลดข้อมูลโรงเรียน" />
-      ) : (
         <Alert
           severity="error"
           action={
@@ -106,7 +107,6 @@ export function SchoolEditView({
         >
           {schoolQuery.error?.message ?? 'ไม่พบโรงเรียนนี้'}
         </Alert>
-      )}
     </Container>
   );
 }

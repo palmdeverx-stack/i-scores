@@ -11,7 +11,6 @@ import Alert from '@mui/material/Alert';
 import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
-import Skeleton from '@mui/material/Skeleton';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 
@@ -19,6 +18,7 @@ import { paths } from 'src/routes/paths';
 import { RouterLink } from 'src/routes/components';
 
 import { RemixIcon } from 'src/components/remix-icon';
+import { SplashScreen } from 'src/components/loading-screen';
 
 import { listUsers } from 'src/sections/user/user-actions';
 import { listSchools } from 'src/sections/school/school-actions';
@@ -54,7 +54,7 @@ export function MasterDashboardView() {
     [schools]
   );
 
-  if (isLoading) return <MasterDashboardSkeleton />;
+  if (isLoading) return <SplashScreen role="status" aria-label="กำลังโหลดแดชบอร์ด" />;
 
   const activeSchools = schools.filter((school) => school.is_active).length;
   const schoolsWithoutAdmin = Math.max(
@@ -65,7 +65,7 @@ export function MasterDashboardView() {
   );
 
   return (
-    <Container maxWidth="xl" sx={{ pb: { xs: 5, md: 7 } }}>
+    <Container maxWidth={false} sx={{ pb: { xs: 5, md: 7 } }}>
       <Box
         sx={{
           mb: 3,
@@ -87,7 +87,7 @@ export function MasterDashboardView() {
             ติดตามโรงเรียน ผู้ดูแล และจำนวนผู้ใช้งานทั้งหมดจากที่เดียว
           </Typography>
         </Box>
-        <Box sx={{ gap: 1, display: 'flex' }}>
+        <Box sx={{ gap: 1, display: 'flex', flexWrap: 'wrap', maxWidth: '100%' }}>
           <Button component={RouterLink} href={paths.master.marketplaceCustomers} variant="outlined">
             ลูกค้า Marketplace
           </Button>
@@ -416,32 +416,5 @@ function SummaryCard({ icon, label, value, helper, color, bgcolor, href }: Summa
         </Typography>
       </Box>
     </Card>
-  );
-}
-
-function MasterDashboardSkeleton() {
-  return (
-    <Container maxWidth="xl" sx={{ pb: 7 }}>
-      <Skeleton width={260} height={90} sx={{ mb: 3 }} />
-      <Skeleton variant="rounded" height={190} sx={{ mb: 3 }} />
-      <Box
-        sx={{
-          mb: 3,
-          gap: 2,
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' },
-        }}
-      >
-        {[0, 1, 2].map((item) => (
-          <Skeleton key={item} variant="rounded" height={116} />
-        ))}
-      </Box>
-      <Box
-        sx={{ gap: 3, display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.45fr 0.65fr' } }}
-      >
-        <Skeleton variant="rounded" height={400} />
-        <Skeleton variant="rounded" height={400} />
-      </Box>
-    </Container>
   );
 }

@@ -9,10 +9,10 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
-import CircularProgress from '@mui/material/CircularProgress';
 
 import { paths } from 'src/routes/paths';
 
+import { SplashScreen } from 'src/components/loading-screen';
 import { BackButton } from 'src/components/back-button/back-button';
 
 import { getSalesDocument } from './sales-document-actions';
@@ -46,6 +46,10 @@ export function SalesDocumentEditorView({
     ? paths.master.salesDocumentsByKind(scopedCategory)
     : paths.master.salesDocuments;
 
+  if (query.isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดเอกสารการขาย" />;
+  }
+
   return (
     <Container maxWidth="xl" sx={{ pb: { xs: 5, md: 7 } }}>
       <BackButton href={backHref} label="กลับหน้ารายการ" sx={{ mb: 2 }} />
@@ -72,9 +76,7 @@ export function SalesDocumentEditorView({
           </Button>
         )}
       </Box>
-      {id && query.isPending ? (
-        <CircularProgress aria-label="กำลังโหลดเอกสาร" size={28} />
-      ) : query.isError ? (
+      {query.isError ? (
         <Alert
           severity="error"
           action={

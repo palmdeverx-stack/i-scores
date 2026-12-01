@@ -72,7 +72,7 @@ export default async function Page({
     );
   }
   if (!requestedTemplate.success) notFound();
-  const template = await getMarketplaceDocumentTemplate(requestedTemplate.data);
+  const template = await getMarketplaceDocumentTemplate(requestedTemplate.data, owner);
   if (!template) notFound();
   after(async () => {
     try {

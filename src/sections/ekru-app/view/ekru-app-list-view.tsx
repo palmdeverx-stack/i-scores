@@ -30,11 +30,12 @@ import Typography from '@mui/material/Typography';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
-import LinearProgress from '@mui/material/LinearProgress';
 import TableContainer from '@mui/material/TableContainer';
 
 import { toast } from 'src/components/snackbar';
 import { RemixIcon } from 'src/components/remix-icon';
+import { SplashScreen } from 'src/components/loading-screen';
+import { useTable, rowInPage, TablePaginationCustom } from 'src/components/table';
 
 import { listEkruApps, createEkruApp, updateEkruApp, deleteEkruApp } from '../ekru-app-actions';
 
@@ -130,6 +131,18 @@ export function EkruAppListView() {
     setFormOpen(true);
   };
 
+  const table = useTable({ defaultRowsPerPage: 10 });
+  const tableRows = appsQuery.data ?? [];
+  const activePage = Math.min(
+    table.page,
+    Math.max(0, Math.ceil(tableRows.length / table.rowsPerPage) - 1)
+  );
+  const visibleRows = rowInPage(tableRows, activePage, table.rowsPerPage);
+
+  if (activeTab === 'apps' && appsQuery.isLoading) {
+    return <SplashScreen role="status" aria-label="กำลังโหลดแอป" />;
+  }
+
   return (
     <Container maxWidth="xl" sx={{ pb: 7 }}>
       <Box sx={{ mb: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -161,7 +174,6 @@ export function EkruAppListView() {
 
       {activeTab === 'guide' && <EkruAppGuide />}
 
-      {activeTab === 'apps' && appsQuery.isLoading && <LinearProgress sx={{ mb: 2 }} />}
       {activeTab === 'apps' && appsQuery.isError && (
         <Alert severity="error">{appsQuery.error.message}</Alert>
       )}
@@ -187,7 +199,7 @@ export function EkruAppListView() {
                   </TableCell>
                 </TableRow>
               )}
-              {appsQuery.data?.map((app) => (
+              {visibleRows.map((app) => (
                 <TableRow key={app.id} hover>
                   <TableCell>
                     <Typography variant="subtitle2">{app.code}</Typography>
@@ -223,6 +235,17 @@ export function EkruAppListView() {
             </TableBody>
           </Table>
         </TableContainer>
+        <TablePaginationCustom
+          page={activePage}
+          count={tableRows.length}
+          rowsPerPage={table.rowsPerPage}
+          rowsPerPageOptions={[10, 25, 50]}
+          onPageChange={table.onChangePage}
+          onRowsPerPageChange={table.onChangeRowsPerPage}
+          labelRowsPerPage="แสดงต่อหน้า"
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} จาก ${count}`}
+          getItemAriaLabel={(type) => (type === 'next' ? 'หน้าถัดไป' : 'หน้าก่อนหน้า')}
+        />
       </Card>}
 
       <Dialog open={formOpen} onClose={() => setFormOpen(false)} fullWidth maxWidth="sm">
