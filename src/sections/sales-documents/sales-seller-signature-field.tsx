@@ -6,7 +6,13 @@ import { useWatch, useFormContext } from 'react-hook-form';
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
 import Typography from '@mui/material/Typography';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+
+import { SignaturePad } from 'src/sections/schedule-approvals/components/signature-pad';
 
 import { salesSignatureSchema, SALES_SIGNATURE_MAX_BYTES } from './sales-signature-schema';
 
@@ -20,6 +26,7 @@ export function SalesSellerSignatureField({
   const { control, setValue } = useFormContext<SalesSellerInput>();
   const signature = useWatch({ control, name: 'signatureImage' });
   const [error, setError] = useState('');
+  const [drawing, setDrawing] = useState(false);
 
   function readFile(file: File) {
     setError('');
@@ -57,6 +64,14 @@ export function SalesSellerSignatureField({
         />
       )}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <Button
+          type="button"
+          variant="outlined"
+          disabled={disabled}
+          onClick={() => setDrawing(true)}
+        >
+          เซ็นสด
+        </Button>
         <Button component="label" variant="outlined" disabled={disabled}>
           {signature ? 'เปลี่ยนลายเซ็น' : 'อัปโหลดลายเซ็น'}
           <input
@@ -89,6 +104,57 @@ export function SalesSellerSignatureField({
         PNG หรือ JPEG ขนาดไม่เกิน 256 KB
       </Typography>
       {error && <Alert severity="error">{error}</Alert>}
+      {drawing && (
+        <DrawSignatureDialog
+          onClose={() => setDrawing(false)}
+          onApply={(image) => {
+            setValue('signatureImage', image, { shouldDirty: true });
+            setError('');
+            setDrawing(false);
+          }}
+        />
+      )}
     </Box>
+  );
+}
+
+function DrawSignatureDialog({
+  onClose,
+  onApply,
+}: {
+  onClose: () => void;
+  onApply: (image: string) => void;
+}) {
+  const [image, setImage] = useState('');
+  const [error, setError] = useState('');
+
+  function apply() {
+    const parsed = salesSignatureSchema.safeParse(image);
+    if (parsed.success) onApply(parsed.data);
+    else setError('ลายเซ็นมีขนาดเกิน 256 KB กรุณาล้างแล้วเซ็นใหม่');
+  }
+
+  return (
+    <Dialog open fullWidth maxWidth="xs" onClose={onClose} aria-labelledby="draw-signature-title">
+      <DialogTitle id="draw-signature-title">เซ็นลายเซ็นผู้ขาย</DialogTitle>
+      <DialogContent dividers sx={{ display: 'grid', gap: 1.5 }}>
+        <SignaturePad
+          value={image}
+          onChange={(value) => {
+            setImage(value);
+            setError('');
+          }}
+        />
+        {error && <Alert severity="error">{error}</Alert>}
+      </DialogContent>
+      <DialogActions>
+        <Button type="button" onClick={onClose}>
+          ยกเลิก
+        </Button>
+        <Button type="button" variant="contained" onClick={apply} disabled={!image}>
+          ใช้ลายเซ็นนี้
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
