@@ -25,7 +25,7 @@ export function SalesDocumentSellerField({
   disabled?: boolean;
 }) {
   const label = salesPartyLabel[party];
-  const { setValue } = useFormContext<SalesDocumentFormValues>();
+  const { getValues, setValue } = useFormContext<SalesDocumentFormValues>();
   const [selected, setSelected] = useState('');
   const query = useQuery({
     queryKey: salesPartyQueryKey(party),
@@ -58,7 +58,8 @@ export function SalesDocumentSellerField({
                 : {
                     logoUrl: seller.logoUrl,
                     signatureImage: seller.signatureImage ?? '',
-                    showSignature: false,
+                    showSignature:
+                      getValues('kind') === 'quotation' && Boolean(seller.signatureImage),
                   }),
             },
             { shouldDirty: true, shouldValidate: true }
